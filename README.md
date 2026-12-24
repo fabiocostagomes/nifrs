@@ -21,7 +21,7 @@
 Experimenta a interface web minimalista (com dados reais de exemplo e ligação opcional ao teu `nifrs serve` local):
 **https://fabiocostagomes.github.io/nifrs/**
 
-## Fontes oficiais cruzadas (`dados.gov.pt`)
+## Fontes oficiais cruzadas (`dados.gov.pt` & AT)
 
 | Fonte | Entidade Oficial | O que inclui |
 | :--- | :--- | :--- |
@@ -30,6 +30,7 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 | **PT2020 + MAR2020** | AD&C | Operações aprovadas e quota proporcional por beneficiário |
 | **Portal BASE** | IMPIC | Totais históricos acumulados de sempre + contratos detalhados (`2024–2026` no snapshot compacto; **`2012–2026`** em `--full`) como adjudicatário e adjudicante |
 | **Subvenções & Doações** | IGF | Registos anuais de subvenções recebidas e concedidas (`2020–2025`) |
+| **Benefícios Fiscais** | Autoridade Tributária (AT) | Benefícios fiscais declarados ao abrigo do Art.º 15.º-A do EBF (`2019–2025` por omissão; suporta `2015–2025`), discriminados nos 8 impostos (`IRC`, `IEC`, `ISV`, `IMT`, `IS`, `IUC`, `IVA`, `IMI`), `RETGS` e correção Art.º 92.º CIRC (`cc-by`) |
 | **Estatuto Startup** | Startup Portugal / ARTE | Empresas reconhecidas com estatuto de Startup/Scaleup (Lei n.º 21/2023) |
 
 ## Instalação rápida
@@ -60,7 +61,7 @@ nifrs build --from-source
 ## Utilização
 
 ```bash
-# Interface terminal interativa (TUI com 7 separadores, consórcios e export JSON/CSV)
+# Interface terminal interativa (TUI com 8 separadores, consórcios e export JSON/CSV)
 nifrs tui
 nifrs tui "agua fastio"
 
@@ -116,4 +117,4 @@ Por desenho, o `nifrs` destina-se exclusivamente a **pessoas coletivas e entidad
 ## Licenças
 
 - **Código:** licença dupla à tua escolha entre [MIT](./LICENSE-MIT) e [Apache-2.0](./LICENSE-APACHE).
-- **Dados abertos:** mantêm integralmente as licenças originais das respetivas entidades públicas no `dados.gov.pt` (AD&C, Recuperar Portugal, IMPIC, IGF e Startup Portugal / ARTE), com atribuição e proveniência preservadas em `manifest.json` e `nifrs status`.
+- **Dados abertos:** mantêm integralmente as licenças originais das respetivas entidades públicas no `dados.gov.pt` e Portal das Finanças (AD&C, Recuperar Portugal, IMPIC, IGF, Autoridade Tributária e Aduaneira e Startup Portugal / ARTE), com atribuição e proveniência preservadas em `manifest.json` e `nifrs status`.

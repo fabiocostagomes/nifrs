@@ -177,6 +177,34 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         );
     }
 
+    for b in &profile.beneficios_fiscais.registos {
+        let imp = match &b.sub_imposto {
+            Some(sub) => format!("{}/{}", b.imposto, sub),
+            None => b.imposto.clone(),
+        };
+        let papel = if b.retgs == Some(true) {
+            "Beneficiário (RETGS)"
+        } else {
+            "Beneficiário"
+        };
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "AT Benefícios Fiscais",
+                &imp,
+                papel,
+                "",
+                &format!("{:.2}", b.valor),
+                "",
+                &b.ano.to_string(),
+                b.categoria.as_deref().unwrap_or(""),
+                &b.beneficio,
+            ],
+        );
+    }
+
     fs::write(&path, out)?;
     Ok(path)
 }

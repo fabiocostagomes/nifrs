@@ -248,8 +248,79 @@ pub fn print_profile(p: &EntityProfile) {
         }
     }
 
+    // Benefícios Fiscais (AT — Art.º 15.º-A do EBF)
+    if p.beneficios_fiscais.total_registos > 0 {
+        let bf = &p.beneficios_fiscais;
+        let years_label = if bf.anos_abrangidos.is_empty() {
+            String::new()
+        } else {
+            let min_y = bf.anos_abrangidos.iter().min().copied().unwrap_or(0);
+            let max_y = bf.anos_abrangidos.iter().max().copied().unwrap_or(0);
+            if min_y == max_y {
+                format!(" ({min_y})")
+            } else {
+                format!(" ({min_y}–{max_y})")
+            }
+        };
+        println!("\n[Benefícios Fiscais — AT (Art.º 15.º-A EBF){years_label}]");
+        println!(
+            "  Total líquido: {} em {} registos",
+            fmt_eur(bf.valor_total),
+            bf.total_registos
+        );
+        if !bf.totais_por_imposto.is_empty() {
+            let imp_parts: Vec<String> = bf
+                .totais_por_imposto
+                .iter()
+                .map(|i| {
+                    format!(
+                        "{}: {} ({})",
+                        i.imposto,
+                        fmt_eur(i.valor_total),
+                        i.num_registos
+                    )
+                })
+                .collect();
+            println!("  Por imposto: {}", imp_parts.join(" | "));
+        }
+        if !bf.totais_por_ano.is_empty() {
+            let ano_parts: Vec<String> = bf
+                .totais_por_ano
+                .iter()
+                .map(|a| {
+                    let retgs = if a.retgs == Some(true) {
+                        " [RETGS]"
+                    } else {
+                        ""
+                    };
+                    format!("{}: {}{}", a.ano, fmt_eur(a.valor_total), retgs)
+                })
+                .collect();
+            println!("  Por ano:     {}", ano_parts.join(" | "));
+        }
+        for b in &bf.registos {
+            let imp = match &b.sub_imposto {
+                Some(sub) => format!("{}/{}", b.imposto, sub),
+                None => b.imposto.clone(),
+            };
+            let cat = b
+                .categoria
+                .as_deref()
+                .map(|c| format!(" [{c}]"))
+                .unwrap_or_default();
+            println!(
+                "    - [{} | {}] {}{} — {}",
+                b.ano,
+                imp,
+                fmt_eur(b.valor),
+                cat,
+                truncate(&b.beneficio, 72),
+            );
+        }
+    }
+
     println!(
-        "\nFontes oficiais: dados.gov.pt (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal) | snapshot: {}",
+        "\nFontes oficiais: dados.gov.pt & AT (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal, AT) | snapshot: {}",
         p.built_at.as_deref().unwrap_or("-")
     );
 }

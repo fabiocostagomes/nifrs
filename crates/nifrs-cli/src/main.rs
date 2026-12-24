@@ -87,6 +87,9 @@ enum Commands {
         /// Anos de subvenções/doações da IGF separados por vírgula
         #[arg(long, value_delimiter = ',', default_values_t = vec![2020, 2021, 2022, 2023, 2024, 2025])]
         igf_years: Vec<u16>,
+        /// Anos de Benefícios Fiscais da AT separados por vírgula (suporta 2015–2025; predefinido: 2019–2025)
+        #[arg(long, value_delimiter = ',', default_values_t = vec![2019, 2020, 2021, 2022, 2023, 2024, 2025])]
+        bf_years: Vec<u16>,
         /// Exclui datasets marcados como `notspecified` na API do dados.gov.pt
         #[arg(long)]
         only_explicit_licenses: bool,
@@ -136,6 +139,7 @@ fn main() -> ExitCode {
             output,
             base_years,
             igf_years,
+            bf_years,
             only_explicit_licenses,
             bundle_dir,
         }) => {
@@ -146,6 +150,7 @@ fn main() -> ExitCode {
                 from_source,
                 base_years,
                 igf_years,
+                bf_years,
                 only_explicit_licenses,
             };
             cmd_build(&opts, bundle_dir, cli.json)

@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Inicializa o esquema SQLite em 3 camadas (canónica + fontes relacionais + proveniência).
 pub fn init_schema(conn: &Connection) -> Result<()> {
@@ -234,6 +234,27 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_subv_ben ON subvencoes(nif_beneficiario);
         CREATE INDEX IF NOT EXISTS idx_subv_con ON subvencoes(nif_concedente);
+
+        -- 2.7 Benefícios Fiscais (Autoridade Tributária e Aduaneira — Art.º 15.º-A do EBF)
+        CREATE TABLE IF NOT EXISTS beneficios_fiscais_tipos (
+            id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+            imposto                 TEXT NOT NULL,
+            sub_imposto             TEXT,
+            categoria               TEXT,
+            beneficio               TEXT NOT NULL,
+            UNIQUE (imposto, sub_imposto, categoria, beneficio)
+        );
+
+        CREATE TABLE IF NOT EXISTS beneficios_fiscais (
+            id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+            ano                     INTEGER NOT NULL,
+            nif                     TEXT NOT NULL,
+            tipo_id                 INTEGER NOT NULL,
+            valor                   REAL NOT NULL,
+            retgs                   INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_bf_nif_ano ON beneficios_fiscais(nif, ano);
+        CREATE INDEX IF NOT EXISTS idx_bf_tipo    ON beneficios_fiscais(tipo_id);
 
         -- =====================================================
         -- CAMADA 3: PROVENIÊNCIA, LICENÇAS E INTEGRIDADE

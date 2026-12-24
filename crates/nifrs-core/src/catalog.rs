@@ -155,4 +155,27 @@ pub mod slugs {
     pub fn igf_subvencoes(year: u16) -> String {
         format!("listas-de-subvencoes-e-beneficios-publicos-e-de-doacoes-ano-{year}")
     }
+
+    pub fn at_beneficios_fiscais_slug(year: u16) -> String {
+        format!("beneficios-fiscais-relativos-ao-periodo-de-tributacao-de-{year}")
+    }
+}
+
+/// Base oficial no Portal das Finanças para as listas do Art.º 15.º-A do EBF.
+pub const AT_BF_DOCUMENTS_BASE: &str = "https://info.portaldasfinancas.gov.pt/pt/dgci/divulgacao/Area_Beneficios_Fiscais/Listas_de_contribuintes_com_beneficios_fiscais/Documents";
+
+/// Devolve `(url_oficial, nome_ficheiro_local)` para o ficheiro `.xlsx` de benefícios fiscais da AT.
+/// Suporta `2019..=2025` (padrão uniforme `BF_1_<ANO>...`) bem como `2015..=2018` (padrões históricos oficiais).
+pub fn at_bf_url_and_filename(year: u16) -> Option<(String, String)> {
+    let remote_name = match year {
+        2019..=2030 => format!("BF_1_{year}_beneficiarios_por_tipo_de_imposto_e_beneficio.xlsx"),
+        2018 => "BF_2018_lista_beneficiarios_por_tipo_de_imposto_e_beneficio.xlsx".to_string(),
+        2017 => "BF_2017_lista_beneficiarios_por_tipo_de_imposto_e_beneficio.XLSX".to_string(),
+        2016 => "BF_2016_lista_beneficiarios_tipo_imposto_beneficio.xlsx".to_string(),
+        2015 => "BF_2015_Lista_beneficiarios_tipo_imposto_beneficio.XLSX".to_string(),
+        _ => return None,
+    };
+    let url = format!("{AT_BF_DOCUMENTS_BASE}/{remote_name}");
+    let local = format!("at_bf_{year}.xlsx");
+    Some((url, local))
 }

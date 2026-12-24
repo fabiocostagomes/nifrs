@@ -82,6 +82,7 @@ impl Database {
         let prr = self.load_prr(&nif, limit)?;
         let portal_base = self.load_base(&nif, limit)?;
         let subvencoes = self.load_subvencoes(&nif, limit)?;
+        let beneficios_fiscais = self.load_beneficios_fiscais(&nif, limit)?;
         let built_at: Option<String> = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
@@ -104,6 +105,7 @@ impl Database {
             prr,
             portal_base,
             subvencoes,
+            beneficios_fiscais,
             built_at,
         }))
     }
@@ -583,6 +585,106 @@ impl Database {
             recebidas,
         })
     }
+
+    fn load_beneficios_fiscais(&self, nif: &str, limit: usize) -> Result<BeneficiosFiscaisSummary> {
+        // Compatibilidade graciosa com bases de dados schema v1 (sem tabela beneficios_fiscais)
+        let has_table: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'beneficios_fiscais')",
+                [],
+                |r| r.get::<_, i64>(0),
+            )?
+            != 0;
+        if !has_table {
+            return Ok(BeneficiosFiscaisSummary::default());
+        }
+
+        let (total_registos, valor_total): (i64, f64) = self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(valor), 0.0) FROM beneficios_fiscais WHERE nif = ?1",
+            [nif],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        if total_registos == 0 {
+            return Ok(BeneficiosFiscaisSummary::default());
+        }
+
+        let mut stmt_ano = self.conn.prepare(
+            r#"
+            SELECT ano, COUNT(*), COALESCE(SUM(valor), 0.0), MAX(retgs)
+            FROM beneficios_fiscais
+            WHERE nif = ?1
+            GROUP BY ano
+            ORDER BY ano DESC
+            "#,
+        )?;
+        let totais_por_ano = stmt_ano
+            .query_map([nif], |r| {
+                Ok(BeneficioFiscalAnoTotal {
+                    ano: r.get(0)?,
+                    num_registos: r.get::<_, i64>(1)? as u64,
+                    valor_total: r.get(2)?,
+                    retgs: r.get::<_, Option<i64>>(3)?.map(|v| v != 0),
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let anos_abrangidos = totais_por_ano.iter().map(|a| a.ano).collect();
+
+        let mut stmt_imp = self.conn.prepare(
+            r#"
+            SELECT t.imposto, COUNT(*), COALESCE(SUM(b.valor), 0.0)
+            FROM beneficios_fiscais b
+            JOIN beneficios_fiscais_tipos t ON t.id = b.tipo_id
+            WHERE b.nif = ?1
+            GROUP BY t.imposto
+            ORDER BY COALESCE(SUM(b.valor), 0.0) DESC, t.imposto ASC
+            "#,
+        )?;
+        let totais_por_imposto = stmt_imp
+            .query_map([nif], |r| {
+                Ok(BeneficioFiscalImpostoTotal {
+                    imposto: r.get(0)?,
+                    num_registos: r.get::<_, i64>(1)? as u64,
+                    valor_total: r.get(2)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let mut stmt_items = self.conn.prepare(
+            r#"
+            SELECT b.ano, t.imposto, t.sub_imposto, t.categoria, t.beneficio, b.valor, b.retgs
+            FROM beneficios_fiscais b
+            JOIN beneficios_fiscais_tipos t ON t.id = b.tipo_id
+            WHERE b.nif = ?1
+            ORDER BY b.ano DESC, ABS(b.valor) DESC, t.imposto ASC
+            LIMIT ?2
+            "#,
+        )?;
+        let registos = stmt_items
+            .query_map(params![nif, limit as i64], |r| {
+                Ok(BeneficioFiscalItem {
+                    ano: r.get(0)?,
+                    imposto: r.get(1)?,
+                    sub_imposto: r.get(2)?,
+                    categoria: r.get(3)?,
+                    beneficio: r.get(4)?,
+                    valor: r.get(5)?,
+                    retgs: r.get::<_, Option<i64>>(6)?.map(|v| v != 0),
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        Ok(BeneficiosFiscaisSummary {
+            total_registos: total_registos as u64,
+            valor_total,
+            anos_abrangidos,
+            totais_por_ano,
+            totais_por_imposto,
+            registos,
+        })
+    }
 }
 
 /// Sanitiza termos de pesquisa do utilizador para uma query FTS5 segura com prefix matching.
@@ -648,6 +750,8 @@ pub struct EntityProfile {
     pub prr: PrrSummary,
     pub portal_base: PortalBaseSummary,
     pub subvencoes: SubvencoesSummary,
+    #[serde(default)]
+    pub beneficios_fiscais: BeneficiosFiscaisSummary,
     pub built_at: Option<String>,
 }
 
@@ -806,6 +910,42 @@ pub struct SubvencaoItem {
     pub valor: Option<f64>,
     pub data_decisao: Option<String>,
     pub finalidade: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BeneficiosFiscaisSummary {
+    pub total_registos: u64,
+    pub valor_total: f64,
+    pub anos_abrangidos: Vec<i64>,
+    pub totais_por_ano: Vec<BeneficioFiscalAnoTotal>,
+    pub totais_por_imposto: Vec<BeneficioFiscalImpostoTotal>,
+    pub registos: Vec<BeneficioFiscalItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BeneficioFiscalAnoTotal {
+    pub ano: i64,
+    pub num_registos: u64,
+    pub valor_total: f64,
+    pub retgs: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BeneficioFiscalImpostoTotal {
+    pub imposto: String,
+    pub num_registos: u64,
+    pub valor_total: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BeneficioFiscalItem {
+    pub ano: i64,
+    pub imposto: String,
+    pub sub_imposto: Option<String>,
+    pub categoria: Option<String>,
+    pub beneficio: String,
+    pub valor: f64,
+    pub retgs: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

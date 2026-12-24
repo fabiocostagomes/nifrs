@@ -1,3 +1,4 @@
+pub mod at_bf;
 pub mod base;
 pub mod common;
 pub mod igf;
@@ -14,7 +15,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{
-    ResolvedResource, build_resolved, fetch_dataset, is_explicit_open_license, pick_resource, slugs,
+    ResolvedResource, at_bf_url_and_filename, build_resolved, fetch_dataset,
+    is_explicit_open_license, pick_resource, slugs,
 };
 use crate::error::Result;
 use crate::http::{DadosGovClient, sha256_file};
@@ -32,6 +34,8 @@ pub struct BuildOptions {
     pub base_years: Vec<u16>,
     /// Anos de Subvenções & Doações da IGF a incluir (default: 2020..=2025).
     pub igf_years: Vec<u16>,
+    /// Anos de Benefícios Fiscais da AT a incluir (default: 2019..=2025; suporta também 2015..=2018).
+    pub bf_years: Vec<u16>,
     /// Se `true`, exclui datasets cuja licença na API seja `notspecified`.
     pub only_explicit_licenses: bool,
 }
@@ -44,6 +48,7 @@ impl Default for BuildOptions {
             from_source: true,
             base_years: vec![2024, 2025, 2026],
             igf_years: vec![2020, 2021, 2022, 2023, 2024, 2025],
+            bf_years: vec![2019, 2020, 2021, 2022, 2023, 2024, 2025],
             only_explicit_licenses: false,
         }
     }
@@ -76,6 +81,7 @@ enum SourceJob {
     BaseContratos(u16),
     IgfSubvencoes(u16),
     IgfDoacoes(u16),
+    AtBeneficiosFiscais(u16),
 }
 
 struct PlannedFile {
@@ -148,6 +154,9 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
             }
             SourceJob::IgfDoacoes(year) => {
                 igf::ingest_igf_ods(&mut conn, &item.path, year, "doacao")?
+            }
+            SourceJob::AtBeneficiosFiscais(year) => {
+                at_bf::ingest_at_beneficios_xlsx(&mut conn, &item.path, year)?
             }
         };
 
@@ -397,6 +406,34 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         }
     }
 
+    // 7. Benefícios Fiscais — Autoridade Tributária e Aduaneira (Art.º 15.º-A do EBF)
+    for &year in &opts.bf_years {
+        let Some((url, local_filename)) = at_bf_url_and_filename(year) else {
+            eprintln!("==> Aviso: ano {year} não suportado para Benefícios Fiscais da AT.");
+            continue;
+        };
+        let (filesize, last_modified) = client.head_metadata(&url).unwrap_or((None, None));
+        let remote_title = url
+            .rsplit('/')
+            .next()
+            .unwrap_or(&local_filename)
+            .to_string();
+        push_res(
+            SourceJob::AtBeneficiosFiscais(year),
+            ResolvedResource {
+                fonte_key: format!("at_beneficios_fiscais_{year}"),
+                entidade_oficial: "Autoridade Tributária e Aduaneira (AT)".to_string(),
+                dataset_slug: slugs::at_beneficios_fiscais_slug(year),
+                resource_title: remote_title,
+                resource_url: url,
+                license: "cc-by".to_string(),
+                last_modified,
+                filesize,
+                local_filename,
+            },
+        )?;
+    }
+
     Ok(out)
 }
 
@@ -561,6 +598,45 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
             lic,
             &format!("doacoes_{year}.ods"),
         )?;
+    }
+
+    for &year in &opts.bf_years {
+        let Some((url, local_filename)) = at_bf_url_and_filename(year) else {
+            continue;
+        };
+        let remote_name = url
+            .rsplit('/')
+            .next()
+            .unwrap_or(&local_filename)
+            .to_string();
+        let chosen_filename = if dir.join(&local_filename).is_file() {
+            local_filename
+        } else if dir.join(&remote_name).is_file() {
+            remote_name.clone()
+        } else {
+            continue;
+        };
+        if opts.only_explicit_licenses && !is_explicit_open_license("cc-by") {
+            continue;
+        }
+        let path = dir.join(&chosen_filename);
+        let sha256 = sha256_file(&path)?;
+        out.push(PlannedFile {
+            job: SourceJob::AtBeneficiosFiscais(year),
+            meta: ResolvedResource {
+                fonte_key: format!("at_beneficios_fiscais_{year}"),
+                entidade_oficial: "Autoridade Tributária e Aduaneira (AT)".to_string(),
+                dataset_slug: slugs::at_beneficios_fiscais_slug(year),
+                resource_title: remote_name,
+                resource_url: url,
+                license: "cc-by".to_string(),
+                last_modified: None,
+                filesize: None,
+                local_filename: chosen_filename,
+            },
+            path,
+            sha256,
+        });
     }
 
     if out.is_empty() {

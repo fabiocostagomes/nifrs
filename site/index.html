@@ -367,7 +367,7 @@
       </button>
     </div>
     <div class="split">
-      <span>Dados de <a href="https://dados.gov.pt/" target="_blank" rel="noopener noreferrer">dados.gov.pt</a> · Apenas pessoas coletivas e entidades públicas</span>
+      <span>Dados de <a href="https://dados.gov.pt/" target="_blank" rel="noopener noreferrer">dados.gov.pt</a> e <a href="https://info.portaldasfinancas.gov.pt/pt/dgci/divulgacao/Area_Beneficios_Fiscais/Paginas/default.aspx" target="_blank" rel="noopener noreferrer">AT</a> · Apenas pessoas coletivas e entidades públicas</span>
       <span class="mono">Rust · MIT / Apache-2.0</span>
     </div>
   </footer>
@@ -380,7 +380,8 @@
     const apiBase = embedded ? "" : "http://127.0.0.1:8080";
     const demo = window.NIFRS_DEMO;
     const examples = [...document.querySelectorAll(".examples button")];
-    const views = ["Resumo", "PRR", "PT2030", "PT2020", "BASE", "IGF", "Fontes"];
+    const views = ["Resumo", "PRR", "PT2030", "PT2020", "BASE", "IGF", "Benef. Fiscais", "Fontes"];
+    const sourcesTab = views.length - 1;
     const kinds = {
       pessoa_coletiva: "Pessoa coletiva",
       administracao_publica: "Administração pública",
@@ -449,6 +450,7 @@
 
     function overview(p) {
       const { prr, pt2030: a, pt2020: b, portal_base: base, subvencoes: igf, startup } = p;
+      const bf = p.beneficios_fiscais || { total_registos: 0, valor_total: 0, anos_abrangidos: [], totais_por_ano: [], totais_por_imposto: [], registos: [] };
       const rows = [];
       function add(tab, title, metric, count, amount, sub = "") {
         const name = tab ? `<button data-tab="${tab}">${title}${arrow}</button>` : title;
@@ -475,6 +477,12 @@
         buyer.total_no_periodo, buyer.valor_total_contratos_no_periodo);
       add(5, "IGF", "Verbas recebidas", igf.total_recebidas, igf.valor_total_recebido);
       if (igf.total_concedidas) add(5, "IGF", "Verbas concedidas", igf.total_concedidas, igf.valor_total_concedido);
+      const bfYears = bf.anos_abrangidos?.length
+        ? (bf.anos_abrangidos.length === 1 ? String(bf.anos_abrangidos[0]) : `${Math.min(...bf.anos_abrangidos)}–${Math.max(...bf.anos_abrangidos)}`)
+        : "";
+      add(6, "Benefícios Fiscais", "AT · Art.º 15.º-A EBF" + (bfYears ? `<small class="mono">${esc(bfYears)}</small>` : ""),
+        bf.total_registos, bf.valor_total,
+        bf.totais_por_imposto?.length ? bf.totais_por_imposto.map(i => esc(i.imposto)).join(", ") : "");
       rows.push(["Startup Portugal", startup ? esc(startup.estatuto) +
         (startup.file_date ? `<small><time>${esc(date(startup.file_date))}</time></small>` : "") : "Sem registo", startup ? "1" : "0", "—"]);
 
@@ -568,10 +576,43 @@
       }, s.total_recebidas);
     }
 
+    function bfView(p) {
+      const bf = p.beneficios_fiscais || { total_registos: 0, valor_total: 0, anos_abrangidos: [], totais_por_ano: [], totais_por_imposto: [], registos: [] };
+      if (!bf.total_registos) return empty("Sem benefícios fiscais publicados pela Autoridade Tributária.");
+      const yearsSpan = bf.anos_abrangidos.length === 1
+        ? String(bf.anos_abrangidos[0])
+        : `${Math.min(...bf.anos_abrangidos)}–${Math.max(...bf.anos_abrangidos)}`;
+      let html = values([
+        ["Total líquido", eur(bf.valor_total)],
+        ["Registos", num(bf.total_registos)],
+        ["Período", yearsSpan]
+      ]);
+      if (bf.totais_por_imposto.length) {
+        html += "<h3>Por imposto</h3>" + table(["Imposto", "Registos", "Valor líquido"],
+          bf.totais_por_imposto.map(i => [`<code>${esc(i.imposto)}</code>`, num(i.num_registos), eur(i.valor_total)]), [1, 2]);
+      }
+      if (bf.totais_por_ano.length) {
+        html += "<h3>Evolução anual</h3>" + table(["Ano", "RETGS", "Registos", "Valor líquido"],
+          bf.totais_por_ano.map(a => [
+            `<code>${esc(a.ano)}</code>`,
+            a.retgs == null ? "—" : (a.retgs ? tag("Sim") : "Não"),
+            num(a.num_registos),
+            eur(a.valor_total)
+          ]), [2, 3]);
+      }
+      return html + records("Benefícios fiscais detalhados", bf.registos, item => {
+        const imp = item.sub_imposto ? `${item.imposto} / ${item.sub_imposto}` : item.imposto;
+        const extra = (item.retgs ? tag("RETGS") : "") +
+          (item.valor < 0 ? tag("Correção Art. 92.º") : "") +
+          `<strong>${eur(item.valor)}</strong>`;
+        return record(join([item.ano, imp]), item.beneficio, [item.categoria], [], extra);
+      }, bf.total_registos);
+    }
+
     function sourcesView() {
       const s = state.status;
       if (!s) return empty("Sem informação sobre as fontes.");
-      return `<h3>Fontes oficiais · dados.gov.pt</h3>
+      return `<h3>Fontes oficiais · dados.gov.pt &amp; AT</h3>
         <p class="note">${num(s.sources.length)} fontes · ${num(s.total_entities)} entidades na base integral
         ${s.built_at ? " · Atualização <time>" + esc(date(s.built_at)) + "</time>" : ""}</p>` +
         table(["Fonte", "Licença", "Mantidas", "Filtro RGPD", "Órfãs"], s.sources.map(source => [
@@ -580,7 +621,7 @@
         ]), [2, 3, 4], "sources");
     }
 
-    const renderers = [overview, prrView, pt2030View, pt2020View, baseView, igfView, sourcesView];
+    const renderers = [overview, prrView, pt2030View, pt2020View, baseView, igfView, bfView, sourcesView];
     const tabs = views.map((label, index) => {
       const button = document.createElement("button");
       button.id = "view-" + index;
@@ -603,7 +644,7 @@
       const panel = $("content");
       panel.setAttribute("aria-labelledby", tabs[index].id);
       if (state.loading) panel.innerHTML = empty("A consultar…");
-      else if (index === 6 || state.profile) panel.innerHTML = renderers[index](state.profile);
+      else if (index === sourcesTab || state.profile) panel.innerHTML = renderers[index](state.profile);
       else panel.innerHTML = empty("Pesquisa por NIF ou nome para consultar uma entidade.");
     }
 
@@ -778,7 +819,7 @@
       const raw = $("query").value.trim();
       const q = /^(?:PT\s*)?[\d .-]+$/i.test(raw) ? raw.replace(/\D/g, "") : raw;
       $("query").blur();
-      if (state.tab === 6) state.tab = 0;
+      if (state.tab === sourcesTab) state.tab = 0;
       run(async signal => {
         showHits([]);
         if (!q) {
@@ -834,7 +875,7 @@
       const nif = button.dataset.nif;
       if ($("expand").getAttribute("aria-expanded") === "true") $("expand").focus();
       expand(false);
-      if (state.tab === 6) state.tab = 0;
+      if (state.tab === sourcesTab) state.tab = 0;
       if ($("entity").getBoundingClientRect().top < 0) $("entity").scrollIntoView();
       run(async signal => showProfile(state.live ? await profile(nif, signal) : demo.profiles[nif]));
     };
@@ -855,7 +896,7 @@
         event.preventDefault();
         $("query").focus();
         $("query").select();
-      } else if (/^[1-7]$/.test(event.key)) {
+      } else if (/^[1-8]$/.test(event.key)) {
         event.preventDefault();
         showTab(Number(event.key) - 1, true);
       }

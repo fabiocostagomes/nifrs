@@ -86,7 +86,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                 "tools": [
                     {
                         "name": "lookup_nif",
-                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Portal BASE, Subvenções IGF e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
+                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Portal BASE, Subvenções IGF, Benefícios Fiscais AT e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -124,7 +124,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "data_sources_status",
-                        "description": "Devolve a proveniência, datas de atualização, licenças e contagem de registos de todas as fontes oficiais do dados.gov.pt presentes na base de dados local do nifrs.",
+                        "description": "Devolve a proveniência, datas de atualização, licenças e contagem de registos de todas as fontes oficiais (dados.gov.pt e Autoridade Tributária) presentes na base de dados local do nifrs.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {}
