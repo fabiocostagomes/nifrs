@@ -1,0 +1,12 @@
+[Unit]
+Description=Atualizar snapshot aberto do nifrs (dados.gov.pt -> GitHub Release data-latest)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projects/nifrs
+Environment=SYNC_LOCAL_DB=true
+Nice=15
+IOSchedulingClass=idle
+ExecStart=%h/Projects/nifrs/scripts/publish-snapshot.sh

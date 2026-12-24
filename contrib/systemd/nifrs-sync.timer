@@ -1,0 +1,11 @@
+[Unit]
+Description=Timer semanal para atualizar o snapshot do nifrs (data-latest)
+
+[Timer]
+OnCalendar=Sun *-*-* 05:30:00
+RandomizedDelaySec=10m
+Persistent=true
+Unit=nifrs-sync.service
+
+[Install]
+WantedBy=timers.target

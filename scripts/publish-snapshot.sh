@@ -23,6 +23,7 @@ OUT_DB="${OUT_DB:-./data/nifrs.sqlite}"
 BUNDLE_DIR="${BUNDLE_DIR:-./data/bundle}"
 ONLY_EXPLICIT="${ONLY_EXPLICIT:-false}"
 FORCE_UPLOAD="${FORCE_UPLOAD:-false}"
+SYNC_LOCAL_DB="${SYNC_LOCAL_DB:-false}"
 
 echo "==> A compilar nifrs (--release)..."
 cargo build --release --bin nifrs
@@ -44,6 +45,13 @@ echo "==> A construir base de dados SQLite e bundle zstd..."
 
 MANIFEST="$BUNDLE_DIR/manifest.json"
 BUNDLE="$BUNDLE_DIR/nifrs.sqlite.zst"
+
+if [ "$SYNC_LOCAL_DB" = "true" ]; then
+  LOCAL_DB="${XDG_DATA_HOME:-$HOME/.local/share}/nifrs/nifrs.sqlite"
+  mkdir -p "$(dirname "$LOCAL_DB")"
+  cp "$OUT_DB" "$LOCAL_DB.sync.tmp" && mv "$LOCAL_DB.sync.tmp" "$LOCAL_DB"
+  echo "==> Base de dados local sincronizada: $LOCAL_DB"
+fi
 
 NEW_SHA="$(jq -r '.sqlite_sha256' "$MANIFEST")"
 OLD_SHA=""
