@@ -1,0 +1,13 @@
+[package]
+name = "nifrs-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Núcleo de ingestão, normalização e consulta de dados abertos portugueses por NIF"
+
+[lints]
+workspace = true
+
+[dependencies]

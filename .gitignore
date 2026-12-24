@@ -1,0 +1,23 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+
+# Dados descarregados e bases de dados locais (nunca versionar no Git)
+/data/
+/cache/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.zst
+*.xlsx
+*.ods
+*.zip
+*.csv
+*.parquet
+
+# Ambiente e SO
+.env
+.env.*
+.DS_Store
+Thumbs.db

@@ -1,0 +1,84 @@
+# Roadmap & Produto — `nifrs`
+
+> Checklist viva para orientar o desenvolvimento do `nifrs` até estar completo.
+
+## Decisões fechadas
+
+- **Nome:** `nifrs`
+- **Linguagem:** 100% Rust (Cargo workspace: `nifrs-core` + `nifrs-cli`)
+- **Base de dados local:** SQLite com FTS5 + distribuição comprimida com Zstandard (`.zst`)
+- **Licença do código:** `MIT OR Apache-2.0`
+- **Privacidade / RGPD:** incluir apenas **pessoas coletivas e entidades públicas** (excluir NIFs de pessoas singulares / ENI)
+- **Âmbito inicial do Portal BASE:** compacto (`2024–2026`) no MVP, expandindo para o histórico completo (`2012–2026`) numa fase posterior
+- **Custo de operação:** 0,00 € (GitHub Actions + GitHub Releases em repositório público, nunca versionar dados no Git)
+
+---
+
+## Fase 0 — Descoberta e validação das fontes (`dados.gov.pt`)
+
+- [ ] Consultar a API do `dados.gov.pt` (com TLS 1.2 explícito) para catalogar os IDs/URLs permanentes das 6 fontes
+- [ ] Verificar e documentar a **licença exata** de cada um dos 6 datasets (garantir que apenas datasets com licença compatível entram no snapshot público)
+- [ ] Inspecionar cabeçalhos, tipos e chaves relacionais reais de todos os ficheiros:
+  - [ ] PT2030 (Operações + Entidades)
+  - [ ] PT2020 + MAR2020 (Beneficiários + Projetos Regionalizados)
+  - [ ] PRR (Projetos + Entidades + Contratualização)
+  - [ ] Portal BASE (`entidades.json` + `contratos2024..2026.zip`)
+  - [ ] Subvenções & Doações IGF (`2020–2025.ods`)
+  - [ ] Estatuto Startup Portugal (`.json`)
+- [ ] Validar se o `dados.gov.pt` responde normalmente a partir dos runners do GitHub Actions (`ubuntu-latest`)
+- [ ] Medir tamanho em disco e RAM do SQLite (e `.sqlite.zst`) com Portal BASE `2024–2026`
+
+---
+
+## v0.1 — MVP (`core` + Ingestão + CLI + MCP)
+
+### Núcleo (`nifrs-core`)
+- [ ] Normalização e validação de NIF português (9 dígitos, limpeza de espaços/prefixo `PT`, dígito de controlo)
+- [ ] Filtro rigoroso de pessoas coletivas e entidades públicas (excluir prefixos de pessoas singulares/ENI)
+- [ ] Esquema SQLite relacional em 3 camadas:
+  - [ ] Camada canónica: `entidades`, `entidade_nomes` + índice `FTS5` (pesquisa por nome tolerante a acentos/maiúsculas)
+  - [ ] Camada por fonte: PRR, PT2030, PT2020/MAR2020, Portal BASE (com `base_contrato_partes` para adjudicante/adjudicatário/consórcios), Subvenções IGF e Startup Portugal
+  - [ ] Camada de proveniência: `fontes_sync` (URL oficial, data de atualização, SHA-256, contagem de registos, licença)
+- [ ] Prevenção explícita de dupla contagem em consórcios (distinguir valor da entidade vs. valor total do projeto)
+- [ ] `LEFT JOIN` nas relações entre ficheiros + relatório de integridade/registos órfãos na ingestão
+
+### Ingestão e sincronização
+- [ ] Cliente HTTP em Rust com suporte explícito a TLS 1.2
+- [ ] Pipeline de ingestão em *streaming* / baixo consumo de RAM (`.xlsx`, `.ods`, `.json`, `.zip`)
+- [ ] Modo direto local: `nifrs build --from-source`
+- [ ] Compressão `nifrs.sqlite.zst` + geração de `manifest.json` (versão, datas, SHA-256, licenças)
+- [ ] Modo snapshot rápido: `nifrs update` (descarrega e verifica o snapshot da GitHub Release `data-latest`)
+
+### Interfaces v0.1 (`nifrs-cli`)
+- [ ] Consulta por NIF: `nifrs <NIF>` (resumo legível no terminal + flag `--json`)
+- [ ] Pesquisa por nome: `nifrs search <termo>` (via FTS5 + `--json`)
+- [ ] Comando de estado/fontes: `nifrs status` (mostra data, versão e atribuição de cada fonte local)
+- [ ] Servidor MCP via `stdio`: `nifrs mcp`
+  - [ ] Ferramenta MCP `lookup_nif`
+  - [ ] Ferramenta MCP `search_entities`
+  - [ ] Ferramenta MCP `data_sources_status`
+
+### Automação (GitHub Actions)
+- [ ] Workflow de CI (`cargo fmt --check`, `cargo clippy`, `cargo test`)
+- [ ] Workflow agendado incremental: verifica alterações na API do `dados.gov.pt`, só reconstrói quando há novidades e atualiza a Release `data-latest`
+
+---
+
+## v0.2 — TUI Interativa
+
+- [ ] Interface terminal com `ratatui` (`nifrs tui`)
+- [ ] Barra de pesquisa incremental por nome ou NIF
+- [ ] Vista de detalhe por entidade com separadores por fonte (Resumo, PRR, PT2030, PT2020, Portal BASE, Subvenções, Startup)
+- [ ] Destaque visual para consórcios (valor da entidade vs. valor global do projeto) e papel no Portal BASE (adjudicante vs. adjudicatário)
+- [ ] Atalhos de teclado e exportação rápida para JSON/CSV a partir da TUI
+
+---
+
+## v0.3 — Expansão de Dados, Distribuição e Interfaces Adicionais
+
+- [ ] Histórico completo do Portal BASE (`2012–2026`) — avaliar inclusão no snapshot principal vs. pacote histórico opcional
+- [ ] API HTTP local / *self-hosted*: `nifrs serve` (com `axum`)
+- [ ] Cross-compilation e publicação de binários pré-compilados nas GitHub Releases (Linux x86_64/aarch64, macOS)
+- [ ] Publicação no `crates.io` (`cargo install nifrs-cli`) e/ou PKGBUILD para Arch/AUR
+- [ ] Explorar novas fontes oficiais no `dados.gov.pt` (ex.: incentivos regionais, apoios agrícolas IFAP, entidades públicas)
+- [ ] (Opcional) Página estática 100% *client-side* no GitHub Pages com SQLite-WASM para utilizadores não-técnicos
