@@ -137,6 +137,8 @@ struct BasePartyRaw {
     desc_ent_contrato: Option<String>,
     #[serde(rename = "adjudicatarioPME")]
     adjudicatario_pme: Option<String>,
+    #[serde(rename = "NUTsDesc")]
+    nuts_desc: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -153,6 +155,16 @@ struct BaseContratoRaw {
     data_celebracao: Option<String>,
     #[serde(rename = "dataPublicacao")]
     data_publicacao: Option<String>,
+    #[serde(rename = "dataDecisaoAdjudicacao")]
+    data_decisao_adjudicacao: Option<String>,
+    #[serde(rename = "dataFechoContrato")]
+    data_fecho_contrato: Option<String>,
+    #[serde(rename = "tipoFimContrato")]
+    tipo_fim_contrato: Option<String>,
+    #[serde(rename = "precoBaseProcedimento")]
+    preco_base_procedimento: Option<serde_json::Value>,
+    #[serde(rename = "precoEstimadoProc")]
+    preco_estimado_proc: Option<serde_json::Value>,
     #[serde(rename = "precoContratual")]
     preco_contratual: Option<serde_json::Value>,
     #[serde(rename = "PrecoTotalEfetivo")]
@@ -165,6 +177,40 @@ struct BaseContratoRaw {
     cpv: Option<serde_json::Value>,
     #[serde(rename = "localExecucao", default)]
     local_execucao: Option<serde_json::Value>,
+    fundamentacao: Option<String>,
+    #[serde(rename = "fundamentAjusteDireto")]
+    fundament_ajuste_direto: Option<String>,
+    #[serde(rename = "CritMateriais")]
+    crit_materiais: Option<String>,
+    regime: Option<String>,
+    #[serde(rename = "TipoMEC")]
+    tipo_mec: Option<String>,
+    #[serde(rename = "IDAnuncio")]
+    id_anuncio: Option<serde_json::Value>,
+    #[serde(rename = "nAnuncio")]
+    n_anuncio: Option<String>,
+    #[serde(rename = "numAcordoQuadro")]
+    num_acordo_quadro: Option<String>,
+    #[serde(rename = "DescrAcordoQuadro")]
+    descr_acordo_quadro: Option<String>,
+    #[serde(rename = "ProcedimentoCentralizado")]
+    procedimento_centralizado: Option<String>,
+    #[serde(rename = "compraConjunta")]
+    compra_conjunta: Option<String>,
+    #[serde(rename = "ContratEcologico")]
+    contrat_ecologico: Option<String>,
+    #[serde(default)]
+    concorrentes: Option<serde_json::Value>,
+    #[serde(rename = "entidadesConvidadas", default)]
+    entidades_convidadas: Option<serde_json::Value>,
+    #[serde(rename = "Lotes", default)]
+    lotes: Option<serde_json::Value>,
+    #[serde(rename = "CausasAlteraPreco")]
+    causas_altera_preco: Option<String>,
+    #[serde(rename = "CausasAlteraPrazo")]
+    causas_altera_prazo: Option<String>,
+    #[serde(rename = "linkPecasProc")]
+    link_pecas_proc: Option<String>,
     #[serde(default)]
     adjudicante: Option<Vec<BasePartyRaw>>,
     #[serde(default)]
@@ -229,6 +275,71 @@ fn value_to_i64(v: &Option<serde_json::Value>) -> Option<i64> {
     }
 }
 
+fn parse_pt_bool(raw: Option<&str>) -> Option<i32> {
+    let s = raw?.trim();
+    if s.eq_ignore_ascii_case("sim") {
+        Some(1)
+    } else if s.eq_ignore_ascii_case("não") || s.eq_ignore_ascii_case("nao") {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+fn opt_clean_text(raw: Option<&str>) -> Option<String> {
+    let s = clean_entity_name(raw?);
+    if s.is_empty() || s == "-" || s.eq_ignore_ascii_case("n/a") {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+fn opt_positive_f64(v: &Option<serde_json::Value>) -> Option<f64> {
+    value_to_f64(v).filter(|x| *x > 0.0)
+}
+
+fn array_len_opt(v: &Option<serde_json::Value>) -> Option<i64> {
+    match v {
+        Some(serde_json::Value::Array(arr)) if !arr.is_empty() => Some(arr.len() as i64),
+        _ => None,
+    }
+}
+
+fn max_lote_propostas(v: &Option<serde_json::Value>) -> Option<i64> {
+    let arr = match v {
+        Some(serde_json::Value::Array(a)) => a,
+        _ => return None,
+    };
+    arr.iter()
+        .filter_map(|item| item.get("NumPropostas"))
+        .filter_map(|n| match n {
+            serde_json::Value::Number(num) => num.as_i64(),
+            serde_json::Value::String(s) => s.trim().parse::<i64>().ok(),
+            _ => None,
+        })
+        .filter(|&n| n > 0)
+        .max()
+}
+
+fn build_acordo_quadro(num: Option<&str>, descr: Option<&str>) -> Option<String> {
+    match (opt_clean_text(num), opt_clean_text(descr)) {
+        (Some(n), Some(d)) => Some(format!("{n} - {d}")),
+        (Some(n), None) => Some(n),
+        (None, Some(d)) => Some(d),
+        (None, None) => None,
+    }
+}
+
+struct AcceptedParty {
+    nif: String,
+    kind: crate::nif::EntityKind,
+    papel: &'static str,
+    desig: String,
+    pme: Option<i32>,
+    nuts_desc: Option<String>,
+}
+
 /// Faz ingestão em **streaming puro** de `contratosYYYY.zip` (centenas de MB descomprimido, < 50 MB RAM).
 pub fn ingest_base_contratos_zip(
     conn: &mut Connection,
@@ -261,16 +372,25 @@ pub fn ingest_base_contratos_zip(
             r#"
             INSERT OR REPLACE INTO base_contratos (
                 id_contrato, ano, tipo_procedimento, tipo_contrato, objeto,
-                data_celebracao, data_publicacao, preco_contratual, preco_total_efetivo,
-                estado, cpv, local_execucao, prazo_execucao
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                data_celebracao, data_publicacao, data_decisao_adjudicacao, data_fecho,
+                tipo_fim_contrato, preco_base, preco_estimado, preco_contratual,
+                preco_total_efetivo, estado, cpv, local_execucao, prazo_execucao,
+                fundamentacao, fundamento_ajuste_direto, criterios_materiais, regime,
+                tipo_mec, id_anuncio, n_anuncio, acordo_quadro, centralizado,
+                compra_conjunta, ecologico, num_concorrentes, num_convidados,
+                causas_altera_preco, causas_altera_prazo, link_pecas
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32,
+                ?33, ?34
+            )
             "#,
         )?;
         let mut stmt_p = tx.prepare(
             r#"
             INSERT INTO base_contrato_partes (
-                id_contrato, nif, papel, designacao, pme
-            ) VALUES (?1, ?2, ?3, ?4, ?5)
+                id_contrato, nif, papel, designacao, pme, nuts_desc
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
             "#,
         )?;
 
@@ -299,13 +419,7 @@ pub fn ingest_base_contratos_zip(
                     };
 
                     // Filtra partes aceites (pessoas coletivas e entidades públicas)
-                    let mut accepted_parties: Vec<(
-                        String,
-                        crate::nif::EntityKind,
-                        &'static str,
-                        String,
-                        Option<i32>,
-                    )> = Vec::new();
+                    let mut accepted_parties: Vec<AcceptedParty> = Vec::new();
                     let mut had_personal = false;
 
                     for (papel, list) in [
@@ -319,18 +433,16 @@ pub fn ingest_base_contratos_zip(
                                     let desig = clean_entity_name(
                                         party.desc_ent_contrato.as_deref().unwrap_or(""),
                                     );
-                                    let pme = party.adjudicatario_pme.as_deref().and_then(|s| {
-                                        if s.eq_ignore_ascii_case("sim") {
-                                            Some(1)
-                                        } else if s.eq_ignore_ascii_case("não")
-                                            || s.eq_ignore_ascii_case("nao")
-                                        {
-                                            Some(0)
-                                        } else {
-                                            None
-                                        }
+                                    let pme = parse_pt_bool(party.adjudicatario_pme.as_deref());
+                                    let nuts_desc = opt_clean_text(party.nuts_desc.as_deref());
+                                    accepted_parties.push(AcceptedParty {
+                                        nif,
+                                        kind,
+                                        papel,
+                                        desig,
+                                        pme,
+                                        nuts_desc,
                                     });
-                                    accepted_parties.push((nif, kind, papel, desig, pme));
                                 }
                                 NifParseOutcome::FilteredPersonal => {
                                     had_personal = true;
@@ -340,7 +452,7 @@ pub fn ingest_base_contratos_zip(
                         }
                     }
 
-                    if had_personal && accepted_parties.iter().all(|p| p.2 == "adjudicante") {
+                    if had_personal && accepted_parties.iter().all(|p| p.papel == "adjudicante") {
                         // Contrato cujo único adjudicatário é pessoa singular: regista estatística RGPD e não guarda
                         self.stats.rows_filtered_rgpd += 1;
                         continue;
@@ -355,8 +467,38 @@ pub fn ingest_base_contratos_zip(
                     let local = extract_string_list(&c.local_execucao);
                     let objeto = c.objecto_contrato.as_deref().map(clean_entity_name);
                     let prazo = value_to_i64(&c.prazo_execucao);
+                    let preco_base = opt_positive_f64(&c.preco_base_procedimento);
+                    let preco_estimado = opt_positive_f64(&c.preco_estimado_proc);
                     let preco_contratual = value_to_f64(&c.preco_contratual);
                     let preco_total_efetivo = value_to_f64(&c.preco_total_efetivo);
+                    let data_decisao = normalize_base_date(c.data_decisao_adjudicacao.as_deref());
+                    let data_fecho = normalize_base_date(c.data_fecho_contrato.as_deref());
+                    let tipo_fim = opt_clean_text(c.tipo_fim_contrato.as_deref());
+                    let fundamentacao = opt_clean_text(c.fundamentacao.as_deref());
+                    let fund_ajuste = opt_clean_text(c.fundament_ajuste_direto.as_deref());
+                    let crit_mat = parse_pt_bool(c.crit_materiais.as_deref());
+                    let regime = opt_clean_text(c.regime.as_deref());
+                    let tipo_mec = opt_clean_text(c.tipo_mec.as_deref());
+                    let id_anuncio = value_to_string(&c.id_anuncio);
+                    let n_anuncio = opt_clean_text(c.n_anuncio.as_deref());
+                    let acordo_quadro = build_acordo_quadro(
+                        c.num_acordo_quadro.as_deref(),
+                        c.descr_acordo_quadro.as_deref(),
+                    );
+                    let centralizado = parse_pt_bool(c.procedimento_centralizado.as_deref());
+                    let compra_conjunta = parse_pt_bool(c.compra_conjunta.as_deref());
+                    let ecologico = parse_pt_bool(c.contrat_ecologico.as_deref());
+                    let num_concorrentes =
+                        array_len_opt(&c.concorrentes).or_else(|| max_lote_propostas(&c.lotes));
+                    let num_convidados = array_len_opt(&c.entidades_convidadas);
+                    let causas_preco = opt_clean_text(c.causas_altera_preco.as_deref());
+                    let causas_prazo = opt_clean_text(c.causas_altera_prazo.as_deref());
+                    let link_pecas = c
+                        .link_pecas_proc
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+                        .map(str::to_string);
 
                     let res = (|| -> Result<()> {
                         self.stmt_c.execute(params![
@@ -367,23 +509,50 @@ pub fn ingest_base_contratos_zip(
                             objeto,
                             c.data_celebracao,
                             c.data_publicacao,
+                            data_decisao,
+                            data_fecho,
+                            tipo_fim,
+                            preco_base,
+                            preco_estimado,
                             preco_contratual,
                             preco_total_efetivo,
                             c.estado_contrato,
                             cpv,
                             local,
                             prazo,
+                            fundamentacao,
+                            fund_ajuste,
+                            crit_mat,
+                            regime,
+                            tipo_mec,
+                            id_anuncio,
+                            n_anuncio,
+                            acordo_quadro,
+                            centralizado,
+                            compra_conjunta,
+                            ecologico,
+                            num_concorrentes,
+                            num_convidados,
+                            causas_preco,
+                            causas_prazo,
+                            link_pecas,
                         ])?;
 
-                        for (nif, kind, papel, desig, pme) in accepted_parties {
-                            self.stmt_p
-                                .execute(params![&id_contrato, &nif, papel, &desig, pme])?;
+                        for p in accepted_parties {
+                            self.stmt_p.execute(params![
+                                &id_contrato,
+                                &p.nif,
+                                p.papel,
+                                &p.desig,
+                                p.pme,
+                                p.nuts_desc
+                            ])?;
                             upsert_entity(
                                 self.stmt_ent,
                                 self.stmt_name,
-                                &nif,
-                                kind,
-                                &desig,
+                                &p.nif,
+                                p.kind,
+                                &p.desig,
                                 "base_contratos",
                                 45,
                             )?;
@@ -421,6 +590,14 @@ pub fn ingest_base_contratos_zip(
 }
 
 #[derive(Debug, Deserialize)]
+struct BaseSubcontratadoRaw {
+    #[serde(rename = "NIPCEntidade")]
+    nipc_entidade: Option<String>,
+    #[serde(rename = "Entidade")]
+    entidade: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct BaseModificacaoRaw {
     idcontrato: Option<serde_json::Value>,
     #[serde(rename = "Ano")]
@@ -437,6 +614,32 @@ struct BaseModificacaoRaw {
     modif_contrato_preco_alterado: Option<serde_json::Value>,
     #[serde(rename = "modifPrazoExecucao")]
     modif_prazo_execucao: Option<serde_json::Value>,
+    #[serde(rename = "modifEntidadesSubcontrat", default)]
+    modif_entidades_subcontrat: Option<Vec<BaseSubcontratadoRaw>>,
+    #[serde(rename = "modifJustNContratEscrito")]
+    modif_just_n_contrat_escrito: Option<String>,
+}
+
+/// Formata subcontratados de uma modificação BASE preservando estritamente a política RGPD
+/// (apenas pessoas coletivas e entidades públicas válidas são mantidas).
+fn format_collective_subcontratados(list: Option<&[BaseSubcontratadoRaw]>) -> Option<String> {
+    let items = list?;
+    let mut parts = Vec::new();
+    for item in items {
+        let raw_nif = item.nipc_entidade.as_deref().unwrap_or("");
+        if let NifParseOutcome::Accepted { nif, .. } = parse_collective_nif(raw_nif) {
+            let nome = opt_clean_text(item.entidade.as_deref());
+            match nome {
+                Some(n) => parts.push(format!("{nif} - {n}")),
+                None => parts.push(nif),
+            }
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" ; "))
+    }
 }
 
 /// Normaliza datas no formato `"dd/mm/yyyy HH:MM:SS"` ou `"yyyy-mm-dd..."` para `"YYYY-MM-DD"`.
@@ -492,8 +695,9 @@ pub fn ingest_base_modificacoes_json(
             r#"
             INSERT INTO base_modificacoes (
                 id_contrato, ano, data_modificacao, data_publicacao,
-                tipo_ato, fundamento, preco_alterado, prazo_alterado
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                tipo_ato, fundamento, preco_alterado, prazo_alterado,
+                subcontratados, justif_nao_escrito
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
             "#,
         )?;
 
@@ -549,6 +753,10 @@ pub fn ingest_base_modificacoes_json(
                         .filter(|s| !s.is_empty());
                     let preco_alterado = value_to_f64(&m.modif_contrato_preco_alterado);
                     let prazo_alterado = value_to_i64(&m.modif_prazo_execucao);
+                    let subcontratados =
+                        format_collective_subcontratados(m.modif_entidades_subcontrat.as_deref());
+                    let justif_nao_escrito =
+                        opt_clean_text(m.modif_just_n_contrat_escrito.as_deref());
 
                     if let Err(e) = self.stmt_mod.execute(params![
                         &id_contrato,
@@ -559,6 +767,8 @@ pub fn ingest_base_modificacoes_json(
                         fundamento,
                         preco_alterado,
                         prazo_alterado,
+                        subcontratados,
+                        justif_nao_escrito,
                     ]) {
                         *self.db_err = Some(NifrsError::from(e));
                         return Ok(());
@@ -622,7 +832,21 @@ mod tests {
         std::fs::write(
             &tmp,
             r#"[
-              {"idcontrato":"12404873","Ano":2026,"modifContratoData":"21/05/2026 00:00:00","modifDataPublicacao":"22/05/2026 00:00:00","modifContratoTipoAto":"Acordo entre as partes","modifContratoFundamento":"Alteração anormal","modifContratoPrecoAlterado":1500.0,"modifPrazoExecucao":"400"},
+              {
+                "idcontrato":"12404873",
+                "Ano":2026,
+                "modifContratoData":"21/05/2026 00:00:00",
+                "modifDataPublicacao":"22/05/2026 00:00:00",
+                "modifContratoTipoAto":"Acordo entre as partes",
+                "modifContratoFundamento":"Alteração anormal",
+                "modifContratoPrecoAlterado":1500.0,
+                "modifPrazoExecucao":"400",
+                "modifJustNContratEscrito":"Art. 95.º",
+                "modifEntidadesSubcontrat":[
+                  {"NIPCEntidade":"509257585","Entidade":"Construgomes, Engenharia, S.A."},
+                  {"NIPCEntidade":"215123140","Entidade":"Pessoa Singular Filtrada"}
+                ]
+              },
               {"idcontrato":"99999999","Ano":2026,"modifContratoData":"21/05/2026 00:00:00","modifContratoPrecoAlterado":200.0,"modifPrazoExecucao":"30"}
             ]"#,
         )
@@ -634,15 +858,43 @@ mod tests {
         assert_eq!(stats.rows_total, 2);
         assert_eq!(stats.rows_kept, 1);
 
-        let (dt, preco, prazo): (String, f64, i64) = conn
-            .query_row(
-                "SELECT data_modificacao, preco_alterado, prazo_alterado FROM base_modificacoes WHERE id_contrato = '12404873'",
+        let (dt, preco, prazo, sub, justif): (String, f64, i64, Option<String>, Option<String>) =
+            conn.query_row(
+                "SELECT data_modificacao, preco_alterado, prazo_alterado, subcontratados, justif_nao_escrito FROM base_modificacoes WHERE id_contrato = '12404873'",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .unwrap();
         assert_eq!(dt, "2026-05-21");
         assert!((preco - 1500.0).abs() < 1e-6);
         assert_eq!(prazo, 400);
+        // Apenas a pessoa coletiva (509257585) é mantida; pessoa singular (215123140) é excluída por RGPD
+        assert_eq!(
+            sub.as_deref(),
+            Some("509257585 - Construgomes, Engenharia, S.A.")
+        );
+        assert_eq!(justif.as_deref(), Some("Art. 95.º"));
+    }
+
+    #[test]
+    fn parses_nivel1_base_helpers() {
+        assert_eq!(parse_pt_bool(Some("Sim")), Some(1));
+        assert_eq!(parse_pt_bool(Some("Não")), Some(0));
+        assert_eq!(parse_pt_bool(Some("")), None);
+        assert_eq!(
+            build_acordo_quadro(Some("AQ-1"), Some("Energia")),
+            Some("AQ-1 - Energia".into())
+        );
+        assert_eq!(build_acordo_quadro(Some(""), Some("-")), None);
+        let lotes = serde_json::json!([
+            {"numLot": "1", "NumPropostas": 2},
+            {"numLot": "2", "NumPropostas": "5"}
+        ]);
+        assert_eq!(max_lote_propostas(&Some(lotes)), Some(5));
+        assert_eq!(opt_positive_f64(&Some(serde_json::json!(0.0))), None);
+        assert_eq!(
+            opt_positive_f64(&Some(serde_json::json!(1250.5))),
+            Some(1250.5)
+        );
     }
 }

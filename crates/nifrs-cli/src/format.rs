@@ -98,9 +98,13 @@ pub fn print_profile(p: &EntityProfile) {
             let nome = truncate(proj.ds_projeto.as_deref().unwrap_or("-"), 65);
             let ent_v = fmt_eur(proj.entidade_valor_contratado.unwrap_or(0.0));
             let tot_v = fmt_eur(proj.projeto_valor_aprovado_total.unwrap_or(0.0));
+            let nota_tag = proj
+                .nota_final_candidatura
+                .map(|n| format!(" [nota {n:.2}]"))
+                .unwrap_or_default();
             println!(
-                "    - [{}] {} | {} (entidade: {} / projeto total: {})",
-                proj.cd_projeto, papel, nome, ent_v, tot_v
+                "    - [{}] {} | {} (entidade: {} / projeto total: {}){}",
+                proj.cd_projeto, papel, nome, ent_v, tot_v, nota_tag
             );
         }
     }
@@ -117,12 +121,17 @@ pub fn print_profile(p: &EntityProfile) {
         );
         for op in &p.pt2030.operacoes {
             let nome = truncate(op.nome.as_deref().unwrap_or("-"), 60);
+            let cofin = op
+                .cofinanciamento_pct
+                .map(|v| format!(" · cofin {v:.0}%"))
+                .unwrap_or_default();
             println!(
-                "    - [{}] {} ({}, {:.0}%) | fundo entidade: {} (operação total: {}) [{}]",
+                "    - [{}] {} ({}, {:.0}%{}) | fundo entidade: {} (operação total: {}) [{}]",
                 op.codigo_operacao,
                 nome,
                 op.papel.as_deref().unwrap_or("-"),
                 op.percentagem.unwrap_or(100.0),
+                cofin,
                 fmt_eur(op.entidade_fundo_aprovado.unwrap_or(0.0)),
                 fmt_eur(op.operacao_fundo_aprovado_total.unwrap_or(0.0)),
                 op.estado.as_deref().unwrap_or("-"),
@@ -141,12 +150,19 @@ pub fn print_profile(p: &EntityProfile) {
         );
         for op in &p.pt2020.operacoes {
             let nome = truncate(op.designacao.as_deref().unwrap_or("-"), 60);
+            let geo = op
+                .concelho
+                .as_deref()
+                .or(op.distrito.as_deref())
+                .map(|g| format!(" · {g}"))
+                .unwrap_or_default();
             println!(
-                "    - [{} | {}] {} ({:.0}%) | apoio operação: {} [{}]",
+                "    - [{} | {}] {} ({:.0}%{}) | apoio operação: {} [{}]",
                 op.programa_fonte,
                 op.codigo_operacao,
                 nome,
                 op.percentagem.unwrap_or(100.0),
+                geo,
                 fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
                 op.estado.as_deref().unwrap_or("-"),
             );
@@ -186,15 +202,17 @@ pub fn print_profile(p: &EntityProfile) {
                 } else {
                     String::new()
                 };
+                let extra_tag = format_contract_extra_tags(c);
                 let mod_tag = format_contract_mod_tag(c.delta_preco_pct, c.delta_prazo_dias);
                 println!(
-                    "    - #{} ({}) {} | {}{}{}{}",
+                    "    - #{} ({}) {} | {}{}{}{}{}",
                     c.id_contrato,
                     c.data_celebracao.as_deref().unwrap_or("-"),
                     fmt_eur(c.preco_contratual.unwrap_or(0.0)),
                     truncate(c.objeto.as_deref().unwrap_or("-"), 56),
                     prr_tag,
                     cons_tag,
+                    extra_tag,
                     mod_tag,
                 );
             }
@@ -210,13 +228,15 @@ pub fn print_profile(p: &EntityProfile) {
                 ),
             );
             for c in &p.portal_base.como_adjudicante.contratos {
+                let extra_tag = format_contract_extra_tags(c);
                 let mod_tag = format_contract_mod_tag(c.delta_preco_pct, c.delta_prazo_dias);
                 println!(
-                    "    - #{} ({}) {} | {}{}",
+                    "    - #{} ({}) {} | {}{}{}",
                     c.id_contrato,
                     c.data_celebracao.as_deref().unwrap_or("-"),
                     fmt_eur(c.preco_contratual.unwrap_or(0.0)),
                     truncate(c.objeto.as_deref().unwrap_or("-"), 60),
+                    extra_tag,
                     mod_tag,
                 );
             }
@@ -441,6 +461,26 @@ pub fn print_ranking(res: &RankingResult) {
             truncate(&e.nome_principal, 48),
             meta
         );
+    }
+}
+
+fn format_contract_extra_tags(c: &nifrs_core::query::BaseContractItem) -> String {
+    let mut parts = Vec::new();
+    if let Some(pct) = c.variacao_vs_base_pct {
+        parts.push(format!("{pct:+.1}% vs base"));
+    }
+    if let Some(n) = c.num_concorrentes {
+        parts.push(format!("{n} conc."));
+    } else if let Some(n) = c.num_convidados {
+        parts.push(format!("{n} conv."));
+    }
+    if c.ecologico == Some(true) {
+        parts.push("ECO".to_string());
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" [{}]", parts.join(" · "))
     }
 }
 

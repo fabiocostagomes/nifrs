@@ -164,11 +164,18 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
             .as_deref()
             .or(m.objeto.as_deref())
             .unwrap_or("");
-        let desc = match m.delta_prazo_dias {
+        let mut desc = match m.delta_prazo_dias {
             Some(days) if !base_desc.is_empty() => format!("[{days:+}d prazo] {base_desc}"),
             Some(days) => format!("[{days:+}d prazo]"),
             None => base_desc.to_string(),
         };
+        if let Some(sub) = m.subcontratados.as_deref() {
+            if !desc.is_empty() {
+                desc.push_str(" | ");
+            }
+            desc.push_str("Subcontratados: ");
+            desc.push_str(sub);
+        }
         push_csv_row(
             &mut out,
             &[

@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// Inicializa o esquema SQLite em 3 camadas (canónica + fontes relacionais + proveniência).
 pub fn init_schema(conn: &Connection) -> Result<()> {
@@ -68,9 +68,16 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             estado                  TEXT,
             aviso_codigo            TEXT,
             data_inicio             TEXT,
+            data_inicio_prevista    TEXT,
             data_conclusao_prevista TEXT,
             data_conclusao_efetiva  TEXT,
             custo_elegivel_aprovado REAL,
+            custo_elegivel_executado REAL,
+            cofinanciamento_pct     REAL,
+            objetivo_estrategico    TEXT,
+            objetivo_especifico     TEXT,
+            aviso_designacao        TEXT,
+            nota_candidatura        REAL,
             fundo_aprovado          REAL,
             fundo_executado         REAL,
             fundo_pago              REAL
@@ -100,12 +107,16 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             fundo_sigla             TEXT,
             dominio_tematico        TEXT,
             area_tematica           TEXT,
+            natureza_investimento   TEXT,
             estado                  TEXT,
             nif_principal           TEXT,
             apoio_aprovado          REAL,
             apoio_executado         REAL,
             data_conclusao_prevista TEXT,
-            data_conclusao_efetiva  TEXT
+            data_conclusao_efetiva  TEXT,
+            nuts2                   TEXT,
+            distrito                TEXT,
+            concelho                TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_pt2020_op_nif ON pt2020_operacoes(nif_principal);
 
@@ -129,6 +140,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             valor_pago              REAL,
             subvencoes              REAL,
             emprestimos             REAL,
+            nota_final_candidatura  REAL,
             dt_inicio               TEXT,
             dt_prevista_conclusao   TEXT,
             dt_efetiva_conclusao    TEXT
@@ -198,12 +210,33 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             objeto                  TEXT,
             data_celebracao         TEXT,
             data_publicacao         TEXT,
+            data_decisao_adjudicacao TEXT,
+            data_fecho              TEXT,
+            tipo_fim_contrato       TEXT,
+            preco_base              REAL,
+            preco_estimado          REAL,
             preco_contratual        REAL,
             preco_total_efetivo     REAL,
             estado                  TEXT,
             cpv                     TEXT,
             local_execucao          TEXT,
             prazo_execucao          INTEGER,
+            fundamentacao           TEXT,
+            fundamento_ajuste_direto TEXT,
+            criterios_materiais     INTEGER,
+            regime                  TEXT,
+            tipo_mec                TEXT,
+            id_anuncio              TEXT,
+            n_anuncio               TEXT,
+            acordo_quadro           TEXT,
+            centralizado            INTEGER,
+            compra_conjunta         INTEGER,
+            ecologico               INTEGER,
+            num_concorrentes        INTEGER,
+            num_convidados          INTEGER,
+            causas_altera_preco     TEXT,
+            causas_altera_prazo     TEXT,
+            link_pecas              TEXT,
             prr_linked              INTEGER NOT NULL DEFAULT 0
         );
 
@@ -213,7 +246,8 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             nif                     TEXT NOT NULL,
             papel                   TEXT NOT NULL,
             designacao              TEXT,
-            pme                     INTEGER
+            pme                     INTEGER,
+            nuts_desc               TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_base_partes_nif_papel ON base_contrato_partes(nif, papel);
         CREATE INDEX IF NOT EXISTS idx_base_partes_contrato  ON base_contrato_partes(id_contrato);
@@ -227,7 +261,9 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             tipo_ato                TEXT,
             fundamento              TEXT,
             preco_alterado          REAL,
-            prazo_alterado          INTEGER
+            prazo_alterado          INTEGER,
+            subcontratados          TEXT,
+            justif_nao_escrito      TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_base_mod_contrato ON base_modificacoes(id_contrato);
 
@@ -328,7 +364,15 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
         ),
         sede = COALESCE(
             sede,
-            (SELECT p.localizacao_sede FROM prr_entidades p WHERE p.nif = entidades.nif AND p.localizacao_sede IS NOT NULL AND p.localizacao_sede != '' LIMIT 1)
+            (SELECT p.localizacao_sede FROM prr_entidades p WHERE p.nif = entidades.nif AND p.localizacao_sede IS NOT NULL AND p.localizacao_sede != '' LIMIT 1),
+            (SELECT COALESCE(NULLIF(o.concelho, ''), NULLIF(o.distrito, ''), NULLIF(o.nuts2, ''))
+             FROM pt2020_operacoes o
+             WHERE o.nif_principal = entidades.nif
+               AND (o.concelho IS NOT NULL OR o.distrito IS NOT NULL OR o.nuts2 IS NOT NULL)
+             LIMIT 1),
+            (SELECT bp.nuts_desc FROM base_contrato_partes bp
+             WHERE bp.nif = entidades.nif AND bp.nuts_desc IS NOT NULL AND bp.nuts_desc != ''
+             LIMIT 1)
         ),
         pme = COALESCE(
             pme,

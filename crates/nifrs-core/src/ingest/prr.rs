@@ -25,6 +25,7 @@ pub fn ingest_prr_projetos(conn: &mut Connection, path: &Path) -> Result<IngestS
     let i_pag = col_idx(&h, &["valor_pago"]);
     let i_sub = col_idx(&h, &["subvencoes"]);
     let i_emp = col_idx(&h, &["emprestimos"]);
+    let i_nota = col_idx(&h, &["nota_final_candidatura"]);
     let i_ini = col_idx(&h, &["dt_inicio"]);
     let i_prev = col_idx(&h, &["dt_prevista_conclusao"]);
     let i_efet = col_idx(&h, &["dt_efetiva_conclusao"]);
@@ -36,8 +37,9 @@ pub fn ingest_prr_projetos(conn: &mut Connection, path: &Path) -> Result<IngestS
             r#"
             INSERT OR REPLACE INTO prr_projetos (
                 cd_projeto, ds_projeto, cd_investimento, valor_aprovado, valor_pago,
-                subvencoes, emprestimos, dt_inicio, dt_prevista_conclusao, dt_efetiva_conclusao
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                subvencoes, emprestimos, nota_final_candidatura,
+                dt_inicio, dt_prevista_conclusao, dt_efetiva_conclusao
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
             "#,
         )?;
 
@@ -54,6 +56,7 @@ pub fn ingest_prr_projetos(conn: &mut Connection, path: &Path) -> Result<IngestS
                 cell_to_opt_f64(row, i_pag),
                 cell_to_opt_f64(row, i_sub),
                 cell_to_opt_f64(row, i_emp),
+                cell_to_opt_f64(row, i_nota).filter(|v| *v > 0.0),
                 cell_to_opt_date(row, i_ini),
                 cell_to_opt_date(row, i_prev),
                 cell_to_opt_date(row, i_efet),
