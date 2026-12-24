@@ -1,0 +1,164 @@
+use std::path::Path;
+
+use rusqlite::{Connection, params};
+
+use crate::error::{NifrsError, Result};
+use crate::ingest::common::{
+    IngestStats, build_header_map, cell_to_opt_date, cell_to_opt_f64, cell_to_opt_string, col_idx,
+    prepare_entity_stmts, read_first_xlsx_sheet, upsert_entity,
+};
+use crate::nif::{NifParseOutcome, clean_entity_name, parse_collective_nif};
+
+pub fn ingest_pt2030_operacoes(conn: &mut Connection, path: &Path) -> Result<IngestStats> {
+    let range = read_first_xlsx_sheet(path)?;
+
+    let mut rows_iter = range.rows();
+    let header_row = rows_iter
+        .next()
+        .ok_or_else(|| NifrsError::Excel("PT2030 operações vazio".into()))?;
+    let h = build_header_map(header_row);
+
+    let i_code = col_idx(&h, &["Código da Operação"]);
+    let i_nome = col_idx(&h, &["Nome da Operação"]);
+    let i_prog = col_idx(&h, &["Designação do Programa"]);
+    let i_fundo = col_idx(&h, &["Sigla do Fundo"]);
+    let i_area = col_idx(&h, &["Área Temática"]);
+    let i_mod = col_idx(&h, &["Modalidade"]);
+    let i_cae_cod = col_idx(&h, &["Código CAE da Operação"]);
+    let i_cae_des = col_idx(&h, &["Designação CAE da Operação"]);
+    let i_estado = col_idx(&h, &["Designação do estado da Operação"]);
+    let i_aviso = col_idx(&h, &["Código do Aviso da operação"]);
+    let i_dt_ini = col_idx(&h, &["Data de Inicio Efetiva", "Data de Inicio Prevista"]);
+    let i_dt_prev = col_idx(&h, &["Data de Conclusão Prevista"]);
+    let i_dt_efet = col_idx(&h, &["Data de Conclusão Efetiva"]);
+    let i_custo = col_idx(&h, &["Custo Total Elegível Aprovado"]);
+    let i_f_apr = col_idx(&h, &["Fundo Aprovado"]);
+    let i_f_exe = col_idx(&h, &["Fundo Executado"]);
+    let i_f_pag = col_idx(&h, &["Fundo Pago"]);
+
+    let mut stats = IngestStats::default();
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            r#"
+            INSERT OR REPLACE INTO pt2030_operacoes (
+                codigo_operacao, nome, programa, fundo_sigla, area_tematica, modalidade,
+                cae_codigo, cae_designacao, estado, aviso_codigo, data_inicio,
+                data_conclusao_prevista, data_conclusao_efetiva, custo_elegivel_aprovado,
+                fundo_aprovado, fundo_executado, fundo_pago
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+            "#,
+        )?;
+
+        for row in rows_iter {
+            stats.rows_total += 1;
+            let Some(code) = cell_to_opt_string(row, i_code) else {
+                continue;
+            };
+            stmt.execute(params![
+                code,
+                cell_to_opt_string(row, i_nome),
+                cell_to_opt_string(row, i_prog),
+                cell_to_opt_string(row, i_fundo),
+                cell_to_opt_string(row, i_area),
+                cell_to_opt_string(row, i_mod),
+                cell_to_opt_string(row, i_cae_cod),
+                cell_to_opt_string(row, i_cae_des),
+                cell_to_opt_string(row, i_estado),
+                cell_to_opt_string(row, i_aviso),
+                cell_to_opt_date(row, i_dt_ini),
+                cell_to_opt_date(row, i_dt_prev),
+                cell_to_opt_date(row, i_dt_efet),
+                cell_to_opt_f64(row, i_custo),
+                cell_to_opt_f64(row, i_f_apr),
+                cell_to_opt_f64(row, i_f_exe),
+                cell_to_opt_f64(row, i_f_pag),
+            ])?;
+            stats.rows_kept += 1;
+        }
+    }
+    tx.commit()?;
+    Ok(stats)
+}
+
+pub fn ingest_pt2030_entidades(conn: &mut Connection, path: &Path) -> Result<IngestStats> {
+    let range = read_first_xlsx_sheet(path)?;
+
+    let mut rows_iter = range.rows();
+    let header_row = rows_iter
+        .next()
+        .ok_or_else(|| NifrsError::Excel("PT2030 entidades vazio".into()))?;
+    let h = build_header_map(header_row);
+
+    let i_code = col_idx(&h, &["Código da Operação"]);
+    let i_nif = col_idx(&h, &["Nif entidade", "NIF entidade"]);
+    let i_desig = col_idx(&h, &["Designação da entidade"]);
+    let i_papel = col_idx(&h, &["Papel da entidade"]);
+    let i_perc = col_idx(&h, &["Percentagem Beneficiário na Operação"]);
+    let i_val = col_idx(&h, &["Valor contratualizado"]);
+    let i_f_apr = col_idx(&h, &["Fundo Aprovado"]);
+    let i_f_exe = col_idx(&h, &["Fundo Executado"]);
+    let i_f_pag = col_idx(&h, &["Fundo Pago"]);
+
+    let mut stats = IngestStats::default();
+    let tx = conn.transaction()?;
+    {
+        let (mut stmt_ent, mut stmt_name) = prepare_entity_stmts(&tx)?;
+        let mut stmt = tx.prepare(
+            r#"
+            INSERT INTO pt2030_entidades (
+                codigo_operacao, nif, designacao, papel, percentagem,
+                valor_contratualizado, fundo_aprovado, fundo_executado, fundo_pago
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "#,
+        )?;
+
+        for row in rows_iter {
+            stats.rows_total += 1;
+            let Some(code) = cell_to_opt_string(row, i_code) else {
+                continue;
+            };
+            let raw_nif = cell_to_opt_string(row, i_nif).unwrap_or_default();
+            match parse_collective_nif(&raw_nif) {
+                NifParseOutcome::Accepted { nif, kind } => {
+                    let desig = cell_to_opt_string(row, i_desig)
+                        .map(|s| clean_entity_name(&s))
+                        .unwrap_or_default();
+                    stmt.execute(params![
+                        code,
+                        &nif,
+                        &desig,
+                        cell_to_opt_string(row, i_papel),
+                        cell_to_opt_f64(row, i_perc),
+                        cell_to_opt_f64(row, i_val),
+                        cell_to_opt_f64(row, i_f_apr),
+                        cell_to_opt_f64(row, i_f_exe),
+                        cell_to_opt_f64(row, i_f_pag),
+                    ])?;
+                    upsert_entity(
+                        &mut stmt_ent,
+                        &mut stmt_name,
+                        &nif,
+                        kind,
+                        &desig,
+                        "pt2030",
+                        25,
+                    )?;
+                    stats.rows_kept += 1;
+                }
+                NifParseOutcome::FilteredPersonal => stats.rows_filtered_rgpd += 1,
+                NifParseOutcome::InvalidOrNonPt => {}
+            }
+        }
+    }
+    tx.commit()?;
+
+    // Métrica de integridade: operações referenciadas em entidades sem registo em pt2030_operacoes
+    let orphans: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM pt2030_entidades e LEFT JOIN pt2030_operacoes o ON e.codigo_operacao = o.codigo_operacao WHERE o.codigo_operacao IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    stats.orphans = orphans as u64;
+    Ok(stats)
+}

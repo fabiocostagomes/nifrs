@@ -1,0 +1,104 @@
+name: Atualizar Snapshot de Dados (dados.gov.pt)
+
+on:
+  schedule:
+    # Corre diariamente às 04:17 UTC (evita hora exata de pico)
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      base_years:
+        description: "Anos do Portal BASE a incluir no detalhe (separados por vírgula)"
+        required: false
+        default: "2024,2025,2026"
+      only_explicit_licenses:
+        description: "Excluir datasets marcados como notspecified na API"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-sync
+  cancel-in-progress: false
+
+jobs:
+  build-snapshot:
+    name: Construir e publicar nifrs.sqlite.zst
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilar nifrs (--release)
+        run: cargo build --release --bin nifrs
+
+      - name: Construir base de dados SQLite e bundle zstd a partir do dados.gov.pt
+        env:
+          BASE_YEARS: ${{ inputs.base_years || '2024,2025,2026' }}
+          ONLY_EXPLICIT: ${{ inputs.only_explicit_licenses || false }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "$ONLY_EXPLICIT" = "true" ]; then
+            EXTRA_ARGS="--only-explicit-licenses"
+          fi
+          ./target/release/nifrs build \
+            --from-source \
+            --cache-dir ./cache/ci \
+            --output ./data/nifrs.sqlite \
+            --bundle-dir ./data/bundle \
+            --base-years "$BASE_YEARS" \
+            $EXTRA_ARGS
+
+      - name: Verificar se os dados mudaram face à Release data-latest
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NEW_SHA=$(jq -r '.sqlite_sha256' ./data/bundle/manifest.json)
+          OLD_SHA=""
+          if gh release download data-latest -p manifest.json -O /tmp/old-manifest.json 2>/dev/null; then
+            OLD_SHA=$(jq -r '.sqlite_sha256 // ""' /tmp/old-manifest.json)
+          fi
+          echo "Novo SHA-256: $NEW_SHA"
+          echo "Anterior SHA-256: ${OLD_SHA:-<nenhum>}"
+          if [ "$NEW_SHA" = "$OLD_SHA" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publicar ou atualizar Release data-latest
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BUILT_AT=$(jq -r '.built_at' ./data/bundle/manifest.json)
+          ENTITIES=$(jq -r '.total_entities' ./data/bundle/manifest.json)
+          ZST_MB=$(awk -v b="$(jq -r '.zst_size_bytes' ./data/bundle/manifest.json)" 'BEGIN { printf "%.1f MB", b / 1048576 }')
+          NOTES="Snapshot automático gerado a partir de dados abertos oficiais do [dados.gov.pt](https://dados.gov.pt).
+
+          - **Gerado em:** \`$BUILT_AT\`
+          - **Entidades coletivas e públicas:** \`$ENTITIES\`
+          - **Tamanho comprimido (\`nifrs.sqlite.zst\`):** \`$ZST_MB\`
+          - **Fontes oficiais:** AD&C (PT2030, PT2020/MAR2020), Recuperar Portugal (PRR), IMPIC (Portal BASE), IGF (Subvenções & Doações) e Startup Portugal.
+          - **Privacidade / RGPD:** NIFs de pessoas singulares excluídos automaticamente."
+
+          if gh release view data-latest >/dev/null 2>&1; then
+            gh release upload data-latest \
+              ./data/bundle/nifrs.sqlite.zst \
+              ./data/bundle/manifest.json \
+              --clobber
+            gh release edit data-latest --notes "$NOTES"
+          else
+            gh release create data-latest \
+              ./data/bundle/nifrs.sqlite.zst \
+              ./data/bundle/manifest.json \
+              --title "Dados Abertos Portugal (Snapshot Mais Recente)" \
+              --notes "$NOTES"
+          fi

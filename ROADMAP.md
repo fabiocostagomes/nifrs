@@ -25,42 +25,42 @@
   - [x] Portal BASE (`entidades.json` com totais históricos + `contratos2024..2026.zip` em JSON *streaming*)
   - [x] Subvenções & Doações IGF (`2020–2025.ods` com cabeçalho de 2 linhas após notas)
   - [x] Estatuto Startup Portugal (`.json`, 688 registos)
-- [ ] Validar se o `dados.gov.pt` responde normalmente a partir dos runners do GitHub Actions (`ubuntu-latest`)
-- [ ] Medir tamanho em disco e RAM do SQLite (e `.sqlite.zst`) com Portal BASE `2024–2026` (será medido na 1.ª ingestão da v0.1)
+- [ ] Validar se o `dados.gov.pt` responde normalmente a partir dos runners do GitHub Actions (`ubuntu-latest`) — pronto para testar com `workflow_dispatch` em `.github/workflows/data-sync.yml`
+- [x] Medir tamanho em disco e RAM do SQLite (e `.sqlite.zst`) — medido em MacBook Pro 2014 i5: `697.4 MB` SQLite → `116.0 MB` `.sqlite.zst` em `1m35s` (233.477 entidades, 2.038.527 registos, 603.382 filtrados RGPD, 0 órfãos)
 
 ---
 
 ## v0.1 — MVP (`core` + Ingestão + CLI + MCP)
 
 ### Núcleo (`nifrs-core`)
-- [ ] Normalização e validação de NIF português (9 dígitos, limpeza de espaços/prefixo `PT`, dígito de controlo)
-- [ ] Filtro rigoroso de pessoas coletivas e entidades públicas (excluir prefixos de pessoas singulares/ENI)
-- [ ] Esquema SQLite relacional em 3 camadas:
-  - [ ] Camada canónica: `entidades`, `entidade_nomes` + índice `FTS5` (pesquisa por nome tolerante a acentos/maiúsculas)
-  - [ ] Camada por fonte: PRR, PT2030, PT2020/MAR2020, Portal BASE (com `base_contrato_partes` para adjudicante/adjudicatário/consórcios), Subvenções IGF e Startup Portugal
-  - [ ] Camada de proveniência: `fontes_sync` (URL oficial, data de atualização, SHA-256, contagem de registos, licença)
-- [ ] Prevenção explícita de dupla contagem em consórcios (distinguir valor da entidade vs. valor total do projeto)
-- [ ] `LEFT JOIN` nas relações entre ficheiros + relatório de integridade/registos órfãos na ingestão
+- [x] Normalização e validação de NIF português (9 dígitos, limpeza de espaços/prefixo `PT`, dígito de controlo Mod 11)
+- [x] Filtro rigoroso de pessoas coletivas e entidades públicas (excluir prefixos de pessoas singulares/ENI)
+- [x] Esquema SQLite relacional em 3 camadas:
+  - [x] Camada canónica: `entidades`, `entidade_nomes` + índice `FTS5` (pesquisa por nome tolerante a acentos/maiúsculas)
+  - [x] Camada por fonte: PRR, PT2030, PT2020/MAR2020, Portal BASE (com `base_contrato_partes` para adjudicante/adjudicatário/consórcios), Subvenções IGF e Startup Portugal
+  - [x] Camada de proveniência: `fontes_sync` (URL oficial, data de atualização, SHA-256, contagem de registos, licença)
+- [x] Prevenção explícita de dupla contagem em consórcios (distinguir valor da entidade vs. valor total do projeto)
+- [x] `LEFT JOIN` nas relações entre ficheiros + relatório de integridade/registos órfãos na ingestão
 
 ### Ingestão e sincronização
-- [ ] Cliente HTTP em Rust com suporte explícito a TLS 1.2
-- [ ] Pipeline de ingestão em *streaming* / baixo consumo de RAM (`.xlsx`, `.ods`, `.json`, `.zip`)
-- [ ] Modo direto local: `nifrs build --from-source`
-- [ ] Compressão `nifrs.sqlite.zst` + geração de `manifest.json` (versão, datas, SHA-256, licenças)
-- [ ] Modo snapshot rápido: `nifrs update` (descarrega e verifica o snapshot da GitHub Release `data-latest`)
+- [x] Cliente HTTP em Rust com suporte explícito a TLS 1.2 (`keep-alive` + *retries* exponenciais)
+- [x] Pipeline de ingestão em *streaming* / baixo consumo de RAM (`.xlsx` com fallback de cabeçalho ZIP, `.ods` via `quick-xml`, `.json` + `.zip` via `serde_json` streaming)
+- [x] Modo direto local: `nifrs build --from-source`
+- [x] Compressão `nifrs.sqlite.zst` + geração de `manifest.json` (versão, datas, SHA-256, licenças)
+- [x] Modo snapshot rápido: `nifrs update` (descarrega e verifica o snapshot da GitHub Release `data-latest`)
 
 ### Interfaces v0.1 (`nifrs-cli`)
-- [ ] Consulta por NIF: `nifrs <NIF>` (resumo legível no terminal + flag `--json`)
-- [ ] Pesquisa por nome: `nifrs search <termo>` (via FTS5 + `--json`)
-- [ ] Comando de estado/fontes: `nifrs status` (mostra data, versão e atribuição de cada fonte local)
-- [ ] Servidor MCP via `stdio`: `nifrs mcp`
-  - [ ] Ferramenta MCP `lookup_nif`
-  - [ ] Ferramenta MCP `search_entities`
-  - [ ] Ferramenta MCP `data_sources_status`
+- [x] Consulta por NIF: `nifrs <NIF>` (resumo legível no terminal + flag `--json`)
+- [x] Pesquisa por nome: `nifrs search <termo>` (via FTS5 + `--json`)
+- [x] Comando de estado/fontes: `nifrs status` (mostra data, versão e atribuição de cada fonte local)
+- [x] Servidor MCP via `stdio`: `nifrs mcp`
+  - [x] Ferramenta MCP `lookup_nif`
+  - [x] Ferramenta MCP `search_entities`
+  - [x] Ferramenta MCP `data_sources_status`
 
 ### Automação (GitHub Actions)
-- [ ] Workflow de CI (`cargo fmt --check`, `cargo clippy`, `cargo test`)
-- [ ] Workflow agendado incremental: verifica alterações na API do `dados.gov.pt`, só reconstrói quando há novidades e atualiza a Release `data-latest`
+- [x] Workflow de CI (`cargo fmt --check`, `cargo clippy`, `cargo test`)
+- [x] Workflow agendado incremental: verifica alterações, constrói snapshot e atualiza a Release `data-latest` apenas quando o SHA-256 muda
 
 ---
 

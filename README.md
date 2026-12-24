@@ -1,40 +1,79 @@
 # nifrs
 
-Ferramenta open source em **Rust** para consultar informação pública oficial sobre **entidades coletivas e públicas em Portugal** a partir de um **NIF** ou nome, cruzando datasets oficiais do portal [`dados.gov.pt`](https://dados.gov.pt).
+Ferramenta open source em **100% Rust** para consultar informação pública oficial sobre **entidades coletivas e públicas em Portugal** a partir de um **NIF** ou nome, cruzando 6 conjuntos de dados abertos oficiais do portal [`dados.gov.pt`](https://dados.gov.pt).
 
-> **Estado:** Em desenvolvimento inicial — consulta o [ROADMAP.md](./ROADMAP.md) para acompanhar o plano de versões.
+## O que cruza
 
-## Fontes oficiais previstas
+1. **PT2030** (AD&C) — Operações e Entidades PT2030 (com valores individuais por entidade em consórcios)
+2. **PT2020 + MAR2020** (AD&C) — Operações e Beneficiários (quota proporcional por entidade)
+3. **PRR** (Recuperar Portugal) — Projetos, Entidades (separando *Beneficiário Final*, *Intermediário* e *Fornecedor*), Contratualização e ligação a contratos do Portal BASE (`cd_base_gov`)
+4. **Portal BASE** (IMPIC) — Totais históricos acumulados por entidade + contratos detalhados (`2024–2026` no MVP) como adjudicatário e adjudicante
+5. **Subvenções & Doações** (IGF, 2020–2025) — Subvenções recebidas e concedidas
+6. **Estatuto Startup Portugal** (Lei n.º 21/2023) — Empresas reconhecidas com estatuto de Startup/Scaleup
 
-Os dados são obtidos exclusivamente de conjuntos de dados abertos oficiais publicados no `dados.gov.pt`:
+## Compilar e usar
 
-1. **PT2030** (AD&C) — Operações e Entidades PT2030
-2. **PT2020 + MAR2020** (AD&C) — Beneficiários e Projetos Regionalizados
-3. **PRR** (Recuperar Portugal) — Projetos, Entidades e Contratualização
-4. **Portal BASE** (IMPIC) — Entidades e Contratos Públicos
-5. **Subvenções & Doações** (IGF) — Registos anuais de subvenções públicas
-6. **Estatuto Startup Portugal** (Lei n.º 21/2023) — Entidades com estatuto de Startup/Scaleup
+```bash
+cargo build --release
+```
 
-## Arquitetura
+### 1. Obter os dados
 
-- **100% Rust** num único workspace (`nifrs-core` + `nifrs-cli`)
-- Base de dados local **SQLite** com pesquisa *full-text* (**FTS5**), comprimida com **Zstandard (`.zst`)**
-- Dois modos de obtenção de dados:
-  - **Snapshot pronto** (via GitHub Releases) para utilização imediata e offline
-  - **Ingestão direta (`--from-source`)** diretamente a partir do `dados.gov.pt` para reprodutibilidade total
-- Interfaces previstas sobre o mesmo núcleo: **CLI** (com `--json`), servidor **MCP** (`stdio`), e futuramente **TUI** (`ratatui`) e API HTTP local
+**Modo rápido (snapshot pré-compilado nas GitHub Releases):**
+```bash
+nifrs update
+```
+
+**Modo direto / reprodutível (descarrega diretamente do `dados.gov.pt` com TLS 1.2):**
+```bash
+nifrs build --from-source
+```
+
+### 2. Consultar
+
+```bash
+# Consulta direta por NIF (atalho)
+nifrs 500391670
+
+# Saída estruturada em JSON
+nifrs 500391670 --json
+
+# Pesquisa full-text por nome (tolerante a acentos)
+nifrs search "agua fastio"
+
+# Estado, datas de atualização, licenças e integridade das fontes locais
+nifrs status
+```
+
+### 3. Servidor MCP (`stdio`)
+
+O mesmo binário expõe um servidor **Model Context Protocol** para assistentes de IA (`lookup_nif`, `search_entities` e `data_sources_status`):
+
+```json
+{
+  "mcpServers": {
+    "nifrs": {
+      "command": "nifrs",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
 ## Privacidade e RGPD
 
-Por desenho, o `nifrs` destina-se exclusivamente à consulta de **pessoas coletivas e entidades públicas** (excluindo NIFs de pessoas singulares / Empresários em Nome Individual).
+Por desenho, o `nifrs` destina-se exclusivamente à consulta de **pessoas coletivas e entidades públicas** (NIFs portugueses válidos iniciados por `5`, `6`, `71`/`72`/`77`/`78`/`79` e `90`/`91`/`98`/`99`). Todos os NIFs de pessoas singulares / Empresários em Nome Individual (`1`, `2`, `3`, `45`, `70`/`74`/`75`, `8`) são excluídos automaticamente durante a ingestão e rejeitados na consulta.
+
+## Roadmap
+
+Consulta o [ROADMAP.md](./ROADMAP.md) e o levantamento técnico das fontes em [docs/phase0-fontes.md](./docs/phase0-fontes.md).
 
 ## Licenças
 
 ### Código
-Este projeto tem licença dupla sob a tua escolha entre:
-
+Licença dupla à tua escolha entre:
 - [MIT License](./LICENSE-MIT)
 - [Apache License, Version 2.0](./LICENSE-APACHE)
 
 ### Dados abertos
-A licença do código **não altera** as licenças dos conjuntos de dados originais publicados no `dados.gov.pt` pelas respetivas entidades oficiais (AD&C, Recuperar Portugal, IMPIC, IGF e Startup Portugal), aos quais é sempre preservada a respetiva atribuição e proveniência.
+A licença do código **não altera** as licenças dos conjuntos de dados originais publicados no `dados.gov.pt` pelas respetivas entidades oficiais (AD&C, Recuperar Portugal, IMPIC, IGF e Startup Portugal / ARTE), cuja atribuição e proveniência são preservadas no `manifest.json` e em `nifrs status`.

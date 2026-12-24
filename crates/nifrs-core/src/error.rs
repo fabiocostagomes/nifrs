@@ -1,0 +1,46 @@
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum NifrsError {
+    #[error(
+        "NIF inválido ou excluído pela política RGPD (apenas pessoas coletivas e entidades públicas): {0}"
+    )]
+    InvalidOrFilteredNif(String),
+
+    #[error(
+        "Base de dados não encontrada em {0}. Executa `nifrs update` ou `nifrs build --from-source`."
+    )]
+    DatabaseNotFound(String),
+
+    #[error("Erro SQLite: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+
+    #[error("Erro HTTP: {0}")]
+    Http(#[from] reqwest::Error),
+
+    #[error("Erro de I/O: {0}")]
+    Io(#[from] std::io::Error),
+
+    #[error("Erro JSON: {0}")]
+    Json(#[from] serde_json::Error),
+
+    #[error("Erro ZIP: {0}")]
+    Zip(#[from] zip::result::ZipError),
+
+    #[error("Erro ao ler ficheiro Excel: {0}")]
+    Excel(String),
+
+    #[error("Erro ao ler ficheiro ODS/XML: {0}")]
+    Ods(String),
+
+    #[error("Verificação de integridade SHA-256 falhou: esperado {expected}, obtido {actual}")]
+    ChecksumMismatch { expected: String, actual: String },
+
+    #[error("Recurso não encontrado na API dados.gov.pt: {0}")]
+    ResourceNotFound(String),
+
+    #[error("{0}")]
+    Other(String),
+}
+
+pub type Result<T> = std::result::Result<T, NifrsError>;

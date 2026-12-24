@@ -1,6 +1,16 @@
 //! Núcleo do `nifrs` para ingestão, cruzamento relacional e consulta
 //! de dados abertos oficiais de Portugal (`dados.gov.pt`).
 
+pub mod bundle;
+pub mod catalog;
+pub mod error;
+pub mod http;
+pub mod ingest;
+pub mod nif;
+pub mod paths;
+pub mod query;
+pub mod schema;
+
 /// Versão atual da crate `nifrs-core`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

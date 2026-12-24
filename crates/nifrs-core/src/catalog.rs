@@ -1,0 +1,155 @@
+use serde::{Deserialize, Serialize};
+
+use crate::error::{NifrsError, Result};
+use crate::http::DadosGovClient;
+
+pub const DADOS_GOV_API_BASE: &str = "https://dados.gov.pt/api/1/datasets";
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiDataset {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub license: Option<String>,
+    pub last_modified: Option<String>,
+    pub organization: Option<ApiOrg>,
+    #[serde(default)]
+    pub resources: Vec<ApiResource>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiOrg {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiResource {
+    pub id: String,
+    pub title: Option<String>,
+    pub format: Option<String>,
+    pub url: String,
+    pub filesize: Option<u64>,
+    pub last_modified: Option<String>,
+}
+
+/// Metadados resolvidos de um recurso específico a ingerir.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedResource {
+    pub fonte_key: String,
+    pub entidade_oficial: String,
+    pub dataset_slug: String,
+    pub resource_title: String,
+    pub resource_url: String,
+    pub license: String,
+    pub last_modified: Option<String>,
+    pub local_filename: String,
+}
+
+/// Verifica se a licença nos metadados do `dados.gov.pt` é explicitamente aberta (não `notspecified`).
+pub fn is_explicit_open_license(license: &str) -> bool {
+    let l = license.trim().to_lowercase();
+    !l.is_empty() && l != "notspecified"
+}
+
+pub fn fetch_dataset(client: &DadosGovClient, slug: &str) -> Result<ApiDataset> {
+    let url = format!("{DADOS_GOV_API_BASE}/{slug}/");
+    client.get_json(&url)
+}
+
+/// Seleciona o primeiro recurso de um dataset que corresponda ao formato e substring no título/URL.
+pub fn pick_resource<'a>(
+    ds: &'a ApiDataset,
+    format_hint: Option<&str>,
+    name_contains: Option<&str>,
+) -> Result<&'a ApiResource> {
+    let fmt_lower = format_hint.map(|s| s.to_lowercase());
+    let pat_lower = name_contains.map(|s| s.to_lowercase());
+
+    // Ordena por last_modified desc para preferir sempre o recurso mais recente se houver vários
+    let mut candidates: Vec<&ApiResource> = ds
+        .resources
+        .iter()
+        .filter(|r| {
+            let fmt_ok = match &fmt_lower {
+                Some(f) => {
+                    r.format
+                        .as_deref()
+                        .map(|rf| rf.to_lowercase().contains(f))
+                        .unwrap_or(false)
+                        || r.url.to_lowercase().ends_with(&format!(".{f}"))
+                }
+                None => true,
+            };
+            let name_ok = match &pat_lower {
+                Some(p) => {
+                    r.title
+                        .as_deref()
+                        .map(|t| t.to_lowercase().contains(p))
+                        .unwrap_or(false)
+                        || r.url.to_lowercase().contains(p)
+                }
+                None => true,
+            };
+            fmt_ok && name_ok
+        })
+        .collect();
+
+    candidates.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+    candidates.into_iter().next().ok_or_else(|| {
+        NifrsError::ResourceNotFound(format!(
+            "dataset={} format={:?} match={:?}",
+            ds.slug, format_hint, name_contains
+        ))
+    })
+}
+
+pub fn build_resolved(
+    fonte_key: &str,
+    default_org: &str,
+    ds: &ApiDataset,
+    res: &ApiResource,
+    local_filename: &str,
+) -> ResolvedResource {
+    ResolvedResource {
+        fonte_key: fonte_key.to_string(),
+        entidade_oficial: ds
+            .organization
+            .as_ref()
+            .map(|o| o.name.clone())
+            .unwrap_or_else(|| default_org.to_string()),
+        dataset_slug: ds.slug.clone(),
+        resource_title: res
+            .title
+            .clone()
+            .unwrap_or_else(|| local_filename.to_string()),
+        resource_url: res.url.clone(),
+        license: ds
+            .license
+            .clone()
+            .unwrap_or_else(|| "notspecified".to_string()),
+        last_modified: res
+            .last_modified
+            .clone()
+            .or_else(|| ds.last_modified.clone()),
+        local_filename: local_filename.to_string(),
+    }
+}
+
+/// Slugs permanentes confirmados na Fase 0 (`docs/phase0-fontes.md`).
+pub mod slugs {
+    pub const STARTUP: &str = "lista-de-empresas-reconhecidas-com-o-estatuto-de-startup";
+    pub const PT2030_OPERACOES: &str = "datasets-pt2030-03-lista-de-operacoes-pt2030";
+    pub const PT2030_ENTIDADES: &str = "datasets-pt2030-05-lista-de-entidades-pt2030";
+    pub const PT2020_ALL: &str = "datasets-do-portugal-2020";
+    pub const PRR_PROJETOS: &str = "dataset-estrutura-de-missao-prr-projetos-2";
+    pub const PRR_ENTIDADES: &str = "dataset-estrutura-de-missao-prr-entidades-1";
+    pub const PRR_CONTRATUALIZACAO: &str = "dataset-estrutura-de-missao-prr-contratualizacao-1";
+    pub const PRR_CONTRATOS_PUBLICOS: &str = "dataset-estrutura-de-missao-prr-contratos-publicos";
+    pub const BASE_ENTIDADES: &str = "contratos-publicos-portal-base-impic-entidades";
+    pub const BASE_CONTRATOS: &str =
+        "contratos-publicos-portal-base-impic-contratos-de-2012-a-2026";
+
+    pub fn igf_subvencoes(year: u16) -> String {
+        format!("listas-de-subvencoes-e-beneficios-publicos-e-de-doacoes-ano-{year}")
+    }
+}

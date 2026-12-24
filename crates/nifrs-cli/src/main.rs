@@ -1,3 +1,260 @@
-fn main() {
-    println!("nifrs v{}", nifrs_core::VERSION);
+mod format;
+mod mcp;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use nifrs_core::bundle::{DEFAULT_RELEASE_BASE_URL, create_bundle, update_from_release};
+use nifrs_core::ingest::{BuildOptions, build_database};
+use nifrs_core::paths::{default_cache_dir, default_db_path};
+use nifrs_core::query::Database;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "nifrs",
+    version = nifrs_core::VERSION,
+    about = "Consulta dados abertos oficiais de Portugal (dados.gov.pt) por NIF ou nome de entidade"
+)]
+struct Cli {
+    /// Caminho da base de dados SQLite local (predefinido: ~/.local/share/nifrs/nifrs.sqlite ou $NIFRS_DB)
+    #[arg(long, global = true)]
+    db: Option<PathBuf>,
+
+    /// Devolve saída estruturada em JSON
+    #[arg(long, global = true)]
+    json: bool,
+
+    /// Atalho: passa diretamente um NIF (ex.: `nifrs 501373357`)
+    #[arg(value_name = "NIF")]
+    nif_shortcut: Option<String>,
+
+    /// Limite de itens por fonte quando usado com o atalho `nifrs <NIF>`
+    #[arg(long, default_value_t = 10)]
+    limit: usize,
+
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Consulta uma entidade coletiva ou pública pelo seu NIF
+    Lookup {
+        /// NIF português de 9 dígitos
+        nif: String,
+        /// Máximo de itens detalhados mostrados por fonte
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+    },
+    /// Pesquisa entidades por nome (full-text tolerante a acentos)
+    Search {
+        /// Termo de pesquisa
+        query: String,
+        /// Número máximo de resultados
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Mostra o estado da base de dados local, licenças e proveniência das fontes
+    Status,
+    /// Descarrega o snapshot pré-compilado mais recente a partir das GitHub Releases
+    Update {
+        /// URL base da Release contendo manifest.json e nifrs.sqlite.zst
+        #[arg(long, default_value = DEFAULT_RELEASE_BASE_URL)]
+        release_url: String,
+    },
+    /// Constrói a base de dados SQLite a partir do dados.gov.pt ou de uma pasta de cache local
+    Build {
+        /// Descarrega os ficheiros diretamente da API do dados.gov.pt (TLS 1.2)
+        #[arg(long)]
+        from_source: bool,
+        /// Pasta onde guardar/ler os ficheiros originais descarregados
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+        /// Caminho de saída do ficheiro SQLite (predefinido: --db)
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Anos de contratos detalhados do Portal BASE separados por vírgula (ex.: 2024,2025,2026)
+        #[arg(long, value_delimiter = ',', default_values_t = vec![2024, 2025, 2026])]
+        base_years: Vec<u16>,
+        /// Anos de subvenções/doações da IGF separados por vírgula
+        #[arg(long, value_delimiter = ',', default_values_t = vec![2020, 2021, 2022, 2023, 2024, 2025])]
+        igf_years: Vec<u16>,
+        /// Exclui datasets marcados como `notspecified` na API do dados.gov.pt
+        #[arg(long)]
+        only_explicit_licenses: bool,
+        /// Se indicado, comprime também `nifrs.sqlite.zst` e gera `manifest.json` nesta pasta
+        #[arg(long)]
+        bundle_dir: Option<PathBuf>,
+    },
+    /// Arranca o servidor MCP (Model Context Protocol) via stdio
+    Mcp,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let db_path = cli.db.unwrap_or_else(default_db_path);
+
+    let result = match cli.command {
+        Some(Commands::Lookup { nif, limit }) => cmd_lookup(&db_path, &nif, limit, cli.json),
+        Some(Commands::Search { query, limit }) => cmd_search(&db_path, &query, limit, cli.json),
+        Some(Commands::Status) => cmd_status(&db_path, cli.json),
+        Some(Commands::Update { release_url }) => cmd_update(&release_url, &db_path, cli.json),
+        Some(Commands::Build {
+            from_source,
+            cache_dir,
+            output,
+            base_years,
+            igf_years,
+            only_explicit_licenses,
+            bundle_dir,
+        }) => {
+            let out_db = output.unwrap_or(db_path);
+            let opts = BuildOptions {
+                output_db: out_db.clone(),
+                cache_dir: cache_dir.unwrap_or_else(default_cache_dir),
+                from_source,
+                base_years,
+                igf_years,
+                only_explicit_licenses,
+            };
+            cmd_build(&opts, bundle_dir, cli.json)
+        }
+        Some(Commands::Mcp) => mcp::run_mcp_stdio(&db_path),
+        None => {
+            if let Some(nif) = cli.nif_shortcut {
+                cmd_lookup(&db_path, &nif, cli.limit, cli.json)
+            } else {
+                eprintln!(
+                    "Uso: nifrs <NIF> | nifrs search <nome> | nifrs status | nifrs update | nifrs build | nifrs mcp"
+                );
+                eprintln!("Executa `nifrs --help` para ver todas as opções.");
+                Ok(())
+            }
+        }
+    };
+
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("Erro: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn cmd_lookup(
+    db_path: &Path,
+    nif: &str,
+    limit: usize,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(db_path)?;
+    match db.lookup_nif(nif, limit)? {
+        Some(profile) => {
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&profile)?);
+            } else {
+                format::print_profile(&profile);
+            }
+            Ok(())
+        }
+        None => {
+            if as_json {
+                println!("{}", serde_json::json!({ "found": false, "nif": nif }));
+            } else {
+                println!("Nenhum registo encontrado para o NIF {nif}.");
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cmd_search(
+    db_path: &Path,
+    query: &str,
+    limit: usize,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(db_path)?;
+    let hits = db.search_entities(query, limit)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&hits)?);
+    } else {
+        format::print_search_hits(&hits);
+    }
+    Ok(())
+}
+
+fn cmd_status(db_path: &Path, as_json: bool) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(db_path)?;
+    let st = db.sources_status()?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&st)?);
+    } else {
+        format::print_status(&st);
+    }
+    Ok(())
+}
+
+fn cmd_update(release_url: &str, db_path: &Path, as_json: bool) -> nifrs_core::error::Result<()> {
+    let res = update_from_release(release_url, db_path)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&res)?);
+    } else if res.updated {
+        println!(
+            "Base de dados atualizada em {} ({}, {} entidades, snapshot {}).",
+            res.db_path,
+            format::fmt_mb(res.sqlite_size_bytes),
+            res.total_entities,
+            res.built_at
+        );
+    } else {
+        println!(
+            "Base de dados já está atualizada ({}, snapshot {}).",
+            res.db_path, res.built_at
+        );
+    }
+    Ok(())
+}
+
+fn cmd_build(
+    opts: &BuildOptions,
+    bundle_dir: Option<PathBuf>,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let report = build_database(opts)?;
+
+    if let Some(bdir) = bundle_dir {
+        eprintln!(
+            "==> A gerar bundle zstd e manifest.json em {}...",
+            bdir.display()
+        );
+        let (zst_path, manifest_path, manifest) = create_bundle(&opts.output_db, &bdir)?;
+        eprintln!(
+            "    bundle: {} ({}) | manifest: {}",
+            zst_path.display(),
+            format::fmt_mb(manifest.zst_size_bytes),
+            manifest_path.display()
+        );
+    }
+
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "\nBuild concluído: {} ({})",
+            report.output_db,
+            format::fmt_mb(report.db_size_bytes)
+        );
+        println!(
+            "Entidades canónicas: {} | Fontes: {} | Registos mantidos: {} | Filtrados RGPD: {} | Órfãos: {}",
+            report.total_entities,
+            report.sources_ingested,
+            report.total_rows_kept,
+            report.total_rows_filtered_rgpd,
+            report.total_orphans
+        );
+    }
+    Ok(())
 }

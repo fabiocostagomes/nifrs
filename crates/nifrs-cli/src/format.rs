@@ -1,0 +1,294 @@
+use nifrs_core::query::{DatabaseStatus, EntityProfile, SearchHit};
+
+/// Formata valores em euros ao estilo legível português (ex.: `1 234 567,89 €`).
+pub fn fmt_eur(v: f64) -> String {
+    let neg = v < 0.0;
+    let abs = v.abs();
+    let cents = (abs * 100.0).round() as u64;
+    let whole = cents / 100;
+    let frac = cents % 100;
+
+    let digits = whole.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, ch) in digits.chars().enumerate() {
+        let rem = digits.len() - i;
+        if i > 0 && rem.is_multiple_of(3) {
+            grouped.push(' ');
+        }
+        grouped.push(ch);
+    }
+
+    if neg {
+        format!("-{grouped},{frac:02} €")
+    } else {
+        format!("{grouped},{frac:02} €")
+    }
+}
+
+pub fn fmt_mb(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+}
+
+fn truncate(s: &str, max_chars: usize) -> String {
+    let mut chars = s.chars();
+    let head: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
+pub fn print_profile(p: &EntityProfile) {
+    println!("================================================================================");
+    println!("{}  [NIF {}]", p.nome_principal, p.nif);
+    println!("Tipo: {}", p.kind.label_pt());
+    let mut meta_parts = Vec::new();
+    if let Some(cae) = &p.cae {
+        meta_parts.push(format!("CAE: {cae}"));
+    }
+    if let Some(sede) = &p.sede {
+        meta_parts.push(format!("Sede: {sede}"));
+    }
+    if let Some(pme) = p.pme {
+        meta_parts.push(format!("PME: {}", if pme { "Sim" } else { "Não" }));
+    }
+    if let Some(pais) = &p.pais {
+        meta_parts.push(format!("País: {pais}"));
+    }
+    if !meta_parts.is_empty() {
+        println!("{}", meta_parts.join(" | "));
+    }
+    if !p.nomes_alternativos.is_empty() {
+        println!("Outros nomes: {}", p.nomes_alternativos.join(" ; "));
+    }
+    if let Some(st) = &p.startup {
+        println!(
+            "Estatuto Startup Portugal: {} (certificado: {})",
+            st.estatuto,
+            st.file_date.as_deref().unwrap_or("-")
+        );
+    }
+    println!("================================================================================");
+
+    // PRR
+    if !p.prr.totais_por_papel.is_empty() || !p.prr.contratualizacao.is_empty() {
+        println!("\n[PRR — Recuperar Portugal]");
+        for r in &p.prr.totais_por_papel {
+            println!(
+                "  • {}: {} projetos | contratado entidade: {} | pago entidade: {}",
+                r.papel,
+                r.num_projetos,
+                fmt_eur(r.valor_contratado),
+                fmt_eur(r.valor_pago)
+            );
+        }
+        for c in &p.prr.contratualizacao {
+            println!(
+                "  • Contratualização {} ({}): contratualizado {} | pago {} [{}]",
+                c.cd_contrato.as_deref().unwrap_or("-"),
+                truncate(c.ds_contrato.as_deref().unwrap_or("-"), 55),
+                fmt_eur(c.montante_contratualizado.unwrap_or(0.0)),
+                fmt_eur(c.valor_pago.unwrap_or(0.0)),
+                c.estado.as_deref().unwrap_or("-")
+            );
+        }
+        for proj in &p.prr.projetos {
+            let papel = proj.papel_entidade.as_deref().unwrap_or("-");
+            let nome = truncate(proj.ds_projeto.as_deref().unwrap_or("-"), 65);
+            let ent_v = fmt_eur(proj.entidade_valor_contratado.unwrap_or(0.0));
+            let tot_v = fmt_eur(proj.projeto_valor_aprovado_total.unwrap_or(0.0));
+            println!(
+                "    - [{}] {} | {} (entidade: {} / projeto total: {})",
+                proj.cd_projeto, papel, nome, ent_v, tot_v
+            );
+        }
+    }
+
+    // PT2030
+    if p.pt2030.total_operacoes > 0 {
+        println!("\n[PT2030 — AD&C]");
+        println!(
+            "  Operações: {} | contratualizado entidade: {} | fundo aprovado: {} | pago: {}",
+            p.pt2030.total_operacoes,
+            fmt_eur(p.pt2030.entidade_valor_contratualizado_total),
+            fmt_eur(p.pt2030.entidade_fundo_aprovado_total),
+            fmt_eur(p.pt2030.entidade_fundo_pago_total),
+        );
+        for op in &p.pt2030.operacoes {
+            let nome = truncate(op.nome.as_deref().unwrap_or("-"), 60);
+            println!(
+                "    - [{}] {} ({}, {:.0}%) | fundo entidade: {} (operação total: {}) [{}]",
+                op.codigo_operacao,
+                nome,
+                op.papel.as_deref().unwrap_or("-"),
+                op.percentagem.unwrap_or(100.0),
+                fmt_eur(op.entidade_fundo_aprovado.unwrap_or(0.0)),
+                fmt_eur(op.operacao_fundo_aprovado_total.unwrap_or(0.0)),
+                op.estado.as_deref().unwrap_or("-"),
+            );
+        }
+    }
+
+    // PT2020 + MAR2020
+    if p.pt2020.total_operacoes > 0 {
+        println!("\n[PT2020 / MAR2020 — AD&C]");
+        println!(
+            "  Operações: {} | apoio aprovado (quota estimada): {} | executado: {}",
+            p.pt2020.total_operacoes,
+            fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado),
+            fmt_eur(p.pt2020.apoio_executado_proporcional_estimado),
+        );
+        for op in &p.pt2020.operacoes {
+            let nome = truncate(op.designacao.as_deref().unwrap_or("-"), 60);
+            println!(
+                "    - [{} | {}] {} ({:.0}%) | apoio operação: {} [{}]",
+                op.programa_fonte,
+                op.codigo_operacao,
+                nome,
+                op.percentagem.unwrap_or(100.0),
+                fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
+                op.estado.as_deref().unwrap_or("-"),
+            );
+        }
+    }
+
+    // Portal BASE
+    let has_base = p.portal_base.resumo_historico.is_some()
+        || p.portal_base.como_adjudicatario.total_no_periodo > 0
+        || p.portal_base.como_adjudicante.total_no_periodo > 0;
+    if has_base {
+        println!("\n[Portal BASE — IMPIC]");
+        if let Some(h) = &p.portal_base.resumo_historico {
+            println!(
+                "  Histórico acumulado: {} contratos | adjudicatário: {} ({}) | adjudicante: {} ({})",
+                h.num_contratos,
+                h.tot_adjudicatario,
+                fmt_eur(h.tot_valor_adjudicatario),
+                h.tot_adjudicante,
+                fmt_eur(h.tot_valor_adjudicante),
+            );
+        }
+        if p.portal_base.como_adjudicatario.total_no_periodo > 0 {
+            println!(
+                "  Contratos detalhados como adjudicatário: {} (soma contratual: {})",
+                p.portal_base.como_adjudicatario.total_no_periodo,
+                fmt_eur(
+                    p.portal_base
+                        .como_adjudicatario
+                        .valor_total_contratos_no_periodo
+                ),
+            );
+            for c in &p.portal_base.como_adjudicatario.contratos {
+                let prr_tag = if c.prr_linked { " [PRR]" } else { "" };
+                let cons_tag = if c.num_adjudicatarios > 1 {
+                    format!(" [{} adj.]", c.num_adjudicatarios)
+                } else {
+                    String::new()
+                };
+                println!(
+                    "    - #{} ({}) {} | {}{}{}",
+                    c.id_contrato,
+                    c.data_celebracao.as_deref().unwrap_or("-"),
+                    fmt_eur(c.preco_contratual.unwrap_or(0.0)),
+                    truncate(c.objeto.as_deref().unwrap_or("-"), 58),
+                    prr_tag,
+                    cons_tag,
+                );
+            }
+        }
+        if p.portal_base.como_adjudicante.total_no_periodo > 0 {
+            println!(
+                "  Contratos detalhados como adjudicante: {} (soma contratual: {})",
+                p.portal_base.como_adjudicante.total_no_periodo,
+                fmt_eur(
+                    p.portal_base
+                        .como_adjudicante
+                        .valor_total_contratos_no_periodo
+                ),
+            );
+            for c in &p.portal_base.como_adjudicante.contratos {
+                println!(
+                    "    - #{} ({}) {} | {}",
+                    c.id_contrato,
+                    c.data_celebracao.as_deref().unwrap_or("-"),
+                    fmt_eur(c.preco_contratual.unwrap_or(0.0)),
+                    truncate(c.objeto.as_deref().unwrap_or("-"), 62),
+                );
+            }
+        }
+    }
+
+    // Subvenções & Doações IGF
+    if p.subvencoes.total_recebidas > 0 || p.subvencoes.total_concedidas > 0 {
+        println!("\n[Subvenções & Doações — IGF]");
+        if p.subvencoes.total_recebidas > 0 {
+            println!(
+                "  Recebidas: {} registos | total: {}",
+                p.subvencoes.total_recebidas,
+                fmt_eur(p.subvencoes.valor_total_recebido)
+            );
+            for s in &p.subvencoes.recebidas {
+                println!(
+                    "    - [{} | {}] {} de {} — {}",
+                    s.ano,
+                    s.tipo,
+                    fmt_eur(s.valor.unwrap_or(0.0)),
+                    truncate(s.contraparte_nome.as_deref().unwrap_or("-"), 35),
+                    truncate(s.finalidade.as_deref().unwrap_or("-"), 45),
+                );
+            }
+        }
+        if p.subvencoes.total_concedidas > 0 {
+            println!(
+                "  Concedidas (enquanto entidade pública): {} registos | total: {}",
+                p.subvencoes.total_concedidas,
+                fmt_eur(p.subvencoes.valor_total_concedido)
+            );
+        }
+    }
+
+    println!(
+        "\nFontes oficiais: dados.gov.pt (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal) | snapshot: {}",
+        p.built_at.as_deref().unwrap_or("-")
+    );
+}
+
+pub fn print_search_hits(hits: &[SearchHit]) {
+    if hits.is_empty() {
+        println!("Nenhuma entidade encontrada.");
+        return;
+    }
+    for h in hits {
+        let mut tags = Vec::new();
+        if h.is_startup {
+            tags.push("Startup".to_string());
+        }
+        if let Some(sede) = &h.sede {
+            tags.push(sede.clone());
+        }
+        if let Some(cae) = &h.cae {
+            tags.push(format!("CAE {cae}"));
+        }
+        let extra = if tags.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", tags.join(", "))
+        };
+        println!("{}  {}{}", h.nif, h.nome_principal, extra);
+    }
+}
+
+pub fn print_status(st: &DatabaseStatus) {
+    println!("Base de dados: {}", st.db_path);
+    println!("Tamanho:       {}", fmt_mb(st.db_size_bytes));
+    println!("Gerada em:     {}", st.built_at.as_deref().unwrap_or("-"));
+    println!("Entidades:     {}", st.total_entities);
+    println!("\nFontes ingeridas ({}):", st.sources.len());
+    for s in &st.sources {
+        println!(
+            "  - {:<24} | {:<12} | mantidas: {:>7} | rgpd: {:>6} | órfãos: {:>4} | {}",
+            s.fonte, s.license, s.rows_kept, s.rows_filtered_rgpd, s.orphans, s.entidade_oficial
+        );
+    }
+}
