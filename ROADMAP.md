@@ -66,11 +66,11 @@
 
 ## v0.2 — TUI Interativa
 
-- [ ] Interface terminal com `ratatui` (`nifrs tui`)
-- [ ] Barra de pesquisa incremental por nome ou NIF
-- [ ] Vista de detalhe por entidade com separadores por fonte (Resumo, PRR, PT2030, PT2020, Portal BASE, Subvenções, Startup)
-- [ ] Destaque visual para consórcios (valor da entidade vs. valor global do projeto) e papel no Portal BASE (adjudicante vs. adjudicatário)
-- [ ] Atalhos de teclado e exportação rápida para JSON/CSV a partir da TUI
+- [x] Interface terminal com `ratatui` (`nifrs tui [pesquisa]`)
+- [x] Barra de pesquisa incremental por nome ou NIF (pesquisa ao digitar em ~2 ms via FTS5)
+- [x] Vista de detalhe por entidade com 7 separadores (`1 Resumo`, `2 PRR`, `3 PT2030`, `4 PT2020`, `5 BASE`, `6 IGF`, `7 Fontes`)
+- [x] Destaque visual para consórcios (`[CONSÓRCIO]` com valor da entidade vs. valor global do projeto) e alternância de papel no Portal BASE (`a`: adjudicatário vs. adjudicante)
+- [x] Atalhos de teclado (`/`, `↑/↓`/`j/k`, `Enter`, `1–7`/`←/→`, `PgUp/PgDn`, `q`) e exportação rápida para JSON (`e`) e CSV (`c`) a partir da TUI
 
 ---
 

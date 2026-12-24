@@ -1,5 +1,6 @@
 mod format;
 mod mcp;
+mod tui;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -89,6 +90,11 @@ enum Commands {
     },
     /// Arranca o servidor MCP (Model Context Protocol) via stdio
     Mcp,
+    /// Abre a interface terminal interativa (TUI) para pesquisar e explorar entidades
+    Tui {
+        /// Termo de pesquisa ou NIF inicial opcional
+        query: Option<String>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -121,12 +127,13 @@ fn main() -> ExitCode {
             cmd_build(&opts, bundle_dir, cli.json)
         }
         Some(Commands::Mcp) => mcp::run_mcp_stdio(&db_path),
+        Some(Commands::Tui { query }) => tui::run_tui(&db_path, query),
         None => {
             if let Some(nif) = cli.nif_shortcut {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json)
             } else {
                 eprintln!(
-                    "Uso: nifrs <NIF> | nifrs search <nome> | nifrs status | nifrs update | nifrs build | nifrs mcp"
+                    "Uso: nifrs <NIF> | nifrs tui [pesquisa] | nifrs search <nome> | nifrs status | nifrs update | nifrs build | nifrs mcp"
                 );
                 eprintln!("Executa `nifrs --help` para ver todas as opções.");
                 Ok(())

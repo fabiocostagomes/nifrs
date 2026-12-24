@@ -1,0 +1,220 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use nifrs_core::query::EntityProfile;
+
+/// Exporta o perfil completo da entidade para `nifrs-<NIF>.json` na pasta indicada.
+pub fn export_json(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBuf> {
+    let path = dir.join(format!("nifrs-{}.json", profile.nif));
+    let body = serde_json::to_string_pretty(profile).map_err(std::io::Error::other)?;
+    fs::write(&path, body)?;
+    Ok(path)
+}
+
+/// Exporta todos os registos detalhados da entidade para um CSV UTF-8 limpo (`nifrs-<NIF>.csv`).
+pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBuf> {
+    let path = dir.join(format!("nifrs-{}.csv", profile.nif));
+    let mut out = String::from(
+        "nif,entidade,fonte,codigo_ou_id,papel,percentagem,valor_entidade_eur,valor_total_projeto_eur,data,estado_ou_tipo,descricao\n",
+    );
+
+    let nif = &profile.nif;
+    let ent = &profile.nome_principal;
+
+    if let Some(st) = &profile.startup {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "Startup Portugal",
+                &st.estatuto,
+                "Certificado",
+                "",
+                "",
+                "",
+                st.file_date.as_deref().unwrap_or(""),
+                &st.estatuto,
+                &st.firma,
+            ],
+        );
+    }
+
+    for p in &profile.prr.projetos {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "PRR",
+                &p.cd_projeto,
+                p.papel_entidade.as_deref().unwrap_or(""),
+                "",
+                &opt_f64(p.entidade_valor_contratado),
+                &opt_f64(p.projeto_valor_aprovado_total),
+                p.dt_inicio.as_deref().unwrap_or(""),
+                p.cd_investimento.as_deref().unwrap_or(""),
+                p.ds_projeto.as_deref().unwrap_or(""),
+            ],
+        );
+    }
+
+    for c in &profile.prr.contratualizacao {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "PRR Contratualizacao",
+                c.cd_contrato.as_deref().unwrap_or(""),
+                "Entidade Contratualizada",
+                "",
+                &opt_f64(c.montante_contratualizado),
+                &opt_f64(c.valor_pago),
+                c.dt_assinatura.as_deref().unwrap_or(""),
+                c.estado.as_deref().unwrap_or(""),
+                c.ds_contrato.as_deref().unwrap_or(""),
+            ],
+        );
+    }
+
+    for op in &profile.pt2030.operacoes {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "PT2030",
+                &op.codigo_operacao,
+                op.papel.as_deref().unwrap_or(""),
+                &opt_f64(op.percentagem),
+                &opt_f64(op.entidade_fundo_aprovado),
+                &opt_f64(op.operacao_fundo_aprovado_total),
+                op.data_inicio.as_deref().unwrap_or(""),
+                op.estado.as_deref().unwrap_or(""),
+                op.nome.as_deref().unwrap_or(""),
+            ],
+        );
+    }
+
+    for op in &profile.pt2020.operacoes {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                &op.programa_fonte,
+                &op.codigo_operacao,
+                if op.principal.unwrap_or(false) {
+                    "Beneficiário Principal"
+                } else {
+                    "Co-beneficiário"
+                },
+                &opt_f64(op.percentagem),
+                "",
+                &opt_f64(op.operacao_apoio_aprovado),
+                op.data_conclusao_efetiva.as_deref().unwrap_or(""),
+                op.estado.as_deref().unwrap_or(""),
+                op.designacao.as_deref().unwrap_or(""),
+            ],
+        );
+    }
+
+    for c in &profile.portal_base.como_adjudicatario.contratos {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "Portal BASE",
+                &c.id_contrato,
+                "Adjudicatário",
+                "",
+                &opt_f64(c.preco_contratual),
+                &opt_f64(c.preco_total_efetivo),
+                c.data_celebracao.as_deref().unwrap_or(""),
+                c.tipo_procedimento.as_deref().unwrap_or(""),
+                c.objeto.as_deref().unwrap_or(""),
+            ],
+        );
+    }
+
+    for c in &profile.portal_base.como_adjudicante.contratos {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "Portal BASE",
+                &c.id_contrato,
+                "Adjudicante",
+                "",
+                &opt_f64(c.preco_contratual),
+                &opt_f64(c.preco_total_efetivo),
+                c.data_celebracao.as_deref().unwrap_or(""),
+                c.tipo_procedimento.as_deref().unwrap_or(""),
+                c.objeto.as_deref().unwrap_or(""),
+            ],
+        );
+    }
+
+    for s in &profile.subvencoes.recebidas {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "IGF",
+                &s.ano.to_string(),
+                "Beneficiário",
+                "",
+                &opt_f64(s.valor),
+                "",
+                s.data_decisao.as_deref().unwrap_or(""),
+                &s.tipo,
+                s.finalidade.as_deref().unwrap_or(""),
+            ],
+        );
+    }
+
+    fs::write(&path, out)?;
+    Ok(path)
+}
+
+fn opt_f64(v: Option<f64>) -> String {
+    v.map(|x| format!("{x:.2}")).unwrap_or_default()
+}
+
+fn push_csv_row(out: &mut String, cols: &[&str]) {
+    for (i, col) in cols.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let needs_quote = col.contains([',', '"', '\n', '\r']);
+        if needs_quote {
+            out.push('"');
+            for ch in col.chars() {
+                if ch == '"' {
+                    out.push('"');
+                }
+                out.push(ch);
+            }
+            out.push('"');
+        } else {
+            out.push_str(col);
+        }
+    }
+    out.push('\n');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_csv_quotes_and_commas() {
+        let mut s = String::new();
+        push_csv_row(&mut s, &["501373357", "Empresa \"A\", Lda", "ok"]);
+        assert_eq!(s, "501373357,\"Empresa \"\"A\"\", Lda\",ok\n");
+    }
+}

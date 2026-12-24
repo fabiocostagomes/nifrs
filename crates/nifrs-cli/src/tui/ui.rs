@@ -1,0 +1,1118 @@
+use nifrs_core::query::EntityProfile;
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs, Wrap};
+
+use crate::format::{fmt_eur, fmt_mb};
+use crate::tui::app::{App, BaseRoleFilter, DetailTab, Focus};
+
+pub fn render(frame: &mut Frame<'_>, app: &App) {
+    let root = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3), // Search bar + metadata
+            Constraint::Min(10),   // Main split (results + detail)
+            Constraint::Length(2), // Toast / Keybindings footer
+        ])
+        .split(frame.area());
+
+    render_search_bar(frame, app, root[0]);
+
+    let body = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(33), Constraint::Percentage(67)])
+        .split(root[1]);
+
+    render_results_list(frame, app, body[0]);
+    render_detail_pane(frame, app, body[1]);
+    render_footer(frame, app, root[2]);
+}
+
+fn render_search_bar(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let focused = app.focus == Focus::Search;
+    let border_style = if focused {
+        Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+
+    let title = format!(
+        " nifrs v{} — Pesquisar por NIF ou Nome ({} entidades) ",
+        nifrs_core::VERSION,
+        app.status.total_entities
+    );
+
+    let prompt_text = if app.query.is_empty() && !focused {
+        Line::from(Span::styled(
+            "Prima '/' para pesquisar (ex.: 504615947 ou agua fastio)...",
+            Style::default().fg(Color::DarkGray),
+        ))
+    } else {
+        let cursor = if focused { "▌" } else { "" };
+        Line::from(vec![
+            Span::styled(
+                "❯ ",
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(&app.query),
+            Span::styled(cursor, Style::default().fg(Color::Cyan)),
+        ])
+    };
+
+    let widget = Paragraph::new(prompt_text).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(border_style)
+            .title(title),
+    );
+    frame.render_widget(widget, area);
+}
+
+fn render_results_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let focused = app.focus == Focus::Results;
+    let border_style = if focused {
+        Style::default().fg(Color::Cyan)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+
+    let title = format!(" Resultados ({}) ", app.hits.len());
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(border_style)
+        .title(title);
+
+    if app.hits.is_empty() {
+        let msg = if app.query.trim().is_empty() {
+            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos:\n  /       Pesquisar\n  1..7    Separadores\n  7       Ver fontes locais"
+        } else {
+            "Nenhuma entidade coletiva ou pública encontrada."
+        };
+        let p = Paragraph::new(msg)
+            .style(Style::default().fg(Color::DarkGray))
+            .wrap(Wrap { trim: true })
+            .block(block);
+        frame.render_widget(p, area);
+        return;
+    }
+
+    let items: Vec<ListItem<'_>> = app
+        .hits
+        .iter()
+        .map(|h| {
+            let mut spans = vec![
+                Span::styled(
+                    format!("{} ", h.nif),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(&h.nome_principal),
+            ];
+            if h.is_startup {
+                spans.push(Span::styled(
+                    " [Startup]",
+                    Style::default()
+                        .fg(Color::Green)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+            if let Some(sede) = &h.sede {
+                spans.push(Span::styled(
+                    format!(" · {sede}"),
+                    Style::default().fg(Color::DarkGray),
+                ));
+            }
+            ListItem::new(Line::from(spans))
+        })
+        .collect();
+
+    let list = List::new(items)
+        .block(block)
+        .highlight_style(
+            Style::default()
+                .bg(Color::DarkGray)
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol("▸ ");
+
+    let mut state = ListState::default().with_selected(Some(app.selected));
+    frame.render_stateful_widget(list, area, &mut state);
+}
+
+fn render_detail_pane(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3), // Tab bar
+            Constraint::Min(6),    // Tab content
+        ])
+        .split(area);
+
+    let tab_titles: Vec<Line<'_>> = DetailTab::ALL
+        .iter()
+        .map(|t| Line::from(t.title()))
+        .collect();
+
+    let tabs = Tabs::new(tab_titles)
+        .select(app.tab.index())
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::DarkGray))
+                .title(" Fontes "),
+        )
+        .highlight_style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        );
+    frame.render_widget(tabs, chunks[0]);
+
+    let detail_focused = app.focus == Focus::Detail;
+    let border_style = if detail_focused {
+        Style::default().fg(Color::Cyan)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+
+    if app.tab == DetailTab::Fontes {
+        let lines = build_sources_lines(app);
+        let p = Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((app.detail_scroll, 0))
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(border_style)
+                    .title(" Proveniência e Licenças (dados.gov.pt) "),
+            );
+        frame.render_widget(p, chunks[1]);
+        return;
+    }
+
+    let Some(profile) = &app.profile else {
+        let p = Paragraph::new(
+            "Selecione uma entidade à esquerda para consultar PRR, PT2030, PT2020/MAR2020, Portal BASE, Subvenções IGF e Startup Portugal.",
+        )
+        .style(Style::default().fg(Color::DarkGray))
+        .wrap(Wrap { trim: true })
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(border_style)
+                .title(" Detalhe "),
+        );
+        frame.render_widget(p, chunks[1]);
+        return;
+    };
+
+    let lines = match app.tab {
+        DetailTab::Resumo => build_resumo_lines(profile),
+        DetailTab::Prr => build_prr_lines(profile),
+        DetailTab::Pt2030 => build_pt2030_lines(profile),
+        DetailTab::Pt2020 => build_pt2020_lines(profile),
+        DetailTab::Base => build_base_lines(profile, app.base_role),
+        DetailTab::Igf => build_igf_lines(profile),
+        DetailTab::Fontes => unreachable!(),
+    };
+
+    let panel_title = format!(
+        " {} [{}] {} ",
+        profile.nome_principal,
+        profile.nif,
+        if detail_focused { "(scroll ativo)" } else { "" }
+    );
+
+    let p = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .scroll((app.detail_scroll, 0))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(border_style)
+                .title(panel_title),
+        );
+    frame.render_widget(p, chunks[1]);
+}
+
+fn entity_header_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let mut badges = vec![
+        Span::styled(
+            format!("NIF {} ", p.nif),
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("· {} ", p.kind.label_pt()),
+            Style::default().fg(Color::Cyan),
+        ),
+    ];
+    if let Some(cae) = &p.cae {
+        badges.push(Span::raw(format!("· CAE {cae} ")));
+    }
+    if let Some(sede) = &p.sede {
+        badges.push(Span::raw(format!("· Sede: {sede} ")));
+    }
+    if let Some(pme) = p.pme {
+        let (lbl, col) = if pme {
+            ("· PME: Sim ", Color::Green)
+        } else {
+            ("· PME: Não ", Color::Gray)
+        };
+        badges.push(Span::styled(lbl, Style::default().fg(col)));
+    }
+    if let Some(st) = &p.startup {
+        badges.push(Span::styled(
+            format!("· ★ {} ", st.estatuto),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    lines.push(Line::from(badges));
+
+    if !p.nomes_alternativos.is_empty() {
+        lines.push(Line::from(vec![
+            Span::styled("Outros nomes: ", Style::default().fg(Color::DarkGray)),
+            Span::styled(
+                p.nomes_alternativos.join(" ; "),
+                Style::default().fg(Color::Gray),
+            ),
+        ]));
+    }
+    lines.push(Line::from(""));
+    lines
+}
+
+fn section_header(title: &'static str) -> Line<'static> {
+    Line::from(Span::styled(
+        title,
+        Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD),
+    ))
+}
+
+fn build_resumo_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+    let mut lines = entity_header_lines(p);
+
+    if let Some(st) = &p.startup {
+        lines.push(section_header("★ Estatuto Startup Portugal"));
+        lines.push(Line::from(format!(
+            "  {} — {} (certificado: {})",
+            st.estatuto,
+            st.firma,
+            st.file_date.as_deref().unwrap_or("-")
+        )));
+        lines.push(Line::from(""));
+    }
+
+    // PRR
+    lines.push(section_header("PRR — Recuperar Portugal"));
+    if p.prr.totais_por_papel.is_empty() && p.prr.contratualizacao.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  Sem registos no PRR.",
+            Style::default().fg(Color::DarkGray),
+        )));
+    } else {
+        for r in &p.prr.totais_por_papel {
+            let role_color = if r.papel.contains("Intermediário") {
+                Color::Magenta
+            } else {
+                Color::Green
+            };
+            lines.push(Line::from(vec![
+                Span::raw("  • "),
+                Span::styled(
+                    format!("{}: ", r.papel),
+                    Style::default().fg(role_color).add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(format!(
+                    "{} projetos | contratado entidade: {} | pago: {}",
+                    r.num_projetos,
+                    fmt_eur(r.valor_contratado),
+                    fmt_eur(r.valor_pago)
+                )),
+            ]));
+        }
+        if !p.prr.contratualizacao.is_empty() {
+            lines.push(Line::from(format!(
+                "  • Contratualização direta: {} contrato(s) macro",
+                p.prr.contratualizacao.len()
+            )));
+        }
+    }
+    lines.push(Line::from(""));
+
+    // PT2030
+    lines.push(section_header("PT2030 — AD&C"));
+    if p.pt2030.total_operacoes == 0 {
+        lines.push(Line::from(Span::styled(
+            "  Sem operações no PT2030.",
+            Style::default().fg(Color::DarkGray),
+        )));
+    } else {
+        lines.push(Line::from(format!(
+            "  {} operações | contratualizado entidade: {} | fundo aprovado: {} | pago: {}",
+            p.pt2030.total_operacoes,
+            fmt_eur(p.pt2030.entidade_valor_contratualizado_total),
+            fmt_eur(p.pt2030.entidade_fundo_aprovado_total),
+            fmt_eur(p.pt2030.entidade_fundo_pago_total)
+        )));
+    }
+    lines.push(Line::from(""));
+
+    // PT2020 + MAR2020
+    lines.push(section_header("PT2020 / MAR2020 — AD&C"));
+    if p.pt2020.total_operacoes == 0 {
+        lines.push(Line::from(Span::styled(
+            "  Sem operações no PT2020/MAR2020.",
+            Style::default().fg(Color::DarkGray),
+        )));
+    } else {
+        lines.push(Line::from(format!(
+            "  {} operações | apoio aprovado (quota estimada): {} | executado: {}",
+            p.pt2020.total_operacoes,
+            fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado),
+            fmt_eur(p.pt2020.apoio_executado_proporcional_estimado)
+        )));
+    }
+    lines.push(Line::from(""));
+
+    // Portal BASE
+    lines.push(section_header("Portal BASE — IMPIC"));
+    if let Some(h) = &p.portal_base.resumo_historico {
+        lines.push(Line::from(vec![
+            Span::raw("  Histórico total: "),
+            Span::styled(
+                format!("{} contratos", h.num_contratos),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" | "),
+            Span::styled("Adjudicatário: ", Style::default().fg(Color::Green)),
+            Span::raw(format!(
+                "{} ({}) ",
+                h.tot_adjudicatario,
+                fmt_eur(h.tot_valor_adjudicatario)
+            )),
+            Span::raw("| "),
+            Span::styled("Adjudicante: ", Style::default().fg(Color::Yellow)),
+            Span::raw(format!(
+                "{} ({})",
+                h.tot_adjudicante,
+                fmt_eur(h.tot_valor_adjudicante)
+            )),
+        ]));
+        lines.push(Line::from(format!(
+            "  Detalhe 2024–2026: {} como adjudicatário ({}) | {} como adjudicante ({})",
+            p.portal_base.como_adjudicatario.total_no_periodo,
+            fmt_eur(
+                p.portal_base
+                    .como_adjudicatario
+                    .valor_total_contratos_no_periodo
+            ),
+            p.portal_base.como_adjudicante.total_no_periodo,
+            fmt_eur(
+                p.portal_base
+                    .como_adjudicante
+                    .valor_total_contratos_no_periodo
+            ),
+        )));
+    } else if p.portal_base.como_adjudicatario.total_no_periodo == 0
+        && p.portal_base.como_adjudicante.total_no_periodo == 0
+    {
+        lines.push(Line::from(Span::styled(
+            "  Sem contratos no Portal BASE.",
+            Style::default().fg(Color::DarkGray),
+        )));
+    }
+    lines.push(Line::from(""));
+
+    // IGF
+    lines.push(section_header("Subvenções & Doações — IGF (2020–2025)"));
+    if p.subvencoes.total_recebidas == 0 && p.subvencoes.total_concedidas == 0 {
+        lines.push(Line::from(Span::styled(
+            "  Sem registos na IGF.",
+            Style::default().fg(Color::DarkGray),
+        )));
+    } else {
+        if p.subvencoes.total_recebidas > 0 {
+            lines.push(Line::from(format!(
+                "  Recebidas: {} registos | total: {}",
+                p.subvencoes.total_recebidas,
+                fmt_eur(p.subvencoes.valor_total_recebido)
+            )));
+        }
+        if p.subvencoes.total_concedidas > 0 {
+            lines.push(Line::from(format!(
+                "  Concedidas (entidade pública): {} registos | total: {}",
+                p.subvencoes.total_concedidas,
+                fmt_eur(p.subvencoes.valor_total_concedido)
+            )));
+        }
+    }
+
+    lines
+}
+
+fn build_prr_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+    let mut lines = vec![section_header(
+        "PRR — Recuperar Portugal (Totais por Papel)",
+    )];
+    if p.prr.totais_por_papel.is_empty() && p.prr.contratualizacao.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "Sem registos no PRR para esta entidade.",
+            Style::default().fg(Color::DarkGray),
+        )));
+        return lines;
+    }
+
+    for r in &p.prr.totais_por_papel {
+        let color = if r.papel.contains("Intermediário") {
+            Color::Magenta
+        } else {
+            Color::Green
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("• {} ", r.papel),
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                "({} projetos) — Entidade contratado: {} | pago: {}",
+                r.num_projetos,
+                fmt_eur(r.valor_contratado),
+                fmt_eur(r.valor_pago)
+            )),
+        ]));
+    }
+    lines.push(Line::from(""));
+
+    if !p.prr.contratualizacao.is_empty() {
+        lines.push(section_header("Contratualização PRR"));
+        for c in &p.prr.contratualizacao {
+            lines.push(Line::from(format!(
+                "  [{}] {} | contratualizado: {} | pago: {} [{}]",
+                c.cd_contrato.as_deref().unwrap_or("-"),
+                c.ds_contrato.as_deref().unwrap_or("-"),
+                fmt_eur(c.montante_contratualizado.unwrap_or(0.0)),
+                fmt_eur(c.valor_pago.unwrap_or(0.0)),
+                c.estado.as_deref().unwrap_or("-"),
+            )));
+        }
+        lines.push(Line::from(""));
+    }
+
+    lines.push(section_header(
+        "Projetos PRR (Valor Entidade vs. Projeto Total)",
+    ));
+    for proj in &p.prr.projetos {
+        let ent_v = proj.entidade_valor_contratado.unwrap_or(0.0);
+        let tot_v = proj.projeto_valor_aprovado_total.unwrap_or(0.0);
+        let is_consortium = tot_v > 0.0 && ent_v > 0.0 && tot_v > ent_v * 1.01;
+        let papel = proj.papel_entidade.as_deref().unwrap_or("-");
+
+        let mut head = vec![
+            Span::styled(
+                format!("▸ {} ", proj.cd_projeto),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!("[{papel}] "), Style::default().fg(Color::Cyan)),
+        ];
+        if is_consortium {
+            head.push(Span::styled(
+                "[CONSÓRCIO / PARCIAL] ",
+                Style::default()
+                    .fg(Color::LightMagenta)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        head.push(Span::raw(
+            proj.ds_projeto.as_deref().unwrap_or("-").to_string(),
+        ));
+        lines.push(Line::from(head));
+
+        lines.push(Line::from(vec![
+            Span::raw("    Entidade: "),
+            Span::styled(
+                fmt_eur(ent_v),
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                " (pago: {})",
+                fmt_eur(proj.entidade_valor_pago.unwrap_or(0.0))
+            )),
+            Span::raw("  |  Projeto total: "),
+            Span::styled(
+                fmt_eur(tot_v),
+                Style::default().fg(if is_consortium {
+                    Color::LightMagenta
+                } else {
+                    Color::Gray
+                }),
+            ),
+            Span::raw(format!(
+                "  |  Início: {}",
+                proj.dt_inicio.as_deref().unwrap_or("-")
+            )),
+        ]));
+    }
+    lines
+}
+
+fn build_pt2030_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+    let mut lines = vec![section_header("PT2030 — AD&C")];
+    if p.pt2030.total_operacoes == 0 {
+        lines.push(Line::from(Span::styled(
+            "Sem operações no PT2030.",
+            Style::default().fg(Color::DarkGray),
+        )));
+        return lines;
+    }
+
+    lines.push(Line::from(format!(
+        "Operações: {} | Contratualizado entidade: {} | Fundo aprovado: {} | Executado: {} | Pago: {}",
+        p.pt2030.total_operacoes,
+        fmt_eur(p.pt2030.entidade_valor_contratualizado_total),
+        fmt_eur(p.pt2030.entidade_fundo_aprovado_total),
+        fmt_eur(p.pt2030.entidade_fundo_executado_total),
+        fmt_eur(p.pt2030.entidade_fundo_pago_total),
+    )));
+    lines.push(Line::from(""));
+
+    for op in &p.pt2030.operacoes {
+        let perc = op.percentagem.unwrap_or(100.0);
+        let is_consortium = perc < 99.9;
+        let mut head = vec![
+            Span::styled(
+                format!("▸ {} ", op.codigo_operacao),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("[{} · {:.1}%] ", op.papel.as_deref().unwrap_or("-"), perc),
+                Style::default().fg(if is_consortium {
+                    Color::LightMagenta
+                } else {
+                    Color::Cyan
+                }),
+            ),
+        ];
+        if is_consortium {
+            head.push(Span::styled(
+                "[CONSÓRCIO] ",
+                Style::default()
+                    .fg(Color::LightMagenta)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        head.push(Span::raw(op.nome.as_deref().unwrap_or("-").to_string()));
+        lines.push(Line::from(head));
+
+        lines.push(Line::from(vec![
+            Span::raw("    Fundo entidade: "),
+            Span::styled(
+                fmt_eur(op.entidade_fundo_aprovado.unwrap_or(0.0)),
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                " (pago: {})  |  Fundo total operação: {}  |  {} [{}]",
+                fmt_eur(op.entidade_fundo_pago.unwrap_or(0.0)),
+                fmt_eur(op.operacao_fundo_aprovado_total.unwrap_or(0.0)),
+                op.fundo_sigla.as_deref().unwrap_or("-"),
+                op.estado.as_deref().unwrap_or("-"),
+            )),
+        ]));
+    }
+    lines
+}
+
+fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+    let mut lines = vec![section_header("PT2020 + MAR2020 — AD&C")];
+    if p.pt2020.total_operacoes == 0 {
+        lines.push(Line::from(Span::styled(
+            "Sem operações no PT2020 ou MAR2020.",
+            Style::default().fg(Color::DarkGray),
+        )));
+        return lines;
+    }
+
+    lines.push(Line::from(format!(
+        "Operações: {} | Apoio aprovado (quota estimada): {} | Executado: {}",
+        p.pt2020.total_operacoes,
+        fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado),
+        fmt_eur(p.pt2020.apoio_executado_proporcional_estimado),
+    )));
+    lines.push(Line::from(""));
+
+    for op in &p.pt2020.operacoes {
+        let perc = op.percentagem.unwrap_or(100.0);
+        let is_consortium = perc < 99.9;
+        let mut head = vec![
+            Span::styled(
+                format!("▸ [{}] {} ", op.programa_fonte, op.codigo_operacao),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(
+                    "({:.1}%{}) ",
+                    perc,
+                    if op.principal.unwrap_or(false) {
+                        " · Principal"
+                    } else {
+                        ""
+                    }
+                ),
+                Style::default().fg(if is_consortium {
+                    Color::LightMagenta
+                } else {
+                    Color::Cyan
+                }),
+            ),
+        ];
+        if is_consortium {
+            head.push(Span::styled(
+                "[CONSÓRCIO] ",
+                Style::default()
+                    .fg(Color::LightMagenta)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        head.push(Span::raw(
+            op.designacao.as_deref().unwrap_or("-").to_string(),
+        ));
+        lines.push(Line::from(head));
+
+        lines.push(Line::from(format!(
+            "    Apoio operação: {} (executado: {}) | {} | {} [{}]",
+            fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
+            fmt_eur(op.operacao_apoio_executado.unwrap_or(0.0)),
+            op.fundo_sigla.as_deref().unwrap_or("-"),
+            op.programa_operacional.as_deref().unwrap_or("-"),
+            op.estado.as_deref().unwrap_or("-"),
+        )));
+    }
+    lines
+}
+
+fn build_base_lines(p: &EntityProfile, role: BaseRoleFilter) -> Vec<Line<'static>> {
+    let mut lines = vec![section_header(
+        "Portal BASE — IMPIC (Prima 'a' para alternar Adjudicatário / Adjudicante)",
+    )];
+
+    if let Some(h) = &p.portal_base.resumo_historico {
+        lines.push(Line::from(vec![
+            Span::raw("Histórico acumulado (todos os anos): "),
+            Span::styled(
+                format!("{} contratos", h.num_contratos),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" | "),
+            Span::styled("Adjudicatário: ", Style::default().fg(Color::Green)),
+            Span::raw(format!(
+                "{} ({}) ",
+                h.tot_adjudicatario,
+                fmt_eur(h.tot_valor_adjudicatario)
+            )),
+            Span::raw("| "),
+            Span::styled("Adjudicante: ", Style::default().fg(Color::Yellow)),
+            Span::raw(format!(
+                "{} ({})",
+                h.tot_adjudicante,
+                fmt_eur(h.tot_valor_adjudicante)
+            )),
+        ]));
+        lines.push(Line::from(""));
+    }
+
+    let (role_label, role_color, bucket) = match role {
+        BaseRoleFilter::Adjudicatario => (
+            "ADJUDICATÁRIO (Fornecedor)",
+            Color::Green,
+            &p.portal_base.como_adjudicatario,
+        ),
+        BaseRoleFilter::Adjudicante => (
+            "ADJUDICANTE (Entidade Compradora)",
+            Color::Yellow,
+            &p.portal_base.como_adjudicante,
+        ),
+    };
+
+    lines.push(Line::from(vec![
+        Span::styled(
+            format!("Vista ativa: {role_label} "),
+            Style::default().fg(role_color).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(format!(
+            "— {} contratos no período 2024–2026 (soma: {})",
+            bucket.total_no_periodo,
+            fmt_eur(bucket.valor_total_contratos_no_periodo)
+        )),
+    ]));
+    lines.push(Line::from(""));
+
+    if bucket.contratos.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "Sem contratos detalhados 2024–2026 neste papel. Prima 'a' para alternar o papel.",
+            Style::default().fg(Color::DarkGray),
+        )));
+        return lines;
+    }
+
+    for c in &bucket.contratos {
+        let mut head = vec![
+            Span::styled(
+                format!("▸ #{} ", c.id_contrato),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                "({}) ",
+                c.data_celebracao.as_deref().unwrap_or("-")
+            )),
+            Span::styled(
+                fmt_eur(c.preco_contratual.unwrap_or(0.0)),
+                Style::default().fg(role_color).add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" "),
+        ];
+        if c.prr_linked {
+            head.push(Span::styled(
+                "[PRR] ",
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        if c.num_adjudicatarios > 1 {
+            head.push(Span::styled(
+                format!("[CONSÓRCIO: {} adj.] ", c.num_adjudicatarios),
+                Style::default()
+                    .fg(Color::LightMagenta)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        head.push(Span::raw(c.objeto.as_deref().unwrap_or("-").to_string()));
+        lines.push(Line::from(head));
+
+        lines.push(Line::from(Span::styled(
+            format!(
+                "    {} | CPV: {} | Estado: {}",
+                c.tipo_procedimento.as_deref().unwrap_or("-"),
+                c.cpv.as_deref().unwrap_or("-"),
+                c.estado.as_deref().unwrap_or("-"),
+            ),
+            Style::default().fg(Color::DarkGray),
+        )));
+    }
+
+    lines
+}
+
+fn build_igf_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+    let mut lines = vec![section_header("Subvenções & Doações — IGF (2020–2025)")];
+    if p.subvencoes.total_recebidas == 0 && p.subvencoes.total_concedidas == 0 {
+        lines.push(Line::from(Span::styled(
+            "Sem subvenções ou doações registadas na IGF.",
+            Style::default().fg(Color::DarkGray),
+        )));
+        return lines;
+    }
+
+    lines.push(Line::from(format!(
+        "Recebidas: {} ({})  |  Concedidas: {} ({})",
+        p.subvencoes.total_recebidas,
+        fmt_eur(p.subvencoes.valor_total_recebido),
+        p.subvencoes.total_concedidas,
+        fmt_eur(p.subvencoes.valor_total_concedido),
+    )));
+    lines.push(Line::from(""));
+
+    for s in &p.subvencoes.recebidas {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("▸ [{} · {}] ", s.ano, s.tipo),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                fmt_eur(s.valor.unwrap_or(0.0)),
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                " — de {} ({})",
+                s.contraparte_nome.as_deref().unwrap_or("-"),
+                s.data_decisao.as_deref().unwrap_or("-")
+            )),
+        ]));
+        if let Some(fin) = &s.finalidade {
+            lines.push(Line::from(Span::styled(
+                format!("    {fin}"),
+                Style::default().fg(Color::Gray),
+            )));
+        }
+    }
+    lines
+}
+
+fn build_sources_lines(app: &App) -> Vec<Line<'static>> {
+    let st = &app.status;
+    let mut lines = vec![
+        section_header("Base de Dados Local e Proveniência Oficial"),
+        Line::from(format!("Ficheiro:  {}", st.db_path)),
+        Line::from(format!(
+            "Tamanho:   {} | Entidades: {} | Gerada em: {}",
+            fmt_mb(st.db_size_bytes),
+            st.total_entities,
+            st.built_at.as_deref().unwrap_or("-")
+        )),
+        Line::from(""),
+        section_header("Fontes ingeridas (dados.gov.pt)"),
+    ];
+    for s in &st.sources {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("• {:<24} ", s.fonte),
+                Style::default().fg(Color::Yellow),
+            ),
+            Span::styled(
+                format!("[{:<12}] ", s.license),
+                Style::default().fg(Color::Cyan),
+            ),
+            Span::raw(format!(
+                "mantidas: {:>7} | rgpd: {:>6} | órfãos: {} | {}",
+                s.rows_kept, s.rows_filtered_rgpd, s.orphans, s.entidade_oficial
+            )),
+        ]));
+    }
+    lines
+}
+
+fn render_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let line1 = if let Some(toast) = &app.toast {
+        Line::from(Span::styled(
+            format!(" {toast}"),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ))
+    } else {
+        Line::from(Span::styled(
+            " Fontes: dados.gov.pt (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal) · Apenas pessoas coletivas/públicas",
+            Style::default().fg(Color::DarkGray),
+        ))
+    };
+
+    let help = if app.focus == Focus::Search {
+        " [PESQUISA] Esc/Enter: navegar resultados · Tab: mudar separador · Ctrl+C: sair"
+    } else {
+        " /: pesquisar · ↑/↓: navegar · Enter: focar scroll · 1-7/←/→: separadores · a: alternar papel BASE · e: JSON · c: CSV · q: sair"
+    };
+    let line2 = Line::from(Span::styled(help, Style::default().fg(Color::Cyan)));
+
+    let footer = Paragraph::new(vec![line1, line2]);
+    frame.render_widget(footer, area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nifrs_core::nif::EntityKind;
+    use nifrs_core::query::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn sample_app() -> App {
+        let profile = EntityProfile {
+            nif: "500391670".into(),
+            kind: EntityKind::PessoaColetiva,
+            nome_principal: "ÁGUA DO FASTIO, S.A.".into(),
+            nomes_alternativos: vec!["Agua do Fastio".into()],
+            cae: Some("11071".into()),
+            sede: Some("Terras de Bouro".into()),
+            pme: Some(true),
+            pais: Some("Portugal".into()),
+            startup: Some(StartupInfo {
+                firma: "ÁGUA DO FASTIO, S.A.".into(),
+                estatuto: "StartUp".into(),
+                file_date: Some("2024-02-22".into()),
+            }),
+            pt2030: Pt2030Summary {
+                total_operacoes: 1,
+                entidade_valor_contratualizado_total: 100_000.0,
+                entidade_fundo_aprovado_total: 50_000.0,
+                entidade_fundo_executado_total: 20_000.0,
+                entidade_fundo_pago_total: 10_000.0,
+                operacoes: vec![Pt2030Operation {
+                    codigo_operacao: "COMPETE2030-01".into(),
+                    nome: Some("Projeto Consórcio".into()),
+                    programa: Some("COMPETE2030".into()),
+                    fundo_sigla: Some("FEDER".into()),
+                    estado: Some("Em Execução".into()),
+                    papel: Some("Outros Beneficiários".into()),
+                    percentagem: Some(25.0),
+                    entidade_valor_contratualizado: Some(100_000.0),
+                    entidade_fundo_aprovado: Some(50_000.0),
+                    entidade_fundo_executado: Some(20_000.0),
+                    entidade_fundo_pago: Some(10_000.0),
+                    operacao_fundo_aprovado_total: Some(200_000.0),
+                    data_inicio: Some("2024-01-01".into()),
+                    data_conclusao_prevista: Some("2026-12-31".into()),
+                }],
+            },
+            pt2020: Pt2020Summary {
+                total_operacoes: 1,
+                apoio_aprovado_proporcional_estimado: 15_000.0,
+                apoio_executado_proporcional_estimado: 15_000.0,
+                operacoes: vec![Pt2020Operation {
+                    codigo_operacao: "POCI-01".into(),
+                    programa_fonte: "PT2020".into(),
+                    designacao: Some("Modernização".into()),
+                    programa_operacional: Some("COMPETE".into()),
+                    fundo_sigla: Some("FEDER".into()),
+                    estado: Some("Concluída".into()),
+                    percentagem: Some(50.0),
+                    principal: Some(true),
+                    operacao_apoio_aprovado: Some(30_000.0),
+                    operacao_apoio_executado: Some(30_000.0),
+                    data_conclusao_efetiva: Some("2022-05-01".into()),
+                }],
+            },
+            prr: PrrSummary {
+                totais_por_papel: vec![PrrRoleTotal {
+                    papel: "Beneficiário Final".into(),
+                    num_projetos: 1,
+                    valor_contratado: 50_000.0,
+                    valor_pago: 25_000.0,
+                }],
+                projetos: vec![PrrProjectItem {
+                    cd_projeto: "C16-01".into(),
+                    ds_projeto: Some("Agenda Mobilizadora".into()),
+                    cd_investimento: Some("C16-i04".into()),
+                    papel_entidade: Some("Beneficiário Final".into()),
+                    entidade_valor_contratado: Some(50_000.0),
+                    entidade_valor_pago: Some(25_000.0),
+                    projeto_valor_aprovado_total: Some(500_000.0),
+                    projeto_valor_pago_total: Some(250_000.0),
+                    dt_inicio: Some("2024-01-01".into()),
+                    dt_efetiva_conclusao: None,
+                }],
+                contratualizacao: vec![],
+            },
+            portal_base: PortalBaseSummary {
+                resumo_historico: Some(BaseHistoricalTotals {
+                    num_contratos: 2,
+                    tot_adjudicatario: 2,
+                    tot_valor_adjudicatario: 40_000.0,
+                    tot_adjudicante: 0,
+                    tot_valor_adjudicante: 0.0,
+                }),
+                como_adjudicatario: BaseRoleContracts {
+                    total_no_periodo: 1,
+                    valor_total_contratos_no_periodo: 20_000.0,
+                    contratos: vec![BaseContractItem {
+                        id_contrato: "12345".into(),
+                        ano: Some(2026),
+                        tipo_procedimento: Some("Concurso público".into()),
+                        objeto: Some("Fornecimento".into()),
+                        data_celebracao: Some("2026-01-10".into()),
+                        preco_contratual: Some(20_000.0),
+                        preco_total_efetivo: None,
+                        estado: Some("Em execução".into()),
+                        cpv: Some("12340000-0".into()),
+                        prr_linked: true,
+                        num_adjudicatarios: 2,
+                    }],
+                },
+                como_adjudicante: BaseRoleContracts {
+                    total_no_periodo: 0,
+                    valor_total_contratos_no_periodo: 0.0,
+                    contratos: vec![],
+                },
+            },
+            subvencoes: SubvencoesSummary {
+                total_recebidas: 1,
+                valor_total_recebido: 10_000.0,
+                total_concedidas: 0,
+                valor_total_concedido: 0.0,
+                recebidas: vec![SubvencaoItem {
+                    ano: 2025,
+                    tipo: "subvencao".into(),
+                    contraparte_nif: Some("501373357".into()),
+                    contraparte_nome: Some("IAPMEI".into()),
+                    valor: Some(10_000.0),
+                    data_decisao: Some("2025-03-01".into()),
+                    finalidade: Some("Inovação".into()),
+                }],
+            },
+            built_at: Some("2026-12-24T14:00:00Z".into()),
+        };
+
+        App {
+            query: "agua fastio".into(),
+            focus: Focus::Results,
+            tab: DetailTab::Resumo,
+            base_role: BaseRoleFilter::Adjudicatario,
+            hits: vec![SearchHit {
+                nif: "500391670".into(),
+                kind: EntityKind::PessoaColetiva,
+                nome_principal: "ÁGUA DO FASTIO, S.A.".into(),
+                sede: Some("Terras de Bouro".into()),
+                cae: Some("11071".into()),
+                is_startup: true,
+            }],
+            selected: 0,
+            profile: Some(profile),
+            detail_scroll: 0,
+            status: DatabaseStatus {
+                db_path: "/tmp/nifrs.sqlite".into(),
+                db_size_bytes: 1_000_000,
+                built_at: Some("2026-12-24T14:00:00Z".into()),
+                total_entities: 254_701,
+                sources: vec![],
+            },
+            toast: None,
+            should_quit: false,
+        }
+    }
+
+    #[test]
+    fn renders_all_seven_tabs_headlessly() {
+        let backend = TestBackend::new(120, 35);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = sample_app();
+
+        for tab in DetailTab::ALL {
+            app.tab = tab;
+            terminal.draw(|f| render(f, &app)).unwrap();
+        }
+
+        // Verifica também alternância de papel no Portal BASE
+        app.tab = DetailTab::Base;
+        app.base_role = BaseRoleFilter::Adjudicante;
+        terminal.draw(|f| render(f, &app)).unwrap();
+    }
+}

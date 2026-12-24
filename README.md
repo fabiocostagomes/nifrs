@@ -32,6 +32,10 @@ nifrs build --from-source
 ### 2. Consultar
 
 ```bash
+# Interface terminal interativa (TUI)
+nifrs tui
+nifrs tui "agua fastio"
+
 # Consulta direta por NIF (atalho)
 nifrs 500391670
 
