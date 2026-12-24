@@ -298,7 +298,13 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
         ),
         pme = COALESCE(
             pme,
-            (SELECT MAX(bp.pme) FROM base_contrato_partes bp WHERE bp.nif = entidades.nif AND bp.pme IS NOT NULL)
+            (SELECT CASE
+                WHEN COUNT(*) = 0 THEN NULL
+                WHEN SUM(CASE WHEN bp.pme = 1 THEN 1 ELSE 0 END) * 2 >= COUNT(*) THEN 1
+                ELSE 0
+             END
+             FROM base_contrato_partes bp
+             WHERE bp.nif = entidades.nif AND bp.papel = 'adjudicatario')
         ),
         pais = COALESCE(
             pais,

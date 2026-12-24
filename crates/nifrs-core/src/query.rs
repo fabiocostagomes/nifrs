@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -225,12 +226,13 @@ impl Database {
 
     fn load_alt_names(&self, nif: &str, main: &str) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
-            "SELECT DISTINCT nome FROM entidade_nomes WHERE nif = ?1 AND nome != ?2 ORDER BY prioridade ASC LIMIT 10",
+            "SELECT DISTINCT nome FROM entidade_nomes WHERE nif = ?1 ORDER BY prioridade ASC, length(nome) DESC LIMIT 60",
         )?;
         let rows = stmt
-            .query_map(params![nif, main], |r| r.get(0))?
+            .query_map(params![nif], |r| r.get(0))?
             .collect::<std::result::Result<Vec<String>, _>>()?;
-        Ok(rows)
+
+        Ok(dedup_alt_names(main, rows, 8))
     }
 
     fn load_startup(&self, nif: &str) -> Result<Option<StartupInfo>> {
@@ -590,6 +592,49 @@ fn build_fts_query(raw: &str) -> String {
         .map(|tok| format!("\"{}\"*", tok.replace('"', "")))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Chave canónica para deduplicar nomes alternativos ignorando maiúsculas, pontuação e espaços.
+fn name_dedup_key(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+fn dedup_alt_names(main: &str, candidates: Vec<String>, max_items: usize) -> Vec<String> {
+    let mut seen = HashSet::new();
+    seen.insert(name_dedup_key(main));
+    let mut out = Vec::new();
+    for name in candidates {
+        let key = name_dedup_key(&name);
+        if !key.is_empty() && seen.insert(key) {
+            out.push(name);
+            if out.len() >= max_items {
+                break;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deduplicates_alt_names_case_and_punctuation_insensitively() {
+        let main = "MEO - SERVIÇOS DE COMUNICAÇÕES E MULTIMÉDIA, S.A.";
+        let candidates = vec![
+            "Meo-Serviços de Comunicações e Multimédia, S.A".into(),
+            "MEO – Serviços de Comunicações e Multimédia, S.A.".into(),
+            "Meo - Comunicações e Multimédia, SA".into(),
+            "MEO - COMUNICAÇÕES E MULTIMÉDIA, S.A.".into(),
+            "Meo".into(),
+        ];
+        let deduped = dedup_alt_names(main, candidates, 8);
+        assert_eq!(deduped, vec!["Meo - Comunicações e Multimédia, SA", "Meo"]);
+    }
 }
 
 // =====================================================
