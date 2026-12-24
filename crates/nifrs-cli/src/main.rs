@@ -1,5 +1,6 @@
 mod format;
 mod mcp;
+mod serve;
 mod tui;
 
 use std::path::{Path, PathBuf};
@@ -95,6 +96,15 @@ enum Commands {
         /// Termo de pesquisa ou NIF inicial opcional
         query: Option<String>,
     },
+    /// Arranca uma API HTTP JSON local / self-hosted (axum)
+    Serve {
+        /// Endereço IP de escuta (predefinido: 127.0.0.1)
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// Porta TCP de escuta (predefinido: 8080)
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+    },
 }
 
 fn main() -> ExitCode {
@@ -128,12 +138,13 @@ fn main() -> ExitCode {
         }
         Some(Commands::Mcp) => mcp::run_mcp_stdio(&db_path),
         Some(Commands::Tui { query }) => tui::run_tui(&db_path, query),
+        Some(Commands::Serve { host, port }) => serve::run_serve(&db_path, &host, port),
         None => {
             if let Some(nif) = cli.nif_shortcut {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json)
             } else {
                 eprintln!(
-                    "Uso: nifrs <NIF> | nifrs tui [pesquisa] | nifrs search <nome> | nifrs status | nifrs update | nifrs build | nifrs mcp"
+                    "Uso: nifrs <NIF> | nifrs tui [pesquisa] | nifrs search <nome> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
                 );
                 eprintln!("Executa `nifrs --help` para ver todas as opções.");
                 Ok(())

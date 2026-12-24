@@ -77,8 +77,8 @@
 ## v0.3 — Expansão de Dados, Distribuição e Interfaces Adicionais
 
 - [ ] Histórico completo do Portal BASE (`2012–2026`) — avaliar inclusão no snapshot principal vs. pacote histórico opcional
-- [ ] API HTTP local / *self-hosted*: `nifrs serve` (com `axum`)
-- [ ] Cross-compilation e publicação de binários pré-compilados nas GitHub Releases (Linux x86_64/aarch64, macOS)
+- [x] API HTTP local / *self-hosted*: `nifrs serve` (com `axum` + CORS: `/health`, `/api/v1/status`, `/api/v1/entities/{nif}`, `/api/v1/search`)
+- [x] Cross-compilation e publicação automática de binários pré-compilados nas GitHub Releases (Linux `x86_64`/`aarch64`, macOS Apple Silicon/Intel) em `.github/workflows/release.yml`
 - [ ] Publicação no `crates.io` (`cargo install nifrs-cli`) e/ou PKGBUILD para Arch/AUR
 - [ ] Explorar novas fontes oficiais no `dados.gov.pt` (ex.: incentivos regionais, apoios agrícolas IFAP, entidades públicas)
 - [ ] (Opcional) Página estática 100% *client-side* no GitHub Pages com SQLite-WASM para utilizadores não-técnicos

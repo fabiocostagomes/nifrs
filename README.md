@@ -11,10 +11,15 @@ Ferramenta open source em **100% Rust** para consultar informação pública ofi
 5. **Subvenções & Doações** (IGF, 2020–2025) — Subvenções recebidas e concedidas
 6. **Estatuto Startup Portugal** (Lei n.º 21/2023) — Empresas reconhecidas com estatuto de Startup/Scaleup
 
-## Compilar e usar
+## Instalar ou compilar
 
+### Opção 1 — Binário pré-compilado (Linux & macOS)
+Descarrega o ficheiro `.tar.gz` da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), extrai o executável `nifrs` para o teu `PATH` (ex.: `~/.local/bin/nifrs`) e corre `nifrs update`.
+
+### Opção 2 — Compilar a partir do código-fonte (Rust)
 ```bash
 cargo build --release
+ln -sf "$(pwd)/target/release/nifrs" ~/.local/bin/nifrs
 ```
 
 ### 1. Obter os dados
@@ -63,6 +68,18 @@ O mesmo binário expõe um servidor **Model Context Protocol** para assistentes 
   }
 }
 ```
+
+### 4. API HTTP local / *self-hosted* (`axum`)
+
+```bash
+nifrs serve --host 127.0.0.1 --port 8080
+```
+
+Endpoints JSON (com CORS ativo):
+- `GET /health`
+- `GET /api/v1/status`
+- `GET /api/v1/entities/{nif}?limit=15`
+- `GET /api/v1/search?q={termo}&limit=20`
 
 ## Privacidade e RGPD
 
