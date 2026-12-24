@@ -2096,9 +2096,13 @@ mod tests {
         );
         assert_eq!(m.justif_nao_escrito.as_deref(), Some("Art. 95.º"));
 
-        // 504615947 herda sede de pt2020_operacoes.concelho ('Guimarães')
+        // 504615947 mantém a localização na operação PT2020 sem a confundir com a sede canónica
         let p2 = db.lookup_nif("504615947", 10).unwrap().unwrap();
-        assert_eq!(p2.sede.as_deref(), Some("Guimarães"));
+        assert_eq!(p2.sede, None);
+        assert_eq!(
+            p2.pt2020.operacoes[0].concelho.as_deref(),
+            Some("Guimarães")
+        );
         assert_eq!(p2.pt2020.operacoes[0].distrito.as_deref(), Some("Braga"));
         assert_eq!(
             p2.pt2020.operacoes[0].natureza_investimento.as_deref(),

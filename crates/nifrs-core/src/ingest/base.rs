@@ -10,7 +10,9 @@ use zip::ZipArchive;
 
 use crate::error::{NifrsError, Result};
 use crate::ingest::common::{IngestStats, prepare_entity_stmts, upsert_entity};
-use crate::nif::{NifParseOutcome, clean_entity_name, parse_collective_nif};
+use crate::nif::{
+    NifParseOutcome, clean_entity_name, parse_collective_nif, redact_personal_nifs_in_text,
+};
 
 #[derive(Debug, Deserialize)]
 struct BaseEntidadeRaw {
@@ -203,8 +205,6 @@ struct BaseContratoRaw {
     concorrentes: Option<serde_json::Value>,
     #[serde(rename = "entidadesConvidadas", default)]
     entidades_convidadas: Option<serde_json::Value>,
-    #[serde(rename = "Lotes", default)]
-    lotes: Option<serde_json::Value>,
     #[serde(rename = "CausasAlteraPreco")]
     causas_altera_preco: Option<String>,
     #[serde(rename = "CausasAlteraPrazo")]
@@ -287,7 +287,7 @@ fn parse_pt_bool(raw: Option<&str>) -> Option<i32> {
 }
 
 fn opt_clean_text(raw: Option<&str>) -> Option<String> {
-    let s = clean_entity_name(raw?);
+    let s = redact_personal_nifs_in_text(&clean_entity_name(raw?));
     if s.is_empty() || s == "-" || s.eq_ignore_ascii_case("n/a") {
         None
     } else {
@@ -304,22 +304,6 @@ fn array_len_opt(v: &Option<serde_json::Value>) -> Option<i64> {
         Some(serde_json::Value::Array(arr)) if !arr.is_empty() => Some(arr.len() as i64),
         _ => None,
     }
-}
-
-fn max_lote_propostas(v: &Option<serde_json::Value>) -> Option<i64> {
-    let arr = match v {
-        Some(serde_json::Value::Array(a)) => a,
-        _ => return None,
-    };
-    arr.iter()
-        .filter_map(|item| item.get("NumPropostas"))
-        .filter_map(|n| match n {
-            serde_json::Value::Number(num) => num.as_i64(),
-            serde_json::Value::String(s) => s.trim().parse::<i64>().ok(),
-            _ => None,
-        })
-        .filter(|&n| n > 0)
-        .max()
 }
 
 fn build_acordo_quadro(num: Option<&str>, descr: Option<&str>) -> Option<String> {
@@ -488,8 +472,7 @@ pub fn ingest_base_contratos_zip(
                     let centralizado = parse_pt_bool(c.procedimento_centralizado.as_deref());
                     let compra_conjunta = parse_pt_bool(c.compra_conjunta.as_deref());
                     let ecologico = parse_pt_bool(c.contrat_ecologico.as_deref());
-                    let num_concorrentes =
-                        array_len_opt(&c.concorrentes).or_else(|| max_lote_propostas(&c.lotes));
+                    let num_concorrentes = array_len_opt(&c.concorrentes);
                     let num_convidados = array_len_opt(&c.entidades_convidadas);
                     let causas_preco = opt_clean_text(c.causas_altera_preco.as_deref());
                     let causas_prazo = opt_clean_text(c.causas_altera_prazo.as_deref());
@@ -886,11 +869,10 @@ mod tests {
             Some("AQ-1 - Energia".into())
         );
         assert_eq!(build_acordo_quadro(Some(""), Some("-")), None);
-        let lotes = serde_json::json!([
-            {"numLot": "1", "NumPropostas": 2},
-            {"numLot": "2", "NumPropostas": "5"}
-        ]);
-        assert_eq!(max_lote_propostas(&Some(lotes)), Some(5));
+        assert_eq!(
+            opt_clean_text(Some("Justificação ref. 215123140")),
+            Some("Justificação ref. [NIF-RGPD]".into())
+        );
         assert_eq!(opt_positive_f64(&Some(serde_json::json!(0.0))), None);
         assert_eq!(
             opt_positive_f64(&Some(serde_json::json!(1250.5))),

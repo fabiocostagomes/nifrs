@@ -289,11 +289,17 @@ pub fn ingest_pt2020_regionalizadas(
             SET nuts2 = COALESCE(?1, nuts2),
                 distrito = COALESCE(?2, distrito),
                 concelho = COALESCE(?3, concelho)
-            WHERE codigo_operacao = ?4
+            WHERE codigo_operacao = ?4 AND programa_fonte = ?5
             "#,
         )?;
         for (code, reg) in best {
-            let changed = stmt.execute(params![reg.nuts2, reg.distrito, reg.concelho, code])?;
+            let changed = stmt.execute(params![
+                reg.nuts2,
+                reg.distrito,
+                reg.concelho,
+                code,
+                programa_fonte
+            ])?;
             if changed > 0 {
                 stats.rows_kept += 1;
             }

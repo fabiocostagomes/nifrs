@@ -15,7 +15,7 @@ pub fn export_json(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathB
 pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBuf> {
     let path = dir.join(format!("nifrs-{}.csv", profile.nif));
     let mut out = String::from(
-        "nif,entidade,fonte,codigo_ou_id,papel,percentagem,valor_entidade_eur,valor_total_projeto_eur,data,estado_ou_tipo,descricao\n",
+        "nif,entidade,fonte,codigo_ou_id,papel,percentagem,valor_entidade_eur,valor_total_projeto_eur,data,estado_ou_tipo,descricao,localizacao,preco_base_eur,variacao_vs_base_pct,cofinanciamento_pct,nota_candidatura,metadados_extra\n",
     );
 
     let nif = &profile.nif;
@@ -36,6 +36,12 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 st.file_date.as_deref().unwrap_or(""),
                 &st.estatuto,
                 &st.firma,
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
             ],
         );
     }
@@ -55,6 +61,12 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 p.dt_inicio.as_deref().unwrap_or(""),
                 p.cd_investimento.as_deref().unwrap_or(""),
                 p.ds_projeto.as_deref().unwrap_or(""),
+                "",
+                "",
+                "",
+                "",
+                &opt_f64(p.nota_final_candidatura),
+                "",
             ],
         );
     }
@@ -74,11 +86,31 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 c.dt_assinatura.as_deref().unwrap_or(""),
                 c.estado.as_deref().unwrap_or(""),
                 c.ds_contrato.as_deref().unwrap_or(""),
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
             ],
         );
     }
 
     for op in &profile.pt2030.operacoes {
+        let mut meta = Vec::new();
+        if let Some(obj) = op
+            .objetivo_especifico
+            .as_deref()
+            .or(op.objetivo_estrategico.as_deref())
+        {
+            meta.push(format!("Objetivo: {obj}"));
+        }
+        if let Some(av) = op.aviso_designacao.as_deref() {
+            meta.push(format!("Aviso: {av}"));
+        }
+        if let Some(ce) = op.custo_elegivel_executado {
+            meta.push(format!("Custo elegível exec: {ce:.2}"));
+        }
         push_csv_row(
             &mut out,
             &[
@@ -93,11 +125,31 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 op.data_inicio.as_deref().unwrap_or(""),
                 op.estado.as_deref().unwrap_or(""),
                 op.nome.as_deref().unwrap_or(""),
+                "",
+                "",
+                "",
+                &opt_f64(op.cofinanciamento_pct),
+                &opt_f64(op.nota_candidatura),
+                &meta.join(" | "),
             ],
         );
     }
 
     for op in &profile.pt2020.operacoes {
+        let loc_parts: Vec<&str> = [
+            op.concelho.as_deref(),
+            op.distrito.as_deref(),
+            op.nuts2.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let loc = loc_parts.join(" / ");
+        let meta = op
+            .natureza_investimento
+            .as_deref()
+            .map(|n| format!("Natureza: {n}"))
+            .unwrap_or_default();
         push_csv_row(
             &mut out,
             &[
@@ -116,46 +168,51 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 op.data_conclusao_efetiva.as_deref().unwrap_or(""),
                 op.estado.as_deref().unwrap_or(""),
                 op.designacao.as_deref().unwrap_or(""),
+                &loc,
+                "",
+                "",
+                "",
+                "",
+                &meta,
             ],
         );
     }
 
-    for c in &profile.portal_base.como_adjudicatario.contratos {
-        push_csv_row(
-            &mut out,
-            &[
-                nif,
-                ent,
-                "Portal BASE",
-                &c.id_contrato,
-                "Adjudicatário",
-                "",
-                &opt_f64(c.preco_contratual),
-                &opt_f64(c.preco_total_efetivo),
-                c.data_celebracao.as_deref().unwrap_or(""),
-                c.tipo_procedimento.as_deref().unwrap_or(""),
-                c.objeto.as_deref().unwrap_or(""),
-            ],
-        );
-    }
-
-    for c in &profile.portal_base.como_adjudicante.contratos {
-        push_csv_row(
-            &mut out,
-            &[
-                nif,
-                ent,
-                "Portal BASE",
-                &c.id_contrato,
-                "Adjudicante",
-                "",
-                &opt_f64(c.preco_contratual),
-                &opt_f64(c.preco_total_efetivo),
-                c.data_celebracao.as_deref().unwrap_or(""),
-                c.tipo_procedimento.as_deref().unwrap_or(""),
-                c.objeto.as_deref().unwrap_or(""),
-            ],
-        );
+    for (papel, contratos) in [
+        (
+            "Adjudicatário",
+            &profile.portal_base.como_adjudicatario.contratos,
+        ),
+        (
+            "Adjudicante",
+            &profile.portal_base.como_adjudicante.contratos,
+        ),
+    ] {
+        for c in contratos {
+            let meta = format_base_contract_csv_meta(c);
+            push_csv_row(
+                &mut out,
+                &[
+                    nif,
+                    ent,
+                    "Portal BASE",
+                    &c.id_contrato,
+                    papel,
+                    "",
+                    &opt_f64(c.preco_contratual),
+                    &opt_f64(c.preco_total_efetivo),
+                    c.data_celebracao.as_deref().unwrap_or(""),
+                    c.tipo_procedimento.as_deref().unwrap_or(""),
+                    c.objeto.as_deref().unwrap_or(""),
+                    "",
+                    &opt_f64(c.preco_base),
+                    &opt_f64(c.variacao_vs_base_pct),
+                    "",
+                    "",
+                    &meta,
+                ],
+            );
+        }
     }
 
     for m in &profile.portal_base.modificacoes.registos {
@@ -164,17 +221,17 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
             .as_deref()
             .or(m.objeto.as_deref())
             .unwrap_or("");
-        let mut desc = match m.delta_prazo_dias {
+        let desc = match m.delta_prazo_dias {
             Some(days) if !base_desc.is_empty() => format!("[{days:+}d prazo] {base_desc}"),
             Some(days) => format!("[{days:+}d prazo]"),
             None => base_desc.to_string(),
         };
+        let mut meta = Vec::new();
         if let Some(sub) = m.subcontratados.as_deref() {
-            if !desc.is_empty() {
-                desc.push_str(" | ");
-            }
-            desc.push_str("Subcontratados: ");
-            desc.push_str(sub);
+            meta.push(format!("Subcontratados: {sub}"));
+        }
+        if let Some(j) = m.justif_nao_escrito.as_deref() {
+            meta.push(format!("Sem escrito: {j}"));
         }
         push_csv_row(
             &mut out,
@@ -190,6 +247,12 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 m.data_modificacao.as_deref().unwrap_or(""),
                 m.tipo_ato.as_deref().unwrap_or(""),
                 &desc,
+                "",
+                "",
+                "",
+                "",
+                "",
+                &meta.join(" | "),
             ],
         );
     }
@@ -209,6 +272,12 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 s.data_decisao.as_deref().unwrap_or(""),
                 &s.tipo,
                 s.finalidade.as_deref().unwrap_or(""),
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
             ],
         );
     }
@@ -237,6 +306,12 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 &b.ano.to_string(),
                 b.categoria.as_deref().unwrap_or(""),
                 &b.beneficio,
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
             ],
         );
     }
@@ -245,12 +320,48 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
     Ok(path)
 }
 
+fn format_base_contract_csv_meta(c: &nifrs_core::query::BaseContractItem) -> String {
+    let mut parts = Vec::new();
+    if let Some(n) = c.num_concorrentes {
+        parts.push(format!("Concorrentes: {n}"));
+    }
+    if let Some(n) = c.num_convidados {
+        parts.push(format!("Convidados: {n}"));
+    }
+    if let Some(an) = c.n_anuncio.as_deref() {
+        parts.push(format!("Anúncio: {an}"));
+    }
+    if let Some(reg) = c.tipo_mec.as_deref().or(c.regime.as_deref()) {
+        parts.push(format!("Regime: {reg}"));
+    }
+    if let Some(fa) = c.fundamento_ajuste_direto.as_deref() {
+        parts.push(format!("Ajuste direto: {fa}"));
+    }
+    if let Some(aq) = c.acordo_quadro.as_deref() {
+        parts.push(format!("Acordo-quadro: {aq}"));
+    }
+    if c.ecologico == Some(true) {
+        parts.push("Ecológico".to_string());
+    }
+    if c.centralizado == Some(true) {
+        parts.push("Centralizado".to_string());
+    }
+    if c.compra_conjunta == Some(true) {
+        parts.push("Compra conjunta".to_string());
+    }
+    if let Some(df) = c.data_fecho.as_deref() {
+        parts.push(format!("Fecho: {df}"));
+    }
+    parts.join(" | ")
+}
+
 fn opt_f64(v: Option<f64>) -> String {
     v.map(|x| format!("{x:.2}")).unwrap_or_default()
 }
 
-/// Colunas numéricas no CSV exportado (`percentagem`, `valor_entidade_eur`, `valor_total_projeto_eur`).
-const NUMERIC_CSV_COLS: [usize; 3] = [5, 6, 7];
+/// Colunas numéricas no CSV exportado (`percentagem`, `valor_entidade_eur`, `valor_total_projeto_eur`,
+/// `preco_base_eur`, `variacao_vs_base_pct`, `cofinanciamento_pct`, `nota_candidatura`).
+const NUMERIC_CSV_COLS: [usize; 7] = [5, 6, 7, 12, 13, 14, 15];
 
 /// Neutraliza prefixos interpretáveis como fórmula em folhas de cálculo (CWE-1236) em colunas textuais.
 fn sanitize_csv_text(col: &str) -> std::borrow::Cow<'_, str> {
@@ -321,6 +432,37 @@ mod tests {
         assert_eq!(
             s,
             "501373357,'=CMD|' /C calc'!A0,AT Benefícios Fiscais,IRC,Beneficiário,,-2500.00,,2025,Correção Art.º 92.º CIRC,'+SUM(A1:A2)\n"
+        );
+    }
+
+    #[test]
+    fn preserves_v4_numeric_columns_and_sanitizes_extra_metadata() {
+        let mut s = String::new();
+        push_csv_row(
+            &mut s,
+            &[
+                "501373357",
+                "Empresa SA",
+                "Portal BASE",
+                "200",
+                "Adjudicatário",
+                "",
+                "80000.00",
+                "",
+                "2025-01-10",
+                "Concurso público",
+                "Serviços",
+                "Guimarães / Braga / Norte",
+                "100000.00",
+                "-20.00",
+                "50.00",
+                "4.80",
+                "=HYPERLINK(\"http://evil\")",
+            ],
+        );
+        assert_eq!(
+            s,
+            "501373357,Empresa SA,Portal BASE,200,Adjudicatário,,80000.00,,2025-01-10,Concurso público,Serviços,Guimarães / Braga / Norte,100000.00,-20.00,50.00,4.80,\"'=HYPERLINK(\"\"http://evil\"\")\"\n"
         );
     }
 }

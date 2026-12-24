@@ -365,11 +365,6 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
         sede = COALESCE(
             sede,
             (SELECT p.localizacao_sede FROM prr_entidades p WHERE p.nif = entidades.nif AND p.localizacao_sede IS NOT NULL AND p.localizacao_sede != '' LIMIT 1),
-            (SELECT COALESCE(NULLIF(o.concelho, ''), NULLIF(o.distrito, ''), NULLIF(o.nuts2, ''))
-             FROM pt2020_operacoes o
-             WHERE o.nif_principal = entidades.nif
-               AND (o.concelho IS NOT NULL OR o.distrito IS NOT NULL OR o.nuts2 IS NOT NULL)
-             LIMIT 1),
             (SELECT bp.nuts_desc FROM base_contrato_partes bp
              WHERE bp.nif = entidades.nif AND bp.nuts_desc IS NOT NULL AND bp.nuts_desc != ''
              LIMIT 1)
