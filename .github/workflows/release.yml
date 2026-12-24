@@ -80,10 +80,11 @@ jobs:
           sha256sum *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" *.tar.gz SHA256SUMS.txt --clobber
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" *.tar.gz SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" *.tar.gz SHA256SUMS.txt \
+              -R "$GITHUB_REPOSITORY" \
               --title "nifrs $TAG" \
               --generate-notes
           fi
