@@ -2,6 +2,19 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.4.1] — 2026-12-24
+
+### Adicionado
+- **Esquema SQLite `v4` — Campos analíticos Nível 1 (com retrocompatibilidade `v1`–`v3`):**
+  - **Portal BASE (Contratos):** `preco_base`, `preco_estimado`, `variacao_vs_base_pct`, `data_decisao_adjudicacao`, `data_fecho`, `tipo_fim_contrato`, `fundamentacao`, `fundamento_ajuste_direto`, `criterios_materiais`, `regime`, `tipo_mec`, `id_anuncio`, `n_anuncio`, `acordo_quadro`, `centralizado`, `compra_conjunta`, `ecologico`, `num_concorrentes`, `num_convidados`, `causas_altera_preco`, `causas_altera_prazo`, `link_pecas` e `NUTsDesc` por parte (`adjudicante`/`adjudicatario`).
+  - **Portal BASE (Modificações):** `subcontratados` (filtrados RGPD apenas para pessoas coletivas/entidades públicas) e `justif_nao_escrito`.
+  - **PT2030:** `cofinanciamento_pct`, `custo_elegivel_executado`, `objetivo_estrategico`, `objetivo_especifico`, `aviso_designacao`, `nota_candidatura` (`> 0`) e `data_inicio_prevista`.
+  - **PT2020 + MAR2020:** `natureza_investimento` e ingestão dos ficheiros regionalizados (`pt2020_regionalizadas.xlsx` e `mar2020_regionalizadas.xlsx`) para preencher `nuts2`, `distrito` e `concelho` predominantes por operação.
+  - **PRR:** `nota_final_candidatura` (`> 0`).
+  - **Enriquecimento de `entidades.sede`:** fallback ao nível da entidade via `base_contrato_partes.nuts_desc` (+14 074 entidades com localização).
+  - **RGPD reforçado:** mascaração automática de eventuais NIFs pessoais válidos (Mod 11) em campos de texto livre do Portal BASE (`[NIF-RGPD]`).
+  - **Interfaces:** exposição dos novos campos na CLI, TUI, MCP, API HTTP, Web UI (`/ui` + GitHub Pages) e CSV v4 (+6 colunas no fim mantendo os índices anteriores e proteção CWE-1236).
+
 ## [0.4.0] — 2026-12-24
 
 ### Adicionado
