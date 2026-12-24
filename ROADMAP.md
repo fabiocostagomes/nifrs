@@ -16,17 +16,17 @@
 
 ## Fase 0 — Descoberta e validação das fontes (`dados.gov.pt`)
 
-- [ ] Consultar a API do `dados.gov.pt` (com TLS 1.2 explícito) para catalogar os IDs/URLs permanentes das 6 fontes
-- [ ] Verificar e documentar a **licença exata** de cada um dos 6 datasets (garantir que apenas datasets com licença compatível entram no snapshot público)
-- [ ] Inspecionar cabeçalhos, tipos e chaves relacionais reais de todos os ficheiros:
-  - [ ] PT2030 (Operações + Entidades)
-  - [ ] PT2020 + MAR2020 (Beneficiários + Projetos Regionalizados)
-  - [ ] PRR (Projetos + Entidades + Contratualização)
-  - [ ] Portal BASE (`entidades.json` + `contratos2024..2026.zip`)
-  - [ ] Subvenções & Doações IGF (`2020–2025.ods`)
-  - [ ] Estatuto Startup Portugal (`.json`)
+- [x] Consultar a API do `dados.gov.pt` (com TLS 1.2 explícito) para catalogar os IDs/URLs permanentes das 6 fontes — ver [docs/phase0-fontes.md](./docs/phase0-fontes.md)
+- [x] Verificar e documentar a **licença exata** de cada um dos 6 datasets (`cc-by`, `other-pd`, `other-at` e `notspecified`)
+- [x] Inspecionar cabeçalhos, tipos e chaves relacionais reais de todos os ficheiros:
+  - [x] PT2030 (Operações + Entidades — 100% correspondência, 0 órfãos)
+  - [x] PT2020 + MAR2020 (Beneficiários + Operações + Regionalizadas — esquema unificado entre PT2020 e MAR2020)
+  - [x] PRR (Projetos + Entidades + Contratualização + Contratos Públicos com `cd_base_gov`)
+  - [x] Portal BASE (`entidades.json` com totais históricos + `contratos2024..2026.zip` em JSON *streaming*)
+  - [x] Subvenções & Doações IGF (`2020–2025.ods` com cabeçalho de 2 linhas após notas)
+  - [x] Estatuto Startup Portugal (`.json`, 688 registos)
 - [ ] Validar se o `dados.gov.pt` responde normalmente a partir dos runners do GitHub Actions (`ubuntu-latest`)
-- [ ] Medir tamanho em disco e RAM do SQLite (e `.sqlite.zst`) com Portal BASE `2024–2026`
+- [ ] Medir tamanho em disco e RAM do SQLite (e `.sqlite.zst`) com Portal BASE `2024–2026` (será medido na 1.ª ingestão da v0.1)
 
 ---
 
