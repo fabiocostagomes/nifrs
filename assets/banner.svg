@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 370" width="880" height="370" role="img" aria-label="nifrs — Dados Abertos Oficiais de Portugal por NIF">
+  <defs>
+    <style>
+      .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+      .title { font-size: 12px; fill: #929b9f; letter-spacing: 0.06em; }
+      .art { font-size: 15px; font-weight: 700; fill: #87e5c4; white-space: pre; }
+      .tagline { font-size: 13px; fill: #bcc3c5; }
+      .cmd { font-size: 13px; fill: #eff2f2; }
+      .prompt { font-size: 13px; font-weight: 700; fill: #87e5c4; }
+      .key { font-size: 12.5px; fill: #929b9f; }
+      .val { font-size: 12.5px; fill: #eff2f2; }
+      .hi { font-size: 12.5px; font-weight: 700; fill: #87e5c4; }
+      .nif { font-size: 12.5px; font-weight: 700; fill: #e2c07d; }
+      .dim { font-size: 11.5px; fill: #6e777b; }
+    </style>
+  </defs>
+
+  <!-- Outer minimalist terminal frame -->
+  <rect x="1" y="1" width="878" height="368" rx="6" fill="#0c0e0f" stroke="#282d30" stroke-width="1.5"/>
+
+  <!-- Top bar -->
+  <rect x="1" y="1" width="878" height="34" rx="6" fill="#121517"/>
+  <rect x="1" y="29" width="878" height="6" fill="#121517"/>
+  <line x1="1" y1="35" x2="879" y2="35" stroke="#282d30" stroke-width="1"/>
+
+  <!-- Minimal window controls (muted monochrome geek style) -->
+  <circle cx="20" cy="18" r="4.5" fill="#282d30"/>
+  <circle cx="36" cy="18" r="4.5" fill="#282d30"/>
+  <circle cx="52" cy="18" r="4.5" fill="#282d30"/>
+  <text x="440" y="22" text-anchor="middle" class="mono title">nifrs — dados.gov.pt · 100% rust · sqlite fts5 · mcp · tui · api</text>
+
+  <!-- Drawn block ASCII logo: nifrs -->
+  <text x="32" y="72" class="mono art" xml:space="preserve">███╗   ██╗██╗███████╗██████╗ ███████╗</text>
+  <text x="32" y="90" class="mono art" xml:space="preserve">████╗  ██║██║██╔════╝██╔══██╗██╔════╝</text>
+  <text x="32" y="108" class="mono art" xml:space="preserve">██╔██╗ ██║██║█████╗  ██████╔╝███████╗</text>
+  <text x="32" y="126" class="mono art" xml:space="preserve">██║╚██╗██║██║██╔══╝  ██╔══██╗╚════██║</text>
+  <text x="32" y="144" class="mono art" xml:space="preserve">██║ ╚████║██║██║     ██║  ██║███████║</text>
+  <text x="32" y="162" class="mono art" xml:space="preserve">╚═╝  ╚═══╝╚═╝╚═╝     ╚═╝  ╚═╝╚══════╝</text>
+
+  <!-- Right-side compact metrics beside logo -->
+  <line x1="420" y1="58" x2="420" y2="164" stroke="#282d30" stroke-width="1"/>
+  <text x="444" y="76" class="mono key">ENTIDADES</text>
+  <text x="565" y="76" class="mono hi">254 705</text>
+  <text x="645" y="76" class="mono dim">pessoas coletivas &amp; públicas</text>
+
+  <text x="444" y="100" class="mono key">REGISTOS</text>
+  <text x="565" y="100" class="mono hi">4 737 679</text>
+  <text x="645" y="100" class="mono dim">38 recursos oficiais · 0 órfãos</text>
+
+  <text x="444" y="124" class="mono key">FONTES</text>
+  <text x="565" y="124" class="mono val">PRR · PT2030 · PT2020 · BASE · IGF · Startup</text>
+
+  <text x="444" y="148" class="mono key">INTERFACES</text>
+  <text x="565" y="148" class="mono val">CLI · TUI (ratatui) · MCP (stdio) · HTTP (/ui)</text>
+
+  <!-- Hairline divider -->
+  <line x1="32" y1="184" x2="848" y2="184" stroke="#282d30" stroke-width="1"/>
+
+  <!-- Realistic terminal lookup snippet -->
+  <text x="32" y="212" class="mono prompt">❯</text>
+  <text x="48" y="212" class="mono cmd">nifrs 500391670</text>
+  <text x="848" y="212" text-anchor="end" class="mono dim">4.8 ms · offline</text>
+
+  <text x="32" y="238" class="mono val" font-weight="700">ÁGUA DO FASTIO - COMÉRCIO E ENGARRAFAMENTO DE ÁGUAS MINERAIS S.A.</text>
+  <text x="640" y="238" class="mono nif">[NIF 500391670]</text>
+  <text x="32" y="256" class="mono dim">Pessoa Coletiva · CAE 11071 · Sede: Terras de Bouro · Portugal</text>
+
+  <text x="32" y="284" class="mono key">PRR     </text>
+  <text x="112" y="284" class="mono val">Beneficiário Final · 1 projeto · </text>
+  <text x="364" y="284" class="mono hi">278 400,00 €</text>
+  <text x="470" y="284" class="mono dim">(pago 100%)</text>
+
+  <text x="32" y="304" class="mono key">PT2030  </text>
+  <text x="112" y="304" class="mono val">2 operações · fundo entidade </text>
+  <text x="336" y="304" class="mono hi">2 037 611,10 €</text>
+  <text x="462" y="304" class="mono dim">(contratualizado 5,03 M€)</text>
+
+  <text x="32" y="324" class="mono key">IGF     </text>
+  <text x="112" y="324" class="mono val">10 subvenções recebidas · </text>
+  <text x="312" y="324" class="mono hi">911 265,22 €</text>
+  <text x="422" y="324" class="mono dim">(AD&amp;C, IAPMEI, IGFSS)</text>
+
+  <text x="32" y="352" class="mono prompt">❯</text>
+  <text x="48" y="352" class="mono dim">nifrs tui  |  nifrs mcp  |  nifrs serve  |  nifrs update --full</text>
+  <rect x="526" y="341" width="7" height="13" fill="#87e5c4"/>
+</svg>

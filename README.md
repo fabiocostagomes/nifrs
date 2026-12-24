@@ -1,20 +1,49 @@
-# nifrs
+<p align="center">
+  <img src="./assets/banner.svg" alt="nifrs — terminal open data Portugal" width="880" />
+</p>
 
-Ferramenta open source em **100% Rust** para consultar informação pública oficial sobre **entidades coletivas e públicas em Portugal** a partir de um **NIF** ou nome, cruzando 6 conjuntos de dados abertos oficiais do portal [`dados.gov.pt`](https://dados.gov.pt).
+<p align="center">
+  <a href="https://github.com/fabiocostagomes/nifrs/actions/workflows/ci.yml"><img src="https://github.com/fabiocostagomes/nifrs/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/fabiocostagomes/nifrs/releases/latest"><img src="https://img.shields.io/github/v/release/fabiocostagomes/nifrs?color=87e5c4&labelColor=121517" alt="Release" /></a>
+  <a href="https://fabiocostagomes.github.io/nifrs/"><img src="https://img.shields.io/badge/demo-GitHub%20Pages-87e5c4?labelColor=121517" alt="Demo Web" /></a>
+  <a href="./LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-87e5c4?labelColor=121517" alt="License" /></a>
+</p>
 
-## O que cruza
+<p align="center">
+  <strong>Consulta instantânea e offline de dados abertos oficiais de Portugal (<code>dados.gov.pt</code>) por NIF ou nome de entidade.</strong><br />
+  100% Rust · SQLite + FTS5 · CLI · TUI (<code>ratatui</code>) · MCP (<code>stdio</code>) · API HTTP + Web UI (<code>/ui</code>) · Custo 0 €
+</p>
 
-1. **PT2030** (AD&C) — Operações e Entidades PT2030 (com valores individuais por entidade em consórcios)
-2. **PT2020 + MAR2020** (AD&C) — Operações e Beneficiários (quota proporcional por entidade)
-3. **PRR** (Recuperar Portugal) — Projetos, Entidades (separando *Beneficiário Final*, *Intermediário* e *Fornecedor*), Contratualização e ligação a contratos do Portal BASE (`cd_base_gov`)
-4. **Portal BASE** (IMPIC) — Totais históricos acumulados por entidade + contratos detalhados (`2024–2026` no MVP) como adjudicatário e adjudicante
-5. **Subvenções & Doações** (IGF, 2020–2025) — Subvenções recebidas e concedidas
-6. **Estatuto Startup Portugal** (Lei n.º 21/2023) — Empresas reconhecidas com estatuto de Startup/Scaleup
+---
 
-## Instalar ou compilar
+## Demo online
+
+Experimenta a interface web minimalista (com dados reais de exemplo e ligação opcional ao teu `nifrs serve` local):
+**https://fabiocostagomes.github.io/nifrs/**
+
+## Fontes oficiais cruzadas (`dados.gov.pt`)
+
+| Fonte | Entidade Oficial | O que inclui |
+| :--- | :--- | :--- |
+| **PRR** | Recuperar Portugal | Projetos, entidades (separa *Beneficiário Final*, *Intermediário* e *Fornecedor*), contratualização, CAE, sede e ligação ao Portal BASE (`cd_base_gov`) |
+| **PT2030** | AD&C | Operações e entidades com valores individuais por beneficiário em consórcios |
+| **PT2020 + MAR2020** | AD&C | Operações aprovadas e quota proporcional por beneficiário |
+| **Portal BASE** | IMPIC | Totais históricos acumulados de sempre + contratos detalhados (`2024–2026` no snapshot compacto; **`2012–2026`** em `--full`) como adjudicatário e adjudicante |
+| **Subvenções & Doações** | IGF | Registos anuais de subvenções recebidas e concedidas (`2020–2025`) |
+| **Estatuto Startup** | Startup Portugal / ARTE | Empresas reconhecidas com estatuto de Startup/Scaleup (Lei n.º 21/2023) |
+
+## Instalação rápida
 
 ### Opção 1 — Binário pré-compilado (Linux & macOS)
-Descarrega o ficheiro `.tar.gz` da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), extrai o executável `nifrs` para o teu `PATH` (ex.: `~/.local/bin/nifrs`) e corre `nifrs update`.
+Descarrega o `.tar.gz` da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), coloca `nifrs` no teu `PATH` (ex.: `~/.local/bin/nifrs`) e obtém os dados:
+
+```bash
+# Snapshot compacto (~187 MB comprimido · BASE 2024–2026 + totais históricos)
+nifrs update
+
+# Snapshot completo (~359 MB comprimido · todos os 15 anos do Portal BASE 2012–2026)
+nifrs update --full
+```
 
 ### Opção 2 — Compilar a partir do código-fonte (Rust)
 ```bash
@@ -22,45 +51,33 @@ cargo build --release
 ln -sf "$(pwd)/target/release/nifrs" ~/.local/bin/nifrs
 ```
 
-### 1. Obter os dados
-
-**Modo rápido (snapshot pré-compilado nas GitHub Releases):**
+### Modo 100% direto / reprodutível (sem usar GitHub Releases)
 ```bash
-# Snapshot compacto (Portal BASE 2024–2026 + totais históricos, ~187 MB)
-nifrs update
-
-# Snapshot completo com todos os contratos do Portal BASE (2012–2026, ~359 MB)
-nifrs update --full
-```
-
-**Modo direto / reprodutível (descarrega diretamente do `dados.gov.pt` com TLS 1.2):**
-```bash
+# Descarrega diretamente da API oficial do dados.gov.pt (TLS 1.2) e constrói o SQLite localmente
 nifrs build --from-source
 ```
 
-### 2. Consultar
+## Utilização
 
 ```bash
-# Interface terminal interativa (TUI)
+# Interface terminal interativa (TUI com 7 separadores, consórcios e export JSON/CSV)
 nifrs tui
 nifrs tui "agua fastio"
 
-# Consulta direta por NIF (atalho)
+# Consulta direta por NIF (2–40 ms)
 nifrs 500391670
-
-# Saída estruturada em JSON
 nifrs 500391670 --json
 
 # Pesquisa full-text por nome (tolerante a acentos)
 nifrs search "agua fastio"
 
-# Estado, datas de atualização, licenças e integridade das fontes locais
+# Proveniência, datas de atualização, licenças e integridade local
 nifrs status
 ```
 
-### 3. Servidor MCP (`stdio`)
+### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe um servidor **Model Context Protocol** para assistentes de IA (`lookup_nif`, `search_entities` e `data_sources_status`):
+O mesmo binário expõe as ferramentas `lookup_nif`, `search_entities` e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -73,14 +90,14 @@ O mesmo binário expõe um servidor **Model Context Protocol** para assistentes 
 }
 ```
 
-### 4. API HTTP local / *self-hosted* + Interface Web offline (`axum`)
+### API HTTP local + Interface Web offline (`axum`)
 
 ```bash
 nifrs serve --host 127.0.0.1 --port 8080
 ```
 
-Endpoints (com CORS ativo):
-- `GET /ui` — interface web interativa offline (também disponível em demo no [GitHub Pages](https://fabiocostagomes.github.io/nifrs/))
+Escuta **apenas em `127.0.0.1`** (local na tua máquina):
+- `GET /ui` — interface web minimalista 100% offline
 - `GET /health`
 - `GET /api/v1/status`
 - `GET /api/v1/entities/{nif}?limit=15`
@@ -88,34 +105,15 @@ Endpoints (com CORS ativo):
 
 ## Privacidade e RGPD
 
-Por desenho, o `nifrs` destina-se exclusivamente à consulta de **pessoas coletivas e entidades públicas** (NIFs portugueses válidos iniciados por `5`, `6`, `71`/`72`/`77`/`78`/`79` e `90`/`91`/`98`/`99`). Todos os NIFs de pessoas singulares / Empresários em Nome Individual (`1`, `2`, `3`, `45`, `70`/`74`/`75`, `8`) são excluídos automaticamente durante a ingestão e rejeitados na consulta.
+Por desenho, o `nifrs` destina-se exclusivamente a **pessoas coletivas e entidades públicas** (NIFs portugueses válidos iniciados por `5`, `6`, `71`/`72`/`77`/`78`/`79` e `90`/`91`/`98`/`99`). Todos os NIFs de pessoas singulares / Empresários em Nome Individual (`1`, `2`, `3`, `45`, `70`/`74`/`75`, `8`) são excluídos automaticamente na ingestão e rejeitados na consulta.
 
-## Revisão de código
+## Documentação e Roadmap
 
-Os pull requests contra `main` são revistos pelo [CodeRabbit](https://www.coderabbit.ai/). Enquanto o repositório tiver menos de 10 estrelas, o review **não arranca sozinho**. Quem abrir o pull request, incluindo agentes, deve comentar:
-
-```
-@coderabbitai review
-```
-
-Para rever o pull request inteiro de novo:
-
-```
-@coderabbitai full review
-```
-
-Os reviews saem em português de Portugal. O Clippy continua a correr no CI.
-
-## Roadmap
-
-Consulta o [ROADMAP.md](./ROADMAP.md) e o levantamento técnico das fontes em [docs/phase0-fontes.md](./docs/phase0-fontes.md).
+- [ROADMAP.md](./ROADMAP.md) — estado das versões e checklist do produto
+- [docs/phase0-fontes.md](./docs/phase0-fontes.md) — catálogo técnico, licenças e peculiaridades reais dos datasets
+- [docs/novas-fontes.md](./docs/novas-fontes.md) — avaliação de fontes futuras no `dados.gov.pt`
 
 ## Licenças
 
-### Código
-Licença dupla à tua escolha entre:
-- [MIT License](./LICENSE-MIT)
-- [Apache License, Version 2.0](./LICENSE-APACHE)
-
-### Dados abertos
-A licença do código **não altera** as licenças dos conjuntos de dados originais publicados no `dados.gov.pt` pelas respetivas entidades oficiais (AD&C, Recuperar Portugal, IMPIC, IGF e Startup Portugal / ARTE), cuja atribuição e proveniência são preservadas no `manifest.json` e em `nifrs status`.
+- **Código:** licença dupla à tua escolha entre [MIT](./LICENSE-MIT) e [Apache-2.0](./LICENSE-APACHE).
+- **Dados abertos:** mantêm integralmente as licenças originais das respetivas entidades públicas no `dados.gov.pt` (AD&C, Recuperar Portugal, IMPIC, IGF e Startup Portugal / ARTE), com atribuição e proveniência preservadas em `manifest.json` e `nifrs status`.
