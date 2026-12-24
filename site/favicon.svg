@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="#0c0e0f" stroke="#282d30" stroke-width="2.5"/>
+  <!-- Minimalist geek prompt chevron + geometric 'n' + cursor bar matching site accent #87e5c4 -->
+  <path d="M15 24 L23 32 L15 40" fill="none" stroke="#87e5c4" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M29 41 V23 M29 29 C31 24.5 34.5 23 38 23 C42.5 23 45 25.8 45 30.5 V41" fill="none" stroke="#eff2f2" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="49" y="36.5" width="5.5" height="4.5" rx="0.5" fill="#87e5c4"/>
+</svg>

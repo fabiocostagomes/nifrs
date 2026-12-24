@@ -1,680 +1,897 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-PT">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>nifrs — Dados Abertos Oficiais de Portugal por NIF</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>nifrs — Dados abertos de Portugal por NIF</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <style>
     :root {
-      --bg: #0d1117;
-      --surface: #161b22;
-      --surface-2: #1f2630;
-      --border: #30363d;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --accent: #38bdf8;
-      --green: #3fb950;
-      --yellow: #d29922;
-      --magenta: #d2a8ff;
-      --red: #f85149;
-      --radius: 10px;
+      color-scheme: dark;
+      --bg: #0c0e0f;
+      --panel: #121517;
+      --hover: #191d1f;
+      --line: #282d30;
+      --edge: #3a4043;
+      --text: #eff2f2;
+      --secondary: #bcc3c5;
+      --muted: #929b9f;
+      --accent: #87e5c4;
+      --selected: #13221e;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --gutter: clamp(18px, 4vw, 64px);
+      --gap: clamp(24px, 3.2vw, 48px);
     }
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box }
+    [hidden] { display: none !important }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
     }
-    header {
-      border-bottom: 1px solid var(--border);
-      background: var(--surface);
-      padding: 1rem 1.5rem;
-    }
-    .header-inner {
-      max-width: 1200px;
-      margin: 0 auto;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1rem;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .brand { display: flex; align-items: baseline; gap: 0.75rem; }
-    .brand h1 { margin: 0; font-size: 1.4rem; color: var(--accent); letter-spacing: -0.02em; }
-    .brand span { color: var(--muted); font-size: 0.9rem; }
-    .conn-bar {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-      font-size: 0.85rem;
-    }
-    .pill {
-      padding: 0.25rem 0.65rem;
-      border-radius: 999px;
-      font-weight: 600;
-      font-size: 0.78rem;
-      border: 1px solid var(--border);
-    }
-    .pill.live { background: rgba(63, 185, 80, 0.15); color: var(--green); border-color: rgba(63, 185, 80, 0.4); }
-    .pill.demo { background: rgba(210, 153, 34, 0.15); color: var(--yellow); border-color: rgba(210, 153, 34, 0.4); }
-    .conn-bar input {
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 0.3rem 0.55rem;
-      font-size: 0.82rem;
-      width: 210px;
-    }
-    button {
-      background: var(--surface-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 0.35rem 0.75rem;
-      font-size: 0.84rem;
-      cursor: pointer;
-    }
-    button:hover { border-color: var(--accent); color: var(--accent); }
-    button.primary {
-      background: var(--accent);
-      color: #08121a;
-      border-color: var(--accent);
-      font-weight: 600;
-    }
-    main {
-      max-width: 1200px;
-      margin: 1.25rem auto 2.5rem;
-      padding: 0 1.25rem;
-    }
-    .search-box {
-      display: flex;
-      gap: 0.6rem;
-      margin-bottom: 1rem;
-    }
-    .search-box input {
-      flex: 1;
-      background: var(--surface);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 0.75rem 1rem;
-      font-size: 1rem;
-    }
-    .search-box input:focus { outline: none; border-color: var(--accent); }
-    .quick-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.45rem;
-      margin-bottom: 1.25rem;
-      align-items: center;
-      font-size: 0.84rem;
-      color: var(--muted);
-    }
-    .chip {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 0.25rem 0.7rem;
-      font-size: 0.8rem;
-      color: var(--text);
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: 320px 1fr;
-      gap: 1rem;
-      align-items: start;
-    }
-    @media (max-width: 860px) {
-      .grid { grid-template-columns: 1fr; }
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 1rem;
-    }
-    .results-list {
-      list-style: none;
-      margin: 0;
+    h1, h2, h3, p, ul, dl, dd { margin: 0 }
+    ul { list-style: none; padding: 0 }
+    button, input, select {
+      font: inherit;
+      color: inherit;
+      border: 0;
       padding: 0;
-      max-height: 70vh;
-      overflow-y: auto;
-    }
-    .results-list li {
-      padding: 0.65rem 0.75rem;
-      border-radius: 8px;
-      cursor: pointer;
-      border: 1px solid transparent;
-      margin-bottom: 0.35rem;
-    }
-    .results-list li:hover { background: var(--surface-2); }
-    .results-list li.active {
-      background: var(--surface-2);
-      border-color: var(--accent);
-    }
-    .nif-tag { color: var(--yellow); font-family: ui-monospace, monospace; font-weight: 700; font-size: 0.88rem; }
-    .meta-sub { color: var(--muted); font-size: 0.78rem; margin-top: 0.15rem; }
-    .tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.4rem;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 0.65rem;
-      margin-bottom: 1rem;
-    }
-    .tab {
-      padding: 0.35rem 0.75rem;
-      border-radius: 6px;
-      font-size: 0.85rem;
       background: transparent;
-      border: 1px solid transparent;
+      border-radius: 0;
+    }
+    button, summary, select { cursor: pointer }
+    button, a { transition: color .12s, background-color .12s }
+    button, a, .flex { display: inline-flex; align-items: center; gap: 8px }
+    button:hover, a:hover, summary:hover { color: var(--accent) }
+    a { color: inherit; text-decoration: none }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+    svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+    code, kbd, .mono, .number, time { font-family: var(--mono) }
+    .number { text-align: right; white-space: nowrap }
+    .split { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+    .muted, .note { color: var(--muted) }
+    .note { font-size: 13px }
+    .accent { color: var(--accent) }
+    .label, th, h3 {
+      font: 500 11px/1.5 var(--mono);
+      letter-spacing: .095em;
+      text-transform: uppercase;
       color: var(--muted);
     }
-    .tab.active {
-      background: rgba(56, 189, 248, 0.14);
-      color: var(--accent);
-      border-color: rgba(56, 189, 248, 0.4);
-      font-weight: 600;
+    .wrap { width: min(1240px, 100% - var(--gutter) * 2); margin-inline: auto }
+    header { border-bottom: 1px solid var(--line) }
+    header .wrap { min-height: 68px; color: var(--secondary); font-size: 13px }
+    h1 { font: 700 24px/1 var(--mono); letter-spacing: -.075em; color: var(--text) }
+    h1 svg { width: 27px; height: 26px; stroke: none; fill: var(--accent) }
+    .brand { gap: 20px }
+    .brand span { border-left: 1px solid var(--edge); padding-left: 20px; color: var(--muted) }
+    .tools { gap: 24px }
+    .connection { position: relative }
+    #mode { padding: 10px 0 }
+    #mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #d3b579 }
+    #mode.live::before { background: var(--accent) }
+    #mode[aria-expanded=true] svg { transform: rotate(180deg) }
+    #popover {
+      position: absolute;
+      z-index: 3;
+      top: calc(100% + 6px);
+      right: 0;
+      width: min(320px, 100vw - var(--gutter) * 2);
+      padding: 20px;
+      background: var(--panel);
+      border: 1px solid var(--edge);
+      border-radius: 5px;
     }
-    .entity-title { margin: 0 0 0.35rem; font-size: 1.25rem; }
-    .badges { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.75rem; font-size: 0.8rem; }
-    .badge {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      padding: 0.18rem 0.55rem;
-      border-radius: 6px;
-    }
-    .badge.green { color: var(--green); border-color: rgba(63, 185, 80, 0.4); }
-    .badge.magenta { color: var(--magenta); border-color: rgba(210, 168, 255, 0.4); }
-    .badge.cyan { color: var(--accent); border-color: rgba(56, 189, 248, 0.4); }
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 0.75rem;
-      margin: 0.75rem 0 1rem;
-    }
-    .kpi {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.75rem;
-    }
-    .kpi h4 { margin: 0 0 0.3rem; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi .val { font-size: 1.05rem; font-weight: 700; color: var(--green); }
-    .kpi .sub { font-size: 0.8rem; color: var(--muted); margin-top: 0.2rem; }
-    .item {
-      border-top: 1px solid var(--border);
-      padding: 0.7rem 0;
-    }
-    .item:first-child { border-top: none; }
-    .item-head { font-weight: 600; font-size: 0.92rem; }
-    .item-sub { color: var(--muted); font-size: 0.82rem; margin-top: 0.25rem; }
-    .error-box {
-      background: rgba(248, 81, 73, 0.12);
-      border: 1px solid rgba(248, 81, 73, 0.45);
-      color: #ff9b95;
-      padding: 0.75rem 1rem;
-      border-radius: 8px;
-      margin-bottom: 1rem;
-    }
-    .install-box {
-      margin-top: 1.5rem;
-      font-size: 0.88rem;
-    }
-    pre {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.75rem 1rem;
-      overflow-x: auto;
-      font-size: 0.82rem;
-      color: #c9d1d9;
-    }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    footer {
-      max-width: 1200px;
-      margin: 1.5rem auto;
-      padding: 0 1.25rem;
-      color: var(--muted);
-      font-size: 0.8rem;
+    #popover p { margin: 10px 0 16px }
+    #popover code { color: var(--text) }
+    #switch { padding: 7px 12px; background: var(--accent); color: var(--bg); border-radius: 3px; font-weight: 600 }
+    #switch:hover { background: #acf3db }
+    .search { margin: 32px 0 28px }
+    form {
       display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 0.5rem;
+      align-items: center;
+      padding: 0 18px;
+      gap: 14px;
+      background: var(--panel);
+      border: 1px solid var(--edge);
+      border-radius: 5px;
+      color: var(--secondary);
+    }
+    form:focus-within { border-color: var(--accent) }
+    form > svg { width: 20px; height: 20px }
+    input { outline: none !important; height: 54px; flex: 1; min-width: 0; font-size: 16px; color: var(--text) }
+    input::placeholder { color: var(--muted) }
+    form button { min-height: 40px; font-size: 13px; gap: 12px }
+    form button svg { color: var(--accent) }
+    kbd { color: var(--muted); font-size: 11px; line-height: 1.4 }
+    form kbd { border: 1px solid var(--edge); border-radius: 3px; min-width: 21px; text-align: center; padding: 2px 5px; font-size: 12px }
+    .examples { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 9px; font-size: 12px; color: var(--muted) }
+    .examples button { font: 12px var(--mono); min-height: 26px }
+    .examples button:hover { text-decoration: underline; text-underline-offset: 4px }
+    .examples span { align-self: center }
+    #scope { margin-left: auto }
+    #error { margin-top: 12px; color: #ffaba2; font-size: 14px }
+    .workspace { display: grid; grid-template-columns: minmax(240px, 26%) minmax(0, 1fr); align-items: start; gap: var(--gap) }
+    aside { position: sticky; top: 20px; border-right: 1px solid var(--line); padding-right: calc(var(--gap) * .75) }
+    .rail-header { height: 32px; margin-bottom: 12px }
+    #count { font: 12px var(--mono); color: var(--secondary) }
+    #results { max-height: calc(100vh - 90px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+    #results li + li { border-top: 1px solid var(--line) }
+    .hit {
+      display: grid;
+      gap: 6px;
+      width: 100%;
+      padding: 16px;
+      text-align: left;
+      border-left: 2px solid transparent;
+      color: var(--secondary);
+    }
+    .hit:hover { background: var(--panel); color: var(--text) }
+    .hit:focus-visible, .tabs button:focus-visible { outline-offset: -2px }
+    .hit code { font-size: 13px; letter-spacing: .04em; color: var(--muted) }
+    .hit[aria-current] { border-color: var(--accent); background: var(--selected); color: var(--text) }
+    .hit[aria-current] code, .hit svg { color: var(--accent) }
+    .hit:not([aria-current]) svg { visibility: hidden }
+    .hit-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.5; font-weight: 500 }
+    .hit small { color: var(--muted); font-size: 12px }
+    #expand { display: none }
+    #entity { scroll-margin-top: 20px }
+    .identity { min-height: 32px }
+    #nif { font: 14px var(--mono); letter-spacing: .045em }
+    #export { color: var(--secondary); font-size: 12px; padding: 6px 10px; border: 1px solid var(--edge); border-radius: 4px }
+    #export:hover { color: var(--accent); border-color: currentColor }
+    h2 { font-size: clamp(21px, 2vw, 28px); line-height: 1.23; letter-spacing: -.028em; font-weight: 600; margin: 12px 0; text-wrap: balance }
+    .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 0; font-size: 13px; color: var(--secondary) }
+    .meta > span + span::before { content: "·"; padding: 0 12px; color: var(--muted) }
+    .tabs { display: flex; gap: clamp(16px, 2vw, 32px); margin-top: 22px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin }
+    .tabs button { white-space: nowrap; flex-shrink: 0; position: relative; color: var(--muted); padding: 14px 0; font-size: 13px; font-weight: 500; gap: 7px }
+    .tabs button:hover { color: var(--text) }
+    .tabs [aria-selected=true], .tabs [aria-selected=true] kbd { color: var(--accent) }
+    .tabs [aria-selected=true]::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: currentColor }
+    .tabs button:focus-visible { outline-offset: -1px }
+    #content { padding-top: 24px; min-height: 240px; container-type: inline-size }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px }
+    th, td { padding: 13px 10px; border-bottom: 1px solid var(--line) }
+    th { padding-top: 0; padding-bottom: 10px; font-size: 10.5px }
+    tr > :first-child { padding-left: 0 }
+    tr > :last-child { padding-right: 0 }
+    .overview td { height: 56px }
+    .overview td:first-child { width: 23%; font-weight: 500 }
+    .overview button { font-weight: 500; text-align: left }
+    .overview button svg { height: 13px; width: 13px; color: var(--muted) }
+    .overview td:nth-child(2) { color: var(--secondary) }
+    .overview td:last-child { font-size: 14px }
+    td small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px }
+    .empty { color: var(--muted); padding-block: 18px }
+    details { margin-top: 22px; color: var(--secondary); font-size: 13px }
+    details li { margin: 8px 0 0 16px }
+    h3 { margin: 28px 0 12px }
+    h3:first-child { margin-top: 0 }
+    .values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr)); gap: 16px 22px }
+    dt { color: var(--muted); font-size: 12px; margin-bottom: 4px }
+    dd { font: 14px/1.45 var(--mono) }
+    #content > .values { padding-bottom: 20px; border-bottom: 1px solid var(--line) }
+    #content > .values dd { font-size: 16px }
+    .record { padding: 18px 0; border-top: 1px solid var(--line) }
+    .record .flex { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--muted) }
+    .record code { color: var(--secondary) }
+    .record h4 { margin: 7px 0; font-size: 15px; font-weight: 500 }
+    .record .values { margin-top: 14px }
+    .record strong { font: 14px var(--mono); margin-left: auto; color: var(--text) }
+    .tag { font: 11px var(--mono); letter-spacing: .03em; color: var(--accent) }
+    .tag::before { content: "[" }
+    .tag::after { content: "]" }
+    .roles { flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px }
+    .roles button { font-size: 13px; color: var(--muted); padding-block: 6px; border-bottom: 1px solid transparent }
+    .roles [aria-pressed=true], .roles button:hover { color: var(--accent); border-color: currentColor }
+    .sources { margin-top: 20px; font-size: 12px }
+    .sources td:first-child { width: 42% }
+    .sources small { font-size: 11.5px }
+    footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 22px 0 32px; color: var(--muted); font-size: 12px }
+    .install { gap: 16px; flex-wrap: wrap; margin-bottom: 16px }
+    .install a { color: var(--secondary) }
+    .install a:hover { color: var(--accent) }
+    .command { flex: 1; min-width: 0; gap: 12px }
+    select { font-size: 12px; color: var(--secondary); background: var(--bg); max-width: 120px }
+    #command { color: var(--secondary); overflow-wrap: anywhere }
+    #copy { padding-block: 6px; flex-shrink: 0 }
+    footer .split { flex-wrap: wrap }
+    @container (max-width: 640px) {
+      .compact, .compact tbody, .compact tr, .compact td { display: block }
+      .compact thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+      .compact tr { display: grid; gap: 5px 12px; padding: 14px 0; border-bottom: 1px solid var(--line); grid-template-columns: 1fr auto }
+      .compact tr:first-child { padding-top: 0 }
+      .compact tr td, .compact tr td:first-child { padding: 0; border: 0; width: auto; height: auto; font-size: 13px }
+      .compact td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif }
+      .overview tr { grid-template-columns: minmax(0, 1fr) minmax(0, 52%) }
+      .overview td:last-child small { white-space: normal }
+      .overview button { overflow-wrap: normal }
+      .overview td:nth-child(2) { grid-row: 2; grid-column: 1; font-size: 12px }
+      .overview td:last-child { grid-column: 2; grid-row: 1 }
+      .overview td:nth-child(3) { grid-column: 2; grid-row: 2; font-size: 12px }
+      .compact:not(.overview) tr { display: flex; flex-wrap: wrap; justify-content: space-between }
+      .compact:not(.overview) td:first-child { width: 100% }
+      .compact:not(.overview) td { text-align: left }
+      .compact:not(.overview) .number { white-space: normal }
+      .sources td:nth-child(2) { width: 100% }
+      .record .values, .values { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)) }
+      .values dd, #content > .values dd { font-size: 13px }
+    }
+    @media (max-width: 1020px) {
+      .tabs { gap: 0; justify-content: space-between }
+      .tabs kbd { display: none }
+      .tabs button { padding-inline: 3px }
+      .hit { padding: 13px }
+    }
+    @media (max-width: 790px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); gap: 20px }
+      aside { position: static; border-right: 0; border-block: 1px solid var(--line); padding: 0 }
+      .rail-header { height: 44px; margin: 0 }
+      #expand { display: inline-flex; margin-left: auto; font-size: 12px; color: var(--secondary); padding: 10px 0 }
+      #expand[aria-expanded=true] svg { transform: rotate(180deg) }
+      #results { max-height: 42vh }
+      #expand[aria-expanded=false] { color: var(--accent) }
+      aside:not(.open) #results { display: none }
+      .search { margin: 22px 0 16px }
+      .brand span, #scope { display: none }
+      #content { padding-top: 18px }
+      .tabs { margin-top: 14px }
+      header .wrap { min-height: 58px }
+      footer { margin-top: 28px }
+      .command { flex-basis: 100%; order: 2 }
+      .install { gap: 8px 16px }
+    }
+    @media (max-width: 550px) {
+      .tools { gap: 16px }
+      .tools a span, form button span, form kbd, .examples span { display: none }
+      .connection { position: static }
+      #popover { top: 53px; right: var(--gutter) }
+      form { padding-inline: 12px; gap: 9px }
+      form button { padding: 0 5px }
+      input { height: 48px }
+      .examples { gap: 4px 8px; justify-content: space-between }
+      .examples button { font-size: 11px; min-height: 28px }
+      .meta { font-size: 12px }
+      .meta > span + span::before { padding: 0 7px }
+      .tabs button { font-size: 12px; padding: 12px 0 }
+      .tabs { column-gap: 6px }
+      .record strong { margin-left: 0 }
+      .command { align-items: start }
+      #copy span:empty { display: none }
+    }
+    @media (max-width: 370px) {
+      .tabs button { font-size: 11px }
+      .tabs { column-gap: 4px }
+      .overview button svg { display: none }
     }
   </style>
 </head>
 <body>
   <header>
-    <div class="header-inner">
-      <div class="brand">
-        <h1>nifrs</h1>
-        <span>Dados Abertos Oficiais de Portugal por NIF (dados.gov.pt)</span>
+    <div class="wrap split">
+      <div class="brand flex">
+        <h1 class="flex">
+          <svg viewBox="0 0 28 24" aria-hidden="true"><path d="M0 22 7 2h5L5 22zm10 0 7-20h5l-7 20zM20 22l1.8-5h5.3l-1.8 5z"/></svg>
+          nifrs
+        </h1>
+        <span>Dados abertos de Portugal</span>
       </div>
-      <div class="conn-bar">
-        <span id="mode-pill" class="pill demo">A detetar API…</span>
-        <input id="api-url" type="text" value="http://127.0.0.1:8080" aria-label="URL da API nifrs serve" />
-        <button id="btn-connect" type="button">Ligar API</button>
-        <a href="https://github.com/fabiocostagomes/nifrs" target="_blank" rel="noopener">GitHub</a>
+      <div class="flex tools">
+        <div class="connection">
+          <button id="mode" aria-expanded="false" aria-controls="popover">
+            <span id="mode-label">Demonstração</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div id="popover" hidden>
+            <h3 id="mode-title"></h3>
+            <p id="mode-info"></p>
+            <button id="switch"></button>
+          </div>
+        </div>
+        <a href="https://github.com/fabiocostagomes/nifrs" target="_blank" rel="noopener noreferrer" aria-label="nifrs no GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 22v-3c-4 1-4-2-6-3m12 6v-4a3 3 0 0 0-1-2.5c4-.5 7-2 7-7A5 5 0 0 0 19.5 5 6 6 0 0 0 19 1.5S17.5 1 15 3a12 12 0 0 0-6 0C6.5 1 5 1.5 5 1.5A6 6 0 0 0 4.5 5 5 5 0 0 0 3 8.5c0 5 3 6.5 7 7A3 3 0 0 0 9 18v1"/></svg>
+          <span>GitHub</span>
+        </a>
       </div>
     </div>
   </header>
 
-  <main>
-    <div class="search-box">
-      <input id="search-input" type="search" placeholder="Pesquisar por NIF (9 dígitos) ou nome de empresa/entidade pública…" autocomplete="off" />
-      <button id="btn-search" class="primary" type="button">Pesquisar</button>
+  <main class="wrap">
+    <div class="search">
+      <form role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+        <input id="query" type="search" autocomplete="off" spellcheck="false" aria-keyshortcuts="/" aria-label="Pesquisar por NIF de 9 dígitos ou nome da entidade" placeholder="NIF ou nome da entidade">
+        <kbd id="shortcut" aria-hidden="true">/</kbd>
+        <button aria-label="Pesquisar"><span>Pesquisar</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v10H4m5-5-5 5 5 5"/></svg>
+        </button>
+      </form>
+      <div class="examples">
+        <span>Exemplos</span>
+        <button title="Água do Fastio">500391670</button>
+        <button title="BAC3GEL">516010085</button>
+        <button title="MEO">504615947</button>
+        <button title="IAPMEI">501373357</button>
+        <span id="scope"></span>
+      </div>
+      <p role="alert" id="error" hidden></p>
     </div>
 
-    <div class="quick-chips">
-      <span>Exemplos reais:</span>
-      <button class="chip" data-q="500391670">500391670 · Água do Fastio</button>
-      <button class="chip" data-q="516010085">516010085 · BAC3GEL (Startup)</button>
-      <button class="chip" data-q="504615947">504615947 · MEO</button>
-      <button class="chip" data-q="501373357">501373357 · IAPMEI</button>
-    </div>
-
-    <div id="error-box" class="error-box" style="display:none"></div>
-
-    <div class="grid">
-      <section class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem">
-          <strong id="results-title">Entidades</strong>
-          <span id="db-count" class="meta-sub"></span>
+    <div class="workspace">
+      <aside aria-label="Resultados da pesquisa">
+        <div class="split rail-header">
+          <h2 class="label" id="rail-title">Entidades</h2>
+          <span id="count" aria-live="polite"></span>
+          <button id="expand" aria-controls="results" aria-expanded="false">
+            <span>Ver lista</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
         </div>
-        <ul id="results-list" class="results-list"></ul>
-      </section>
+        <ul id="results"></ul>
+      </aside>
 
-      <section class="card">
-        <div class="tabs" id="tabs"></div>
-        <div id="detail-content">
-          <p class="meta-sub">Seleciona uma entidade à esquerda ou pesquisa por NIF/nome.</p>
+      <section aria-label="Ficha da entidade">
+        <div id="entity" hidden>
+          <div class="split identity">
+            <code id="nif" class="accent"></code>
+            <button id="export">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+              Exportar JSON
+            </button>
+          </div>
+          <h2 id="name" aria-live="polite"></h2>
+          <div id="meta" class="meta"></div>
         </div>
+        <div class="tabs" role="tablist" aria-label="Vistas" id="tabs"></div>
+        <div id="content" role="tabpanel" tabindex="0"></div>
       </section>
     </div>
-
-    <section class="card install-box">
-      <strong>Usar localmente com todas as 254.700+ entidades (100% gratuito e offline)</strong>
-      <p class="meta-sub" style="margin:0.35rem 0 0.6rem">
-        O <code>nifrs</code> corre integralmente na tua máquina (CLI, TUI <code>ratatui</code>, servidor MCP para agentes de IA e API HTTP <code>nifrs serve</code>). Descarrega o binário em <a href="https://github.com/fabiocostagomes/nifrs/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>:
-      </p>
-      <pre>nifrs update                  # descarrega snapshot oficial (187 MB comprimido) ou --full (BASE 2012-2026)
-nifrs tui                     # abre a interface terminal interativa
-nifrs serve                   # arranca API + esta interface web offline em http://127.0.0.1:8080/ui
-nifrs mcp                     # servidor MCP (stdio) para Claude / Cursor / agentes de IA</pre>
-    </section>
   </main>
 
-  <footer>
-    <span>Fontes oficiais: dados.gov.pt (AD&amp;C, Recuperar Portugal, IMPIC, IGF, Startup Portugal) · Privacidade RGPD: apenas pessoas coletivas e entidades públicas.</span>
-    <span>Código: MIT OR Apache-2.0</span>
+  <footer class="wrap">
+    <div class="flex install">
+      <a href="https://github.com/fabiocostagomes/nifrs/releases/latest" target="_blank" rel="noopener noreferrer">CLI / MCP ↗</a>
+      <select aria-label="Comando para o terminal" id="commands">
+        <option value="cargo install --git https://github.com/fabiocostagomes/nifrs nifrs-cli">Instalar</option>
+        <option value="nifrs update">Obter dados</option>
+        <option value="nifrs tui">Terminal</option>
+        <option value="nifrs serve">API local</option>
+        <option value="nifrs mcp">Servidor MCP</option>
+      </select>
+      <div class="flex command"><span class="accent mono">$</span><code id="command"></code></div>
+      <button id="copy" aria-label="Copiar comando">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1"/><path d="M15 5V3H3v13h2"/></svg>
+        <span role="status">Copiar</span>
+      </button>
+    </div>
+    <div class="split">
+      <span>Dados de <a href="https://dados.gov.pt/" target="_blank" rel="noopener noreferrer">dados.gov.pt</a> · Apenas pessoas coletivas e entidades públicas</span>
+      <span class="mono">Rust · MIT / Apache-2.0</span>
+    </div>
   </footer>
 
   <script src="demo-data.js"></script>
   <script>
-    const TABS = [
-      ["resumo", "Resumo"],
-      ["prr", "PRR"],
-      ["pt2030", "PT2030"],
-      ["pt2020", "PT2020 / MAR2020"],
-      ["base", "Portal BASE"],
-      ["igf", "Subvenções IGF"],
-      ["fontes", "Fontes & Licenças"],
-    ];
-
+    "use strict";
+    const $ = id => document.getElementById(id);
+    const embedded = location.pathname.startsWith("/ui");
+    const apiBase = embedded ? "" : "http://127.0.0.1:8080";
+    const demo = window.NIFRS_DEMO;
+    const examples = [...document.querySelectorAll(".examples button")];
+    const views = ["Resumo", "PRR", "PT2030", "PT2020", "BASE", "IGF", "Fontes"];
+    const kinds = {
+      pessoa_coletiva: "Pessoa coletiva",
+      administracao_publica: "Administração pública",
+      entidade_especial_coletiva: "Entidade especial coletiva",
+      entidade_coletiva_outros: "Outra entidade coletiva"
+    };
     const state = {
-      live: false,
-      apiBase: location.pathname.startsWith("/ui") ? "" : "http://127.0.0.1:8080",
-      hits: [],
-      selectedNif: null,
-      profile: null,
-      status: null,
-      tab: "resumo",
-      baseRole: "adjudicatario",
+      live: false, status: null, profile: null, tab: 0, buyer: false,
+      request: null, loading: false
     };
+    const currency = new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR", useGrouping: true });
+    const decimal = new Intl.NumberFormat("pt-PT", { maximumFractionDigits: 4, useGrouping: true });
+    const eur = n => n == null ? "—" : currency.format(n);
+    const num = n => n == null ? "—" : decimal.format(n);
+    const percent = n => n == null ? "—" : num(n) + " %";
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+    const join = parts => parts.filter(Boolean).map(esc).join(" · ");
+    const empty = text => '<p class="empty">' + esc(text) + '</p>';
+    const tag = text => '<span class="tag">' + esc(text) + '</span>';
+    const date = value => {
+      if (!value) return "";
+      const d = new Date(value);
+      return isNaN(d) ? value : d.toLocaleDateString("pt-PT", { timeZone: "UTC" });
+    };
+    const dated = (value, label) => value ? `<span>${label} <time>${esc(date(value))}</time></span>` : "";
+    const arrow = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>';
 
-    const $ = (id) => document.getElementById(id);
-    const eur = (v) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" }).format(v || 0);
-    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-
-    function showError(msg) {
-      const el = $("error-box");
-      if (!msg) { el.style.display = "none"; return; }
-      el.textContent = msg;
-      el.style.display = "block";
+    function period() {
+      const years = state.status.sources.map(s => /^base_contratos_(\d{4})$/.exec(s.fonte)?.[1]).filter(Boolean).sort();
+      if (!years.length) return "Período disponível";
+      return years.length === 1 ? years[0] : years[0] + "–" + years.at(-1);
     }
 
-    async function probeApi(base) {
-      try {
-        const res = await fetch(`${base}/api/v1/status`, { signal: AbortSignal.timeout(2500) });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const st = await res.json();
-        state.live = true;
-        state.apiBase = base;
-        state.status = st;
-        $("mode-pill").textContent = `Live API (${st.total_entities.toLocaleString("pt-PT")} entidades)`;
-        $("mode-pill").className = "pill live";
-        $("db-count").textContent = `${st.sources.length} fontes`;
-        return true;
-      } catch {
-        state.live = false;
-        state.status = window.NIFRS_DEMO ? window.NIFRS_DEMO.status : null;
-        $("mode-pill").textContent = "Modo Demo (4 entidades reais)";
-        $("mode-pill").className = "pill demo";
-        $("db-count").textContent = "Demo offline";
-        return false;
-      }
+    // Only the cell contents below contain markup. Escape source text at the point of use.
+    function table(headers, rows, numeric, type = "") {
+      const attrs = i => numeric.includes(i) ? ' class="number"' : "";
+      return `<table class="compact ${type}"><thead><tr>
+        ${headers.map((h, i) => `<th scope="col"${attrs(i)}>${h}</th>`).join("")}</tr></thead>
+        <tbody>${rows.map(row => `<tr>${row.map((cell, i) => {
+          const label = i && (type !== "overview" || i === 2) ? ` data-label="${headers[i]}"` : "";
+          return `<td${attrs(i)}${label}>${cell}</td>`;
+        }).join("")}</tr>`).join("")}</tbody></table>`;
     }
 
-    async function doSearch(raw) {
-      showError(null);
-      const q = (raw || "").trim();
-      if (!q) {
-        if (!state.live && window.NIFRS_DEMO) {
-          loadDemoList();
-        }
-        return;
-      }
-
-      if (state.live) {
-        try {
-          // Se forem 9 dígitos, tenta lookup direto para mostrar erro RGPD claro se aplicável
-          if (/^\d{9}$/.test(q)) {
-            const r = await fetch(`${state.apiBase}/api/v1/entities/${encodeURIComponent(q)}?limit=30`);
-            const data = await r.json();
-            if (!r.ok) {
-              showError(data.error || `HTTP ${r.status}`);
-              return;
-            }
-            state.hits = [{ nif: data.nif, nome_principal: data.nome_principal, sede: data.sede, cae: data.cae, is_startup: !!data.startup }];
-            state.selectedNif = data.nif;
-            state.profile = data;
-            autoBaseRole(data);
-            renderResults();
-            renderDetail();
-            return;
-          }
-          const r = await fetch(`${state.apiBase}/api/v1/search?q=${encodeURIComponent(q)}&limit=30`);
-          const hits = await r.json();
-          if (!r.ok) { showError(hits.error || `HTTP ${r.status}`); return; }
-          state.hits = hits;
-          renderResults();
-          if (hits.length > 0) await selectNif(hits[0].nif);
-        } catch (e) {
-          showError("Erro ao contactar API local: " + e.message);
-        }
-      } else if (window.NIFRS_DEMO) {
-        const ql = q.toLowerCase();
-        const all = Object.values(window.NIFRS_DEMO.profiles);
-        const matched = all.filter((p) =>
-          p.nif.includes(ql) || p.nome_principal.toLowerCase().includes(ql)
-        );
-        state.hits = matched.map((p) => ({
-          nif: p.nif, nome_principal: p.nome_principal, sede: p.sede, cae: p.cae, is_startup: !!p.startup
-        }));
-        renderResults();
-        if (matched.length > 0) {
-          state.selectedNif = matched[0].nif;
-          state.profile = matched[0];
-          autoBaseRole(matched[0]);
-          renderDetail();
-        } else {
-          showError("No Modo Demo existem apenas 4 entidades de exemplo. Arranca `nifrs serve` localmente para pesquisar todas as 254.700+ entidades!");
-        }
-      }
+    function values(pairs) {
+      return `<dl class="values">${pairs.map(([label, value]) =>
+        `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
     }
 
-    function autoBaseRole(p) {
-      if (p.portal_base.como_adjudicatario.total_no_periodo === 0 && p.portal_base.como_adjudicante.total_no_periodo > 0) {
-        state.baseRole = "adjudicante";
-      } else {
-        state.baseRole = "adjudicatario";
-      }
+    function records(title, items, render, total) {
+      const count = total > items.length ? `${num(items.length)} de ${num(total)}` : num(items.length);
+      return `<h3>${esc(title)} · ${count}</h3>` +
+        (items.length ? items.map(render).join("") : empty("Sem registos disponíveis."));
     }
 
-    async function selectNif(nif) {
-      showError(null);
-      state.selectedNif = nif;
-      renderResults();
-      if (state.live) {
-        try {
-          const r = await fetch(`${state.apiBase}/api/v1/entities/${encodeURIComponent(nif)}?limit=30`);
-          const data = await r.json();
-          if (!r.ok) { showError(data.error || `HTTP ${r.status}`); return; }
-          state.profile = data;
-          autoBaseRole(data);
-          renderDetail();
-        } catch (e) {
-          showError("Erro ao carregar entidade: " + e.message);
-        }
-      } else if (window.NIFRS_DEMO && window.NIFRS_DEMO.profiles[nif]) {
-        state.profile = window.NIFRS_DEMO.profiles[nif];
-        autoBaseRole(state.profile);
-        renderDetail();
-      }
+    function record(code, title, description, amounts, extra = "") {
+      return `<article class="record">
+        <div class="flex"><code>${esc(code)}</code>${extra}</div>
+        ${title && title !== "--" ? `<h4>${esc(title)}</h4>` : ""}
+        <p class="note">${join(description)}</p>
+        ${amounts.length ? values(amounts) : ""}
+      </article>`;
     }
 
-    function renderResults() {
-      $("results-title").textContent = `Resultados (${state.hits.length})`;
-      const ul = $("results-list");
-      ul.innerHTML = "";
-      if (state.hits.length === 0) {
-        ul.innerHTML = `<li class="meta-sub" style="cursor:default">Sem resultados.</li>`;
-        return;
+    function overview(p) {
+      const { prr, pt2030: a, pt2020: b, portal_base: base, subvencoes: igf, startup } = p;
+      const rows = [];
+      function add(tab, title, metric, count, amount, sub = "") {
+        const name = tab ? `<button data-tab="${tab}">${title}${arrow}</button>` : title;
+        rows.push([name, metric, num(count), (count ? eur(amount) : "—") + (sub ? `<small>${sub}</small>` : "")]);
       }
-      for (const h of state.hits) {
-        const li = document.createElement("li");
-        if (h.nif === state.selectedNif) li.className = "active";
-        li.innerHTML = `
-          <div><span class="nif-tag">${esc(h.nif)}</span> ${h.is_startup ? '<span class="badge green">Startup</span>' : ""}</div>
-          <div>${esc(h.nome_principal)}</div>
-          <div class="meta-sub">${[h.sede, h.cae ? "CAE " + h.cae : null].filter(Boolean).map(esc).join(" · ")}</div>
-        `;
-        li.onclick = () => selectNif(h.nif);
-        ul.appendChild(li);
+      for (const r of prr.totais_por_papel) {
+        add(1, "PRR", esc(r.papel) + "<small>Contratado</small>", r.num_projetos, r.valor_contratado, "Pago " + eur(r.valor_pago));
       }
+      if (!prr.totais_por_papel.length) add(1, "PRR", "Projetos", 0);
+      add(2, "PT2030", "Fundo aprovado", a.total_operacoes, a.entidade_fundo_aprovado_total,
+        a.total_operacoes ? "Pago " + eur(a.entidade_fundo_pago_total) : "");
+      add(3, "PT2020 / MAR2020", "Quota aprovada estimada", b.total_operacoes, b.apoio_aprovado_proporcional_estimado,
+        b.total_operacoes ? "Executado " + eur(b.apoio_executado_proporcional_estimado) : "");
+
+      const h = base.resumo_historico;
+      const supplier = base.como_adjudicatario, buyer = base.como_adjudicante;
+      function contracts(label, n1, v1, n2, v2) {
+        if (!n1 && !n2) add(4, "Portal BASE", label, 0);
+        if (n1) add(4, "Portal BASE", label + "<small>Adjudicatário</small>", n1, v1);
+        if (n2) add(4, "Portal BASE", label + "<small>Adjudicante</small>", n2, v2);
+      }
+      contracts("Histórico", h?.tot_adjudicatario, h?.tot_valor_adjudicatario, h?.tot_adjudicante, h?.tot_valor_adjudicante);
+      contracts(`<span class="mono">${period()}</span>`, supplier.total_no_periodo, supplier.valor_total_contratos_no_periodo,
+        buyer.total_no_periodo, buyer.valor_total_contratos_no_periodo);
+      add(5, "IGF", "Verbas recebidas", igf.total_recebidas, igf.valor_total_recebido);
+      if (igf.total_concedidas) add(5, "IGF", "Verbas concedidas", igf.total_concedidas, igf.valor_total_concedido);
+      rows.push(["Startup Portugal", startup ? esc(startup.estatuto) +
+        (startup.file_date ? `<small><time>${esc(date(startup.file_date))}</time></small>` : "") : "Sem registo", startup ? "1" : "0", "—"]);
+
+      const aliases = p.nomes_alternativos;
+      return table(["Fonte", "Indicador", "Registos", "Valor"], rows, [2, 3], "overview") +
+        (aliases.length ? `<details><summary>Outros nomes · ${num(aliases.length)}</summary>
+          <ul>${aliases.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>` : "");
     }
 
-    function renderTabs() {
-      const box = $("tabs");
-      box.innerHTML = "";
-      for (const [id, label] of TABS) {
-        const b = document.createElement("button");
-        b.className = "tab" + (state.tab === id ? " active" : "");
-        b.textContent = label;
-        b.onclick = () => { state.tab = id; renderTabs(); renderDetail(); };
-        box.appendChild(b);
+    function prrView({ prr }) {
+      const roles = prr.totais_por_papel;
+      if (!roles.length && !prr.contratualizacao.length && !prr.projetos.length) return empty("Sem registos no PRR.");
+      let html = roles.length ? table(["Papel", "Projetos", "Contratado", "Pago"],
+        roles.map(r => [esc(r.papel), num(r.num_projetos), eur(r.valor_contratado), eur(r.valor_pago)]), [1, 2, 3]) : "";
+      if (prr.contratualizacao.length) {
+        html += records("Contratualização", prr.contratualizacao, c =>
+          record(c.cd_contrato || c.cd_investimento, c.ds_contrato, [c.estado], [
+            ["Contratualizado", eur(c.montante_contratualizado)], ["Transferido", eur(c.valor_transferido)], ["Pago", eur(c.valor_pago)]
+          ], dated(c.dt_assinatura, "Assinatura")));
       }
+      return html + records("Projetos", prr.projetos, x => {
+        const partial = x.entidade_valor_contratado > 0 && x.entidade_valor_contratado < x.projeto_valor_aprovado_total;
+        return record(x.cd_projeto, x.ds_projeto, [x.papel_entidade], [
+          ["Entidade · contratado", eur(x.entidade_valor_contratado)], ["Entidade · pago", eur(x.entidade_valor_pago)],
+          ["Projeto · aprovado", eur(x.projeto_valor_aprovado_total)], ["Projeto · pago", eur(x.projeto_valor_pago_total)]
+        ], dated(x.dt_inicio, "Início") + dated(x.dt_efetiva_conclusao, "Conclusão") + (partial ? tag("Possível consórcio · valor parcial") : ""));
+      });
     }
 
-    function renderDetail() {
-      const root = $("detail-content");
-      if (state.tab === "fontes") {
-        const st = state.status;
-        if (!st) { root.innerHTML = "<p class='meta-sub'>Sem metadados disponíveis.</p>"; return; }
-        root.innerHTML = `
-          <h2 class="entity-title">Proveniência e Licenças (dados.gov.pt)</h2>
-          <p class="meta-sub">${st.total_entities.toLocaleString("pt-PT")} entidades · ${st.sources.length} recursos · gerado em ${esc(st.built_at || "-")}</p>
-          ${st.sources.map((s) => `
-            <div class="item">
-              <div class="item-head">${esc(s.fonte)} <span class="badge cyan">${esc(s.license)}</span></div>
-              <div class="item-sub">${esc(s.entidade_oficial)} · mantidas: ${s.rows_kept.toLocaleString("pt-PT")} · filtradas RGPD: ${s.rows_filtered_rgpd.toLocaleString("pt-PT")} · órfãos: ${s.orphans}</div>
-            </div>
-          `).join("")}
-        `;
-        return;
-      }
-
-      const p = state.profile;
-      if (!p) {
-        root.innerHTML = `<p class="meta-sub">Seleciona uma entidade à esquerda para consultar todas as fontes oficiais.</p>`;
-        return;
-      }
-
-      const header = `
-        <div style="display:flex;justify-content:space-between;align-items:start;gap:0.75rem;flex-wrap:wrap">
-          <h2 class="entity-title">${esc(p.nome_principal)}</h2>
-          <button id="btn-dl-json" type="button">Exportar JSON</button>
-        </div>
-        <div class="badges">
-          <span class="badge"><span class="nif-tag">NIF ${esc(p.nif)}</span></span>
-          <span class="badge cyan">${esc(p.kind.replace(/_/g, " "))}</span>
-          ${p.cae ? `<span class="badge">CAE ${esc(p.cae)}</span>` : ""}
-          ${p.sede ? `<span class="badge">Sede: ${esc(p.sede)}</span>` : ""}
-          ${p.pme !== null ? `<span class="badge ${p.pme ? "green" : ""}">PME: ${p.pme ? "Sim" : "Não"}</span>` : ""}
-          ${p.startup ? `<span class="badge green">★ ${esc(p.startup.estatuto)}</span>` : ""}
-        </div>
-      `;
-
-      let body = "";
-      if (state.tab === "resumo") {
-        const prrSummary = p.prr.totais_por_papel.length
-          ? p.prr.totais_por_papel.map((r) => `<div><strong>${esc(r.papel)}:</strong> ${r.num_projetos} proj. (${eur(r.valor_contratado)})</div>`).join("")
-          : "<span class='meta-sub'>Sem registos</span>";
-        const bh = p.portal_base.resumo_historico;
-        body = `
-          <div class="kpi-grid">
-            <div class="kpi"><h4>PRR</h4><div class="sub">${prrSummary}</div></div>
-            <div class="kpi"><h4>PT2030</h4><div class="val">${eur(p.pt2030.entidade_fundo_aprovado_total)}</div><div class="sub">${p.pt2030.total_operacoes} operações · pago ${eur(p.pt2030.entidade_fundo_pago_total)}</div></div>
-            <div class="kpi"><h4>PT2020 / MAR2020</h4><div class="val">${eur(p.pt2020.apoio_aprovado_proporcional_estimado)}</div><div class="sub">${p.pt2020.total_operacoes} operações (quota estimada)</div></div>
-            <div class="kpi"><h4>Portal BASE (Histórico)</h4><div class="val">${bh ? bh.num_contratos.toLocaleString("pt-PT") + " contratos" : "0"}</div><div class="sub">${bh ? `Adj: ${eur(bh.tot_valor_adjudicatario)} · Adju: ${eur(bh.tot_valor_adjudicante)}` : "Sem registos"}</div></div>
-            <div class="kpi"><h4>Subvenções IGF</h4><div class="val">${eur(p.subvencoes.valor_total_recebido)}</div><div class="sub">Recebidas: ${p.subvencoes.total_recebidas} · Concedidas: ${p.subvencoes.total_concedidas}</div></div>
-          </div>
-          ${p.nomes_alternativos.length ? `<p class="meta-sub"><strong>Outros nomes:</strong> ${p.nomes_alternativos.map(esc).join(" ; ")}</p>` : ""}
-        `;
-      } else if (state.tab === "prr") {
-        body = p.prr.projetos.length ? p.prr.projetos.map((x) => {
-          const cons = x.projeto_valor_aprovado_total > 0 && x.entidade_valor_contratado > 0 && x.projeto_valor_aprovado_total > x.entidade_valor_contratado * 1.01;
-          return `
-            <div class="item">
-              <div class="item-head">
-                <span class="nif-tag">${esc(x.cd_projeto)}</span>
-                <span class="badge cyan">${esc(x.papel_entidade)}</span>
-                ${cons ? '<span class="badge magenta">CONSÓRCIO / PARCIAL</span>' : ""}
-                ${esc(x.ds_projeto)}
-              </div>
-              <div class="item-sub">Entidade contratado: <strong>${eur(x.entidade_valor_contratado)}</strong> (pago ${eur(x.entidade_valor_pago)}) · Projeto total: ${eur(x.projeto_valor_aprovado_total)}</div>
-            </div>`;
-        }).join("") : "<p class='meta-sub'>Sem projetos PRR.</p>";
-      } else if (state.tab === "pt2030") {
-        body = p.pt2030.operacoes.length ? p.pt2030.operacoes.map((op) => {
-          const cons = (op.percentagem ?? 100) < 99.9;
-          return `
-            <div class="item">
-              <div class="item-head">
-                <span class="nif-tag">${esc(op.codigo_operacao)}</span>
-                <span class="badge cyan">${esc(op.papel)} · ${(op.percentagem ?? 100).toFixed(0)}%</span>
-                ${cons ? '<span class="badge magenta">CONSÓRCIO</span>' : ""}
-                ${esc(op.nome)}
-              </div>
-              <div class="item-sub">Fundo entidade: <strong>${eur(op.entidade_fundo_aprovado)}</strong> (pago ${eur(op.entidade_fundo_pago)}) · Operação total: ${eur(op.operacao_fundo_aprovado_total)} · ${esc(op.estado)}</div>
-            </div>`;
-        }).join("") : "<p class='meta-sub'>Sem operações PT2030.</p>";
-      } else if (state.tab === "pt2020") {
-        body = p.pt2020.operacoes.length ? p.pt2020.operacoes.map((op) => `
-          <div class="item">
-            <div class="item-head">
-              <span class="nif-tag">[${esc(op.programa_fonte)}] ${esc(op.codigo_operacao)}</span>
-              <span class="badge cyan">${(op.percentagem ?? 100).toFixed(0)}%</span>
-              ${esc(op.designacao)}
-            </div>
-            <div class="item-sub">Apoio operação: <strong>${eur(op.operacao_apoio_aprovado)}</strong> · ${esc(op.fundo_sigla)} · ${esc(op.estado)}</div>
-          </div>
-        `).join("") : "<p class='meta-sub'>Sem operações PT2020/MAR2020.</p>";
-      } else if (state.tab === "base") {
-        const bucket = state.baseRole === "adjudicatario" ? p.portal_base.como_adjudicatario : p.portal_base.como_adjudicante;
-        body = `
-          <div style="display:flex;gap:0.5rem;margin-bottom:0.8rem">
-            <button type="button" id="role-adj" class="${state.baseRole === "adjudicatario" ? "primary" : ""}">Adjudicatário (${p.portal_base.como_adjudicatario.total_no_periodo})</button>
-            <button type="button" id="role-adju" class="${state.baseRole === "adjudicante" ? "primary" : ""}">Adjudicante (${p.portal_base.como_adjudicante.total_no_periodo})</button>
-          </div>
-          ${bucket.contratos.length ? bucket.contratos.map((c) => `
-            <div class="item">
-              <div class="item-head">
-                <span class="nif-tag">#${esc(c.id_contrato)}</span> (${esc(c.data_celebracao || "-")})
-                <strong>${eur(c.preco_contratual)}</strong>
-                ${c.prr_linked ? '<span class="badge cyan">PRR</span>' : ""}
-                ${c.num_adjudicatarios > 1 ? `<span class="badge magenta">CONSÓRCIO (${c.num_adjudicatarios})</span>` : ""}
-                ${esc(c.objeto)}
-              </div>
-              <div class="item-sub">${esc(c.tipo_procedimento)} · CPV: ${esc(c.cpv || "-")}</div>
-            </div>
-          `).join("") : "<p class='meta-sub'>Sem contratos detalhados neste papel.</p>"}
-        `;
-      } else if (state.tab === "igf") {
-        body = p.subvencoes.recebidas.length ? p.subvencoes.recebidas.map((s) => `
-          <div class="item">
-            <div class="item-head">
-              <span class="nif-tag">[${s.ano} · ${esc(s.tipo)}]</span>
-              <strong>${eur(s.valor)}</strong> — de ${esc(s.contraparte_nome)} (${esc(s.data_decisao || "-")})
-            </div>
-            <div class="item-sub">${esc(s.finalidade || "-")}</div>
-          </div>
-        `).join("") : "<p class='meta-sub'>Sem subvenções recebidas registadas na IGF.</p>";
-      }
-
-      root.innerHTML = header + body;
-      const dl = $("btn-dl-json");
-      if (dl) {
-        dl.onclick = () => {
-          const blob = new Blob([JSON.stringify(p, null, 2)], { type: "application/json" });
-          const a = document.createElement("a");
-          a.href = URL.createObjectURL(blob);
-          a.download = `nifrs-${p.nif}.json`;
-          a.click();
-        };
-      }
-      if ($("role-adj")) $("role-adj").onclick = () => { state.baseRole = "adjudicatario"; renderDetail(); };
-      if ($("role-adju")) $("role-adju").onclick = () => { state.baseRole = "adjudicante"; renderDetail(); };
+    function share(op) {
+      return `<code>${percent(op.percentagem)}</code>` +
+        (op.percentagem != null && op.percentagem < 100 ? tag("Consórcio") : "");
     }
 
-    function loadDemoList() {
-      if (!window.NIFRS_DEMO) return;
-      const all = Object.values(window.NIFRS_DEMO.profiles);
-      state.hits = all.map((p) => ({
-        nif: p.nif, nome_principal: p.nome_principal, sede: p.sede, cae: p.cae, is_startup: !!p.startup
-      }));
-      state.selectedNif = all[0].nif;
-      state.profile = all[0];
-      autoBaseRole(all[0]);
-      renderResults();
-      renderDetail();
+    function pt2030View({ pt2030: p }) {
+      return values([
+        ["Contratualizado", eur(p.entidade_valor_contratualizado_total)],
+        ["Fundo aprovado", eur(p.entidade_fundo_aprovado_total)],
+        ["Fundo executado", eur(p.entidade_fundo_executado_total)],
+        ["Fundo pago", eur(p.entidade_fundo_pago_total)]
+      ]) + records("Operações PT2030", p.operacoes, op =>
+        record(op.codigo_operacao, op.nome, [op.papel, op.fundo_sigla, op.estado, op.programa], [
+          ["Entidade · aprovado", eur(op.entidade_fundo_aprovado)],
+          ["Entidade · pago", eur(op.entidade_fundo_pago)],
+          ["Operação · aprovado", eur(op.operacao_fundo_aprovado_total)]
+        ], share(op)), p.total_operacoes);
     }
 
-    $("btn-search").onclick = () => doSearch($("search-input").value);
-    $("search-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") doSearch($("search-input").value);
+    function pt2020View({ pt2020: p }) {
+      return values([
+        ["Quota aprovada estimada", eur(p.apoio_aprovado_proporcional_estimado)],
+        ["Quota executada estimada", eur(p.apoio_executado_proporcional_estimado)]
+      ]) + records("Operações PT2020 / MAR2020", p.operacoes, op =>
+        record(join([op.programa_fonte, op.codigo_operacao]), op.designacao, [op.programa_operacional, op.fundo_sigla, op.estado], [
+          ["Operação · aprovado", eur(op.operacao_apoio_aprovado)],
+          ["Operação · executado", eur(op.operacao_apoio_executado)]
+        ], share(op)), p.total_operacoes);
+    }
+
+    function baseView({ portal_base: b }) {
+      const h = b.resumo_historico;
+      const bucket = state.buyer ? b.como_adjudicante : b.como_adjudicatario;
+      const role = (buyer, text, count) => `<button data-buyer="${buyer}" aria-pressed="${state.buyer === buyer}">
+        ${text} <code>${num(count)}</code></button>`;
+      return "<h3>Portal BASE · Histórico</h3>" + (h ? values([
+        ["Contratos", num(h.num_contratos)],
+        [`Adjudicatário · ${num(h.tot_adjudicatario)}`, eur(h.tot_valor_adjudicatario)],
+        [`Adjudicante · ${num(h.tot_adjudicante)}`, eur(h.tot_valor_adjudicante)]
+      ]) : empty("Sem registos históricos.")) +
+        `<h3>Contratos · ${period()}</h3>
+        <div class="flex roles" role="group" aria-label="Papel da entidade">
+          ${role(false, "Adjudicatário", b.como_adjudicatario.total_no_periodo)}
+          ${role(true, "Adjudicante", b.como_adjudicante.total_no_periodo)}
+        </div>` + values([["Valor total dos contratos", eur(bucket.valor_total_contratos_no_periodo)]]) +
+        records("Contratos detalhados", bucket.contratos, c =>
+          record(join(["#" + c.id_contrato, date(c.data_celebracao) || c.ano]), c.objeto,
+            [c.tipo_procedimento, c.estado, c.cpv && "CPV " + c.cpv], [],
+            (c.prr_linked ? tag("PRR") : "") +
+            (c.num_adjudicatarios > 1 ? tag("Consórcio · " + num(c.num_adjudicatarios)) : "") +
+            `<strong>${eur(c.preco_contratual)}</strong>`), bucket.total_no_periodo);
+    }
+
+    function igfView({ subvencoes: s }) {
+      return values([
+        [`Recebidas · ${num(s.total_recebidas)}`, eur(s.valor_total_recebido)],
+        [`Concedidas · ${num(s.total_concedidas)}`, eur(s.valor_total_concedido)]
+      ]) + records("Subvenções e doações recebidas", s.recebidas, item => {
+        const type = { subvencao: "Subvenção", doacao: "Doação" }[item.tipo] || item.tipo;
+        return record(join([item.ano, type, date(item.data_decisao), item.contraparte_nif]), item.contraparte_nome,
+          [item.finalidade], [], `<strong>${eur(item.valor)}</strong>`);
+      }, s.total_recebidas);
+    }
+
+    function sourcesView() {
+      const s = state.status;
+      if (!s) return empty("Sem informação sobre as fontes.");
+      return `<h3>Fontes oficiais · dados.gov.pt</h3>
+        <p class="note">${num(s.sources.length)} fontes · ${num(s.total_entities)} entidades na base integral
+        ${s.built_at ? " · Atualização <time>" + esc(date(s.built_at)) + "</time>" : ""}</p>` +
+        table(["Fonte", "Licença", "Mantidas", "Filtro RGPD", "Órfãs"], s.sources.map(source => [
+          `<code>${esc(source.fonte)}</code><small>${esc(source.entidade_oficial)}</small>`,
+          `<code>${esc(source.license)}</code>`, num(source.rows_kept), num(source.rows_filtered_rgpd), num(source.orphans)
+        ]), [2, 3, 4], "sources");
+    }
+
+    const renderers = [overview, prrView, pt2030View, pt2020View, baseView, igfView, sourcesView];
+    const tabs = views.map((label, index) => {
+      const button = document.createElement("button");
+      button.id = "view-" + index;
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-controls", "content");
+      button.setAttribute("aria-keyshortcuts", index + 1);
+      button.innerHTML = `<kbd aria-hidden="true">${index + 1}</kbd>${label}`;
+      button.onclick = () => showTab(index, true);
+      $("tabs").append(button);
+      return button;
     });
-    $("btn-connect").onclick = async () => {
-      const base = $("api-url").value.trim().replace(/\/+$/, "");
-      const ok = await probeApi(base);
-      if (!ok) showError(`Não foi possível ligar a ${base}. Confirma que \`nifrs serve\` está a correr.`);
-      else showError(null);
+
+    function showTab(index, focus = false) {
+      state.tab = index;
+      tabs.forEach((tab, i) => {
+        tab.setAttribute("aria-selected", i === index);
+        tab.tabIndex = i === index ? 0 : -1;
+      });
+      if (focus) tabs[index].focus();
+      const panel = $("content");
+      panel.setAttribute("aria-labelledby", tabs[index].id);
+      if (state.loading) panel.innerHTML = empty("A consultar…");
+      else if (index === 6 || state.profile) panel.innerHTML = renderers[index](state.profile);
+      else panel.innerHTML = empty("Pesquisa por NIF ou nome para consultar uma entidade.");
+    }
+
+    $("tabs").onkeydown = event => {
+      const last = tabs.length - 1;
+      const next = { ArrowRight: (state.tab + 1) % tabs.length, ArrowLeft: (state.tab + last) % tabs.length, Home: 0, End: last };
+      if (Object.hasOwn(next, event.key)) {
+        event.preventDefault();
+        showTab(next[event.key], true);
+      }
     };
-    document.querySelectorAll(".chip").forEach((b) => {
-      b.onclick = () => {
-        $("search-input").value = b.dataset.q;
-        doSearch(b.dataset.q);
+    $("content").onclick = event => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      if (button.dataset.tab) showTab(Number(button.dataset.tab), true);
+      if (button.hasAttribute("data-buyer")) {
+        state.buyer = button.dataset.buyer === "true";
+        showTab(state.tab);
+        $("content").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      }
+    };
+
+    function showProfile(p) {
+      state.profile = p;
+      $("entity").hidden = !p;
+      for (const button of $("results").querySelectorAll(".hit")) {
+        if (button.dataset.nif === p?.nif) button.setAttribute("aria-current", "true");
+        else button.removeAttribute("aria-current");
+      }
+      if (p) {
+        const base = p.portal_base;
+        state.buyer = !base.como_adjudicatario.total_no_periodo && base.como_adjudicante.total_no_periodo > 0;
+        $("nif").textContent = "NIF " + p.nif;
+        $("name").textContent = p.nome_principal;
+        $("meta").innerHTML = [
+          esc(kinds[p.kind] || p.kind), esc(p.sede), p.cae && `<code>CAE ${esc(p.cae)}</code>`,
+          p.pme == null ? "" : (p.pme ? "PME" : "Não PME"),
+          p.startup && `<span class="accent">${esc(p.startup.estatuto)}</span>`
+        ].filter(Boolean).map(item => `<span>${item}</span>`).join("");
+      }
+      showTab(state.tab);
+    }
+
+    function expand(open) {
+      document.querySelector("aside").classList.toggle("open", open);
+      $("expand").setAttribute("aria-expanded", open);
+      $("expand").firstElementChild.textContent = open ? "Fechar lista" : "Ver lista";
+    }
+    $("expand").onclick = () => expand($("expand").getAttribute("aria-expanded") !== "true");
+
+    function showHits(hits, initial = false) {
+      $("rail-title").textContent = initial ? "Entidades" : "Resultados";
+      $("count").textContent = num(hits.length);
+      $("expand").hidden = !hits.length;
+      expand(false);
+      $("results").innerHTML = hits.map(h => `
+        <li><button class="hit" data-nif="${esc(h.nif)}">
+          <span class="split"><code>${esc(h.nif)}</code>${arrow}</span>
+          <span class="hit-name">${esc(h.nome_principal)}</span>
+          <small>${join([h.sede, (h.is_startup || h.startup) && "Startup"])}</small>
+        </button></li>`).join("");
+      $("results").scrollTop = 0;
+    }
+
+    function error(message = "") {
+      $("error").textContent = message;
+      $("error").hidden = !message;
+    }
+
+    function popover(open) {
+      $("popover").hidden = !open;
+      $("mode").setAttribute("aria-expanded", open);
+    }
+    $("mode").onclick = () => popover($("popover").hidden);
+    document.addEventListener("click", event => {
+      if (!event.target.closest(".connection")) popover(false);
+    });
+    document.addEventListener("focusin", event => {
+      if (!event.target.closest(".connection")) popover(false);
+    });
+
+    function setMode(live, status) {
+      state.live = live;
+      state.status = status;
+      state.tab = 0;
+      $("mode-label").textContent = live ? "API local" : "Demonstração";
+      $("mode").classList.toggle("live", live);
+      $("mode-title").textContent = live ? "API local ligada" : "Ligar à API local";
+      const server = embedded ? esc(location.origin) :
+        "http://127.0.0.1:8080";
+      const localNote = embedded ? "" : " <code>127.0.0.1</code> é o teu próprio computador.";
+      $("mode-info").innerHTML = live
+        ? `As consultas são enviadas para <code>${server}</code>.${localNote}`
+        : `Executa <code>nifrs serve</code> para consultar a base local em <code>${server}</code>.${localNote}`;
+      $("switch").textContent = live ? "Usar demonstração" : "Ligar à API local";
+      $("scope").textContent = live ? num(status.total_entities) + " entidades · " + num(status.sources.length) + " fontes"
+        : demo ? num(Object.keys(demo.profiles).length) + " entidades de exemplo" : "";
+      $("query").value = "";
+    }
+
+    function loadDemo() {
+      setMode(false, demo?.status);
+      const hits = demo ? examples.map(b => demo.profiles[b.textContent]).filter(Boolean) : [];
+      showHits(hits, true);
+      showProfile(hits[0]);
+      if (!hits.length) error("Não foi possível carregar os dados de demonstração.");
+    }
+
+    async function get(path, signal) {
+      const response = await fetch(apiBase + "/api/v1/" + path, { signal, redirect: "error", credentials: "omit" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Erro da API local (HTTP " + response.status + ").");
+      return data;
+    }
+
+    // One active lookup at a time, including mode changes and the follow-up profile fetch.
+    async function run(task, connecting = false) {
+      state.request?.abort();
+      const controller = new AbortController();
+      state.request = controller;
+      const timer = setTimeout(() => controller.abort("timeout"), 12000);
+      error();
+      state.loading = true;
+      if (connecting) {
+        $("mode-label").textContent = "A ligar…";
+        $("mode").disabled = true;
+      }
+      showProfile(null);
+      try {
+        await task(controller.signal);
+      } catch (e) {
+        if (controller !== state.request) return;
+        if (connecting && !state.live) loadDemo();
+        const unavailable = e instanceof TypeError || e instanceof SyntaxError || controller.signal.aborted;
+        error(unavailable ? "Não foi possível contactar a API local. Confirma que o comando nifrs serve está em execução." : e.message);
+      } finally {
+        clearTimeout(timer);
+        if (controller === state.request) {
+          state.loading = false;
+          state.request = null;
+          $("mode").disabled = false;
+          $("mode-label").textContent = state.live ? "API local" : "Demonstração";
+          showTab(state.tab);
+        }
+      }
+    }
+
+    const profile = (nif, signal) => get("entities/" + encodeURIComponent(nif) + "?limit=30", signal);
+
+    function connect() {
+      run(async signal => {
+        const status = await get("status", signal);
+        if (!Array.isArray(status.sources) || !Number.isFinite(status.total_entities)) {
+          throw new Error("A resposta da API local não é válida.");
+        }
+        setMode(true, status);
+        showHits([], true);
+        const first = await profile(examples[0].textContent, signal);
+        showHits([first], true);
+        showProfile(first);
+      }, true);
+    }
+    $("switch").onclick = () => {
+      popover(false);
+      $("mode").focus();
+      if (state.live) run(loadDemo);
+      else connect();
+    };
+
+    const normalize = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    function search() {
+      const raw = $("query").value.trim();
+      const q = /^(?:PT\s*)?[\d .-]+$/i.test(raw) ? raw.replace(/\D/g, "") : raw;
+      $("query").blur();
+      if (state.tab === 6) state.tab = 0;
+      run(async signal => {
+        showHits([]);
+        if (!q) {
+          if (!state.live) loadDemo();
+          return;
+        }
+        if (/^\d+$/.test(q) && q.length !== 9) throw new Error("O NIF deve ter 9 dígitos.");
+        let hits;
+        let selected;
+        if (!state.live) {
+          const words = normalize(q).split(/\s+/);
+          hits = Object.values(demo?.profiles || {}).filter(p => {
+            const text = normalize([p.nif, p.nome_principal, ...p.nomes_alternativos].join(" "));
+            return words.every(word => text.includes(word));
+          });
+          selected = hits[0];
+        } else if (/^\d{9}$/.test(q)) {
+          // A consulta direta preserva a mensagem RGPD devolvida pela API.
+          selected = await profile(q, signal);
+          hits = [selected];
+        } else {
+          hits = await get("search?q=" + encodeURIComponent(q) + "&limit=30", signal);
+        }
+        showHits(hits);
+        if (!hits.length) {
+          error(state.live ? "Não foram encontradas entidades." :
+            "Sem resultados na demonstração. Escolhe um exemplo ou liga a API local para pesquisar a base completa.");
+          return;
+        }
+        showProfile(selected || await profile(hits[0].nif, signal));
+      });
+    }
+    document.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      search();
+    };
+    $("query").oninput = () => {
+      if (!$("query").value) {
+        run(() => state.live ? showHits([]) : loadDemo());
+      }
+    };
+    $("query").onfocus = () => { $("shortcut").textContent = "Esc"; };
+    $("query").onblur = () => { $("shortcut").textContent = "/"; };
+    examples.forEach(button => {
+      button.onclick = () => {
+        $("query").value = button.textContent;
+        search();
       };
     });
+    $("results").onclick = event => {
+      const button = event.target.closest(".hit");
+      if (!button) return;
+      const nif = button.dataset.nif;
+      if ($("expand").getAttribute("aria-expanded") === "true") $("expand").focus();
+      expand(false);
+      if (state.tab === 6) state.tab = 0;
+      if ($("entity").getBoundingClientRect().top < 0) $("entity").scrollIntoView();
+      run(async signal => showProfile(state.live ? await profile(nif, signal) : demo.profiles[nif]));
+    };
 
-    (async () => {
-      renderTabs();
-      if (location.pathname.startsWith("/ui")) {
-        $("api-url").value = location.origin;
+    document.addEventListener("keydown", event => {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+      if (event.key === "Escape") {
+        if (!$("popover").hidden) {
+          popover(false);
+          $("mode").focus();
+        } else if (event.target === $("query")) {
+          event.preventDefault();
+          $("query").blur();
+        }
       }
-      const ok = await probeApi(state.apiBase);
-      if (!ok) {
-        loadDemoList();
-      } else {
-        await doSearch("500391670");
+      if (event.target.matches("input, textarea, select, [contenteditable]")) return;
+      if (event.key === "/") {
+        event.preventDefault();
+        $("query").focus();
+        $("query").select();
+      } else if (/^[1-7]$/.test(event.key)) {
+        event.preventDefault();
+        showTab(Number(event.key) - 1, true);
       }
-    })();
+    });
+
+    $("export").onclick = () => {
+      const p = state.profile;
+      if (!p) return;
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(p, null, 2)], { type: "application/json" }));
+      link.download = `nifrs-${p.nif}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    };
+
+    $("commands").onchange = () => { $("command").textContent = $("commands").value; };
+    $("commands").onchange();
+    $("copy").onclick = async () => {
+      const message = $("copy").querySelector("span");
+      try {
+        await navigator.clipboard.writeText($("command").textContent);
+        message.textContent = "Copiado";
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents($("command"));
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        message.textContent = "Usa Ctrl+C ou ⌘C";
+      }
+      setTimeout(() => { message.textContent = "Copiar"; }, 2500);
+    };
+
+    if (embedded) {
+      setMode(false, demo?.status);
+      connect();
+    } else loadDemo();
   </script>
 </body>
 </html>

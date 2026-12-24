@@ -10,6 +10,7 @@ use axum::{Json, Router};
 
 const WEB_UI_HTML: &str = include_str!("../../../site/index.html");
 const WEB_DEMO_JS: &str = include_str!("../../../site/demo-data.js");
+const WEB_FAVICON_SVG: &str = include_str!("../../../site/favicon.svg");
 use nifrs_core::error::NifrsError;
 use nifrs_core::query::Database;
 use serde::Deserialize;
@@ -75,6 +76,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/", get(index))
         .route("/ui", get(web_ui))
         .route("/demo-data.js", get(web_demo_js))
+        .route("/favicon.svg", get(web_favicon))
         .route("/health", get(health))
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
@@ -140,6 +142,10 @@ async fn web_demo_js() -> impl IntoResponse {
         )],
         WEB_DEMO_JS,
     )
+}
+
+async fn web_favicon() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "image/svg+xml")], WEB_FAVICON_SVG)
 }
 
 async fn index() -> impl IntoResponse {
