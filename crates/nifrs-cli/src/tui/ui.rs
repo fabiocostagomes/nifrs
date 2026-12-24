@@ -841,6 +841,24 @@ fn build_base_lines(p: &EntityProfile, role: BaseRoleFilter) -> Vec<Line<'static
                     .add_modifier(Modifier::BOLD),
             ));
         }
+        if let Some(pct) = c.delta_preco_pct {
+            head.push(Span::styled(
+                format!("[MOD {pct:+.1}%] "),
+                Style::default()
+                    .fg(if pct > 0.0 {
+                        Color::LightRed
+                    } else {
+                        Color::Green
+                    })
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        if let Some(days) = c.delta_prazo_dias {
+            head.push(Span::styled(
+                format!("[{days:+}d prazo] "),
+                Style::default().fg(Color::Yellow),
+            ));
+        }
         head.push(Span::raw(c.objeto.as_deref().unwrap_or("-").to_string()));
         lines.push(Line::from(head));
 
@@ -853,6 +871,63 @@ fn build_base_lines(p: &EntityProfile, role: BaseRoleFilter) -> Vec<Line<'static
             ),
             Style::default().fg(Color::DarkGray),
         )));
+    }
+
+    if p.portal_base.modificacoes.total_modificacoes > 0 {
+        let m = &p.portal_base.modificacoes;
+        lines.push(Line::from(""));
+        lines.push(section_header("Modificações Contratuais — Portal BASE"));
+        lines.push(Line::from(format!(
+            "Modificações: {} ({} contratos) | Desvio preço líquido: {} | Desvio prazo: {:+} dias",
+            m.total_modificacoes,
+            m.total_contratos_modificados,
+            fmt_eur(m.delta_preco_total),
+            m.delta_prazo_dias_total,
+        )));
+        for item in &m.registos {
+            let mut mhead = vec![
+                Span::styled(
+                    format!("▸ #{} ", item.id_contrato),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(format!(
+                    "({} · {}) ",
+                    item.data_modificacao.as_deref().unwrap_or("-"),
+                    item.papel
+                )),
+            ];
+            if let Some(dp) = item.delta_preco {
+                let pct = item
+                    .delta_preco_pct
+                    .map(|v| format!(" ({v:+.1}%)"))
+                    .unwrap_or_default();
+                mhead.push(Span::styled(
+                    format!("{}{} ", fmt_eur(dp), pct),
+                    Style::default()
+                        .fg(if dp > 0.0 {
+                            Color::LightRed
+                        } else {
+                            Color::Green
+                        })
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+            if let Some(dd) = item.delta_prazo_dias {
+                mhead.push(Span::styled(
+                    format!("[{dd:+}d prazo] "),
+                    Style::default().fg(Color::Cyan),
+                ));
+            }
+            lines.push(Line::from(mhead));
+            if let Some(fund) = item.fundamento.as_deref().or(item.objeto.as_deref()) {
+                lines.push(Line::from(Span::styled(
+                    format!("    {fund}"),
+                    Style::default().fg(Color::Gray),
+                )));
+            }
+        }
     }
 
     lines
@@ -1197,12 +1272,39 @@ mod tests {
                         cpv: Some("12340000-0".into()),
                         prr_linked: true,
                         num_adjudicatarios: 2,
+                        num_modificacoes: 1,
+                        preco_alterado_final: Some(25_000.0),
+                        delta_preco: Some(5_000.0),
+                        delta_preco_pct: Some(25.0),
+                        prazo_alterado_final: Some(120),
+                        delta_prazo_dias: Some(30),
                     }],
                 },
                 como_adjudicante: BaseRoleContracts {
                     total_no_periodo: 0,
                     valor_total_contratos_no_periodo: 0.0,
                     contratos: vec![],
+                },
+                modificacoes: BaseModificacoesSummary {
+                    total_modificacoes: 1,
+                    total_contratos_modificados: 1,
+                    delta_preco_total: 5_000.0,
+                    delta_prazo_dias_total: 30,
+                    registos: vec![BaseModificacaoItem {
+                        id_contrato: "12345".into(),
+                        papel: "adjudicatario".into(),
+                        objeto: Some("Fornecimento".into()),
+                        data_modificacao: Some("2026-06-01".into()),
+                        tipo_ato: Some("Acordo entre as partes".into()),
+                        fundamento: Some("Trabalhos complementares".into()),
+                        preco_inicial: Some(20_000.0),
+                        preco_alterado: Some(25_000.0),
+                        delta_preco: Some(5_000.0),
+                        delta_preco_pct: Some(25.0),
+                        prazo_inicial: Some(90),
+                        prazo_alterado: Some(120),
+                        delta_prazo_dias: Some(30),
+                    }],
                 },
             },
             subvencoes: SubvencoesSummary {

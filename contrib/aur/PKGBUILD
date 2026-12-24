@@ -1,0 +1,29 @@
+# Maintainer: Fábio Gomes <fabiogomes127@gmail.com>
+pkgname=nifrs-bin
+pkgver=0.4.0
+pkgrel=1
+pkgdesc="Consulta instantânea e offline de dados abertos oficiais de Portugal por NIF (CLI, TUI, MCP, HTTP)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/fabiocostagomes/nifrs"
+license=('MIT' 'Apache-2.0')
+provides=('nifrs')
+conflicts=('nifrs')
+source_x86_64=("nifrs-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/nifrs-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
+source_aarch64=("nifrs-v${pkgver}-aarch64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/nifrs-v${pkgver}-aarch64-unknown-linux-gnu.tar.gz")
+# Atualizar com `updpkgsums` ou a partir de `SHA256SUMS.txt` da GitHub Release v${pkgver}
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  local target_arch
+  if [ "$CARCH" = "aarch64" ]; then
+    target_arch="aarch64-unknown-linux-gnu"
+  else
+    target_arch="x86_64-unknown-linux-gnu"
+  fi
+  local dir="${srcdir}/nifrs-v${pkgver}-${target_arch}"
+  install -Dm755 "${dir}/nifrs" "${pkgdir}/usr/bin/nifrs"
+  install -Dm644 "${dir}/LICENSE-MIT" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MIT"
+  install -Dm644 "${dir}/LICENSE-APACHE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-APACHE"
+  install -Dm644 "${dir}/README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}

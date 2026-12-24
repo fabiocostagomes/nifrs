@@ -908,7 +908,7 @@ fn clean_category(raw: &str) -> String {
         "isenção tributária" | "isencao tributaria" | "isenção tribunal" => {
             "Isenção Tributária".to_string()
         }
-        "taxa preferencial" => "Taxa Preferencial".to_string(),
+        "taxa preferencial" | "taxa pref." => "Taxa Preferencial".to_string(),
         "dedução à coleta" | "dedução à colecta" | "deduções à coleta" | "deduções à colecta" => {
             "Deduções à Coleta".to_string()
         }
@@ -917,12 +917,18 @@ fn clean_category(raw: &str) -> String {
         "isenção temporária" => "Isenção Temporária".to_string(),
         "redução de taxa" => "Redução de Taxa".to_string(),
         "ded. mat. coletável"
+        | "dedução à mat. colet"
         | "dedução à matéria colectável"
         | "dedução à matéria colectavel"
         | "dedução à matéria coletável"
         | "dedução à matéria coletavel" => "Dedução à Matéria Coletável".to_string(),
         "exclusão de tributação autónoma" => "Exclusão de Tributação Autónoma".to_string(),
-        "restituição do imposto" => "Restituição do Imposto".to_string(),
+        "restituição do imposto" | "restituição imposto" => {
+            "Restituição do Imposto".to_string()
+        }
+        "suspensão de inicio de tributação" | "suspensão de início de tributação" => {
+            "Suspensão de Início de Tributação".to_string()
+        }
         _ => collapse_ws(raw),
     }
 }

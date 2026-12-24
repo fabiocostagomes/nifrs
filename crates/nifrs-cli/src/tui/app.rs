@@ -262,8 +262,8 @@ impl App {
             KeyCode::PageUp => {
                 self.detail_scroll = self.detail_scroll.saturating_sub(10);
             }
-            KeyCode::Char('e') => self.do_export_json(),
-            KeyCode::Char('c') => self.do_export_csv(),
+            KeyCode::Char('e') => self.do_export_json(db),
+            KeyCode::Char('c') => self.do_export_csv(db),
             _ => {}
         }
     }
@@ -273,15 +273,26 @@ impl App {
         self.detail_scroll = 0;
     }
 
-    fn do_export_json(&mut self) {
-        let Some(prof) = &self.profile else {
+    fn do_export_json(&mut self, db: &Database) {
+        let Some(nif) = self.profile.as_ref().map(|p| p.nif.clone()) else {
             self.toast = Some("Seleciona primeiro uma entidade para exportar.".into());
             return;
         };
+        let full = match db.lookup_nif(&nif, 1_000_000) {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                self.toast = Some("Entidade não encontrada para exportação.".into());
+                return;
+            }
+            Err(e) => {
+                self.toast = Some(format!("Erro ao carregar entidade completa: {e}"));
+                return;
+            }
+        };
         let cwd = env::current_dir().unwrap_or_else(|_| ".".into());
-        match export_json(prof, &cwd) {
+        match export_json(&full, &cwd) {
             Ok(path) => {
-                self.toast = Some(format!("JSON exportado: {}", path.display()));
+                self.toast = Some(format!("JSON completo exportado: {}", path.display()));
             }
             Err(e) => {
                 self.toast = Some(format!("Erro ao exportar JSON: {e}"));
@@ -289,15 +300,26 @@ impl App {
         }
     }
 
-    fn do_export_csv(&mut self) {
-        let Some(prof) = &self.profile else {
+    fn do_export_csv(&mut self, db: &Database) {
+        let Some(nif) = self.profile.as_ref().map(|p| p.nif.clone()) else {
             self.toast = Some("Seleciona primeiro uma entidade para exportar.".into());
             return;
         };
+        let full = match db.lookup_nif(&nif, 1_000_000) {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                self.toast = Some("Entidade não encontrada para exportação.".into());
+                return;
+            }
+            Err(e) => {
+                self.toast = Some(format!("Erro ao carregar entidade completa: {e}"));
+                return;
+            }
+        };
         let cwd = env::current_dir().unwrap_or_else(|_| ".".into());
-        match export_csv(prof, &cwd) {
+        match export_csv(&full, &cwd) {
             Ok(path) => {
-                self.toast = Some(format!("CSV exportado: {}", path.display()));
+                self.toast = Some(format!("CSV completo exportado: {}", path.display()));
             }
             Err(e) => {
                 self.toast = Some(format!("Erro ao exportar CSV: {e}"));

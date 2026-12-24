@@ -544,9 +544,27 @@
 
     function baseView({ portal_base: b }) {
       const h = b.resumo_historico;
+      const m = b.modificacoes || { total_modificacoes: 0, total_contratos_modificados: 0, delta_preco_total: 0, delta_prazo_dias_total: 0, registos: [] };
       const bucket = state.buyer ? b.como_adjudicante : b.como_adjudicatario;
       const role = (buyer, text, count) => `<button data-buyer="${buyer}" aria-pressed="${state.buyer === buyer}">
         ${text} <code>${num(count)}</code></button>`;
+      const modSection = m.total_modificacoes ? `<h3>Modificações contratuais · ${num(m.total_modificacoes)}</h3>` +
+        values([
+          ["Contratos modificados", num(m.total_contratos_modificados)],
+          ["Desvio preço líquido", eur(m.delta_preco_total)],
+          ["Desvio prazo acumulado", (m.delta_prazo_dias_total >= 0 ? "+" : "") + num(m.delta_prazo_dias_total) + " dias"]
+        ]) +
+        records("Adendas e derrapagens", m.registos, item => {
+          const extra = (item.delta_preco_pct != null ? tag((item.delta_preco_pct >= 0 ? "+" : "") + num(item.delta_preco_pct) + " % preço") : "") +
+            (item.delta_prazo_dias != null ? tag((item.delta_prazo_dias >= 0 ? "+" : "") + num(item.delta_prazo_dias) + "d prazo") : "") +
+            (item.delta_preco != null ? `<strong>${eur(item.delta_preco)}</strong>` : "");
+          return record(join(["#" + item.id_contrato, date(item.data_modificacao), item.papel]),
+            item.objeto, [item.tipo_ato, item.fundamento],
+            [
+              ["Preço inicial", eur(item.preco_inicial)],
+              ["Preço alterado", eur(item.preco_alterado)]
+            ], extra);
+        }, m.total_modificacoes) : "";
       return "<h3>Portal BASE · Histórico</h3>" + (h ? values([
         ["Contratos", num(h.num_contratos)],
         [`Adjudicatário · ${num(h.tot_adjudicatario)}`, eur(h.tot_valor_adjudicatario)],
@@ -562,7 +580,9 @@
             [c.tipo_procedimento, c.estado, c.cpv && "CPV " + c.cpv], [],
             (c.prr_linked ? tag("PRR") : "") +
             (c.num_adjudicatarios > 1 ? tag("Consórcio · " + num(c.num_adjudicatarios)) : "") +
-            `<strong>${eur(c.preco_contratual)}</strong>`), bucket.total_no_periodo);
+            (c.delta_preco_pct != null ? tag("Mod " + (c.delta_preco_pct >= 0 ? "+" : "") + num(c.delta_preco_pct) + " %") : "") +
+            (c.delta_prazo_dias != null ? tag((c.delta_prazo_dias >= 0 ? "+" : "") + num(c.delta_prazo_dias) + "d") : "") +
+            `<strong>${eur(c.preco_contratual)}</strong>`), bucket.total_no_periodo) + modSection;
     }
 
     function igfView({ subvencoes: s }) {

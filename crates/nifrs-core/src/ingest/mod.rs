@@ -79,6 +79,7 @@ enum SourceJob {
     PrrContratosPublicos,
     BaseEntidades,
     BaseContratos(u16),
+    BaseModificacoes(u16),
     IgfSubvencoes(u16),
     IgfDoacoes(u16),
     AtBeneficiosFiscais(u16),
@@ -148,6 +149,9 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
             SourceJob::BaseEntidades => base::ingest_base_entidades(&mut conn, &item.path)?,
             SourceJob::BaseContratos(year) => {
                 base::ingest_base_contratos_zip(&mut conn, &item.path, year)?
+            }
+            SourceJob::BaseModificacoes(year) => {
+                base::ingest_base_modificacoes_json(&mut conn, &item.path, year)?
             }
             SourceJob::IgfSubvencoes(year) => {
                 igf::ingest_igf_ods(&mut conn, &item.path, year, "subvencao")?
@@ -390,6 +394,25 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         }
     }
 
+    // 5b. Portal BASE — Modificações Contratuais (IMPIC)
+    if let Ok(ds_mod) = fetch_dataset(&client, slugs::BASE_MODIFICACOES) {
+        for year in dedup_years(&opts.base_years) {
+            let pat = format!("modcontrats{year}");
+            if let Ok(r) = pick_resource(&ds_mod, Some("json"), Some(&pat)) {
+                push_res(
+                    SourceJob::BaseModificacoes(year),
+                    build_resolved(
+                        &format!("base_modificacoes_{year}"),
+                        "IMPIC",
+                        &ds_mod,
+                        r,
+                        &format!("base_modificacoes{year}.json"),
+                    ),
+                )?;
+            }
+        }
+    }
+
     // 6. Subvenções & Doações IGF
     for year in dedup_years(&opts.igf_years) {
         let slug = slugs::igf_subvencoes(year);
@@ -588,6 +611,16 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
             slugs::BASE_CONTRATOS,
             "other-pd",
             &format!("base_contratos{year}.zip"),
+        )?;
+    }
+    for year in dedup_years(&opts.base_years) {
+        try_add(
+            SourceJob::BaseModificacoes(year),
+            &format!("base_modificacoes_{year}"),
+            "IMPIC",
+            slugs::BASE_MODIFICACOES,
+            "other-pd",
+            &format!("base_modificacoes{year}.json"),
         )?;
     }
     for year in dedup_years(&opts.igf_years) {

@@ -8,11 +8,11 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 
-const WEB_UI_HTML: &str = include_str!("../../../site/index.html");
-const WEB_DEMO_JS: &str = include_str!("../../../site/demo-data.js");
-const WEB_FAVICON_SVG: &str = include_str!("../../../site/favicon.svg");
+const WEB_UI_HTML: &str = include_str!("../site/index.html");
+const WEB_DEMO_JS: &str = include_str!("../site/demo-data.js");
+const WEB_FAVICON_SVG: &str = include_str!("../site/favicon.svg");
 use nifrs_core::error::NifrsError;
-use nifrs_core::query::Database;
+use nifrs_core::query::{Database, RankingFilter, RankingSource};
 use serde::Deserialize;
 use serde_json::json;
 use tower_http::cors::CorsLayer;
@@ -30,6 +30,19 @@ struct LookupQuery {
 #[derive(Debug, Deserialize)]
 struct SearchQuery {
     q: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RankingsQuery {
+    fonte: Option<String>,
+    ano: Option<i64>,
+    imposto: Option<String>,
+    papel: Option<String>,
+    sede: Option<String>,
+    cae: Option<String>,
+    pme: Option<bool>,
+    startup: Option<bool>,
     limit: Option<usize>,
 }
 
@@ -81,6 +94,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
         .route("/api/v1/search", get(search_entities))
+        .route("/api/v1/rankings", get(rankings))
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -115,6 +129,7 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
         eprintln!("  GET http://{addr}/api/v1/status");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}?limit=15");
         eprintln!("  GET http://{addr}/api/v1/search?q={{termo}}&limit=20");
+        eprintln!("  GET http://{addr}/api/v1/rankings?fonte=bf&ano=2025&limit=20");
 
         axum::serve(listener, router)
             .with_graceful_shutdown(shutdown_signal())
@@ -158,7 +173,8 @@ async fn index() -> impl IntoResponse {
             "/health",
             "/api/v1/status",
             "/api/v1/entities/{nif}?limit=15",
-            "/api/v1/search?q={termo}&limit=20"
+            "/api/v1/search?q={termo}&limit=20",
+            "/api/v1/rankings?fonte=bf&ano=2025&limit=20"
         ]
     }))
 }
@@ -225,4 +241,38 @@ async fn search_entities(
     .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
     Ok(Json(hits))
+}
+
+async fn rankings(
+    State(state): State<AppState>,
+    Query(q): Query<RankingsQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let fonte_raw = q.fonte.as_deref().unwrap_or("bf");
+    let source = RankingSource::parse(fonte_raw).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, prr, pt2030, pt2020, igf"
+            ),
+        )
+    })?;
+    let filter = RankingFilter {
+        source,
+        ano: q.ano,
+        imposto: q.imposto,
+        papel: q.papel,
+        sede: q.sede,
+        cae: q.cae,
+        pme: q.pme,
+        only_startup: q.startup.unwrap_or(false),
+        limit: q.limit.unwrap_or(20).clamp(1, 200),
+    };
+    let db_path = state.db_path.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        Database::open_readonly(&db_path)?.top_entities(&filter)
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+
+    Ok(Json(res))
 }

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{NifrsError, Result};
@@ -474,14 +474,31 @@ impl Database {
             )
             .optional()?;
 
-        let como_adjudicatario = self.load_base_contracts_by_role(nif, "adjudicatario", limit)?;
-        let como_adjudicante = self.load_base_contracts_by_role(nif, "adjudicante", limit)?;
+        let has_mod_table = self.table_exists("base_modificacoes")?;
+        let como_adjudicatario =
+            self.load_base_contracts_by_role(nif, "adjudicatario", limit, has_mod_table)?;
+        let como_adjudicante =
+            self.load_base_contracts_by_role(nif, "adjudicante", limit, has_mod_table)?;
+        let modificacoes = if has_mod_table {
+            self.load_base_modificacoes(nif, limit)?
+        } else {
+            BaseModificacoesSummary::default()
+        };
 
         Ok(PortalBaseSummary {
             resumo_historico,
             como_adjudicatario,
             como_adjudicante,
+            modificacoes,
         })
+    }
+
+    fn table_exists(&self, name: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )? != 0)
     }
 
     fn load_base_contracts_by_role(
@@ -489,6 +506,7 @@ impl Database {
         nif: &str,
         papel: &str,
         limit: usize,
+        has_mod_table: bool,
     ) -> Result<BaseRoleContracts> {
         let (total_count, total_val): (i64, f64) = self.conn.query_row(
             r#"
@@ -502,35 +520,82 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
 
-        let mut stmt = self.conn.prepare(
+        let sql = if has_mod_table {
             r#"
             SELECT c.id_contrato, c.ano, c.tipo_procedimento, c.objeto,
                    c.data_celebracao, c.preco_contratual, c.preco_total_efetivo,
                    c.estado, c.cpv, c.prr_linked,
                    (SELECT COUNT(*) FROM base_contrato_partes p2
-                    WHERE p2.id_contrato = c.id_contrato AND p2.papel = 'adjudicatario')
+                    WHERE p2.id_contrato = c.id_contrato AND p2.papel = 'adjudicatario'),
+                   c.prazo_execucao,
+                   (SELECT COUNT(*) FROM base_modificacoes m WHERE m.id_contrato = c.id_contrato),
+                   (SELECT m.preco_alterado FROM base_modificacoes m
+                    WHERE m.id_contrato = c.id_contrato AND m.preco_alterado IS NOT NULL
+                    ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1),
+                   (SELECT m.prazo_alterado FROM base_modificacoes m
+                    WHERE m.id_contrato = c.id_contrato AND m.prazo_alterado IS NOT NULL
+                    ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1)
             FROM base_contrato_partes p
             JOIN base_contratos c ON c.id_contrato = p.id_contrato
             WHERE p.nif = ?1 AND p.papel = ?2
             ORDER BY COALESCE(c.data_celebracao, c.data_publicacao, '') DESC,
                      COALESCE(c.preco_contratual, 0.0) DESC
             LIMIT ?3
-            "#,
-        )?;
+            "#
+        } else {
+            r#"
+            SELECT c.id_contrato, c.ano, c.tipo_procedimento, c.objeto,
+                   c.data_celebracao, c.preco_contratual, c.preco_total_efetivo,
+                   c.estado, c.cpv, c.prr_linked,
+                   (SELECT COUNT(*) FROM base_contrato_partes p2
+                    WHERE p2.id_contrato = c.id_contrato AND p2.papel = 'adjudicatario'),
+                   c.prazo_execucao,
+                   0,
+                   NULL,
+                   NULL
+            FROM base_contrato_partes p
+            JOIN base_contratos c ON c.id_contrato = p.id_contrato
+            WHERE p.nif = ?1 AND p.papel = ?2
+            ORDER BY COALESCE(c.data_celebracao, c.data_publicacao, '') DESC,
+                     COALESCE(c.preco_contratual, 0.0) DESC
+            LIMIT ?3
+            "#
+        };
+
+        let mut stmt = self.conn.prepare(sql)?;
         let contratos = stmt
             .query_map(params![nif, papel, limit as i64], |r| {
+                let preco_contratual: Option<f64> = r.get(5)?;
+                let prazo_inicial: Option<i64> = r.get(11)?;
+                let num_modificacoes = r.get::<_, i64>(12)? as u64;
+                let preco_alterado_final: Option<f64> = r.get(13)?;
+                let prazo_alterado_final: Option<i64> = r.get(14)?;
+
+                let (delta_preco, delta_preco_pct) =
+                    compute_price_delta(preco_contratual, preco_alterado_final);
+                let delta_prazo_dias = match (prazo_inicial, prazo_alterado_final) {
+                    (Some(ini), Some(fin)) if fin != ini => Some(fin - ini),
+                    _ => None,
+                };
+
                 Ok(BaseContractItem {
                     id_contrato: r.get(0)?,
                     ano: r.get(1)?,
                     tipo_procedimento: r.get(2)?,
                     objeto: r.get(3)?,
                     data_celebracao: r.get(4)?,
-                    preco_contratual: r.get(5)?,
+                    preco_contratual,
                     preco_total_efetivo: r.get(6)?,
                     estado: r.get(7)?,
                     cpv: r.get(8)?,
                     prr_linked: r.get::<_, i64>(9)? != 0,
                     num_adjudicatarios: r.get::<_, i64>(10)? as u64,
+                    num_modificacoes,
+                    preco_alterado_final,
+                    delta_preco,
+                    delta_preco_pct,
+                    prazo_alterado_final,
+                    delta_prazo_dias,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -539,6 +604,115 @@ impl Database {
             total_no_periodo: total_count as u64,
             valor_total_contratos_no_periodo: total_val,
             contratos,
+        })
+    }
+
+    fn load_base_modificacoes(&self, nif: &str, limit: usize) -> Result<BaseModificacoesSummary> {
+        let (total_modificacoes, total_contratos_modificados): (i64, i64) = self.conn.query_row(
+            r#"
+            SELECT COUNT(DISTINCT m.id), COUNT(DISTINCT m.id_contrato)
+            FROM base_contrato_partes p
+            JOIN base_modificacoes m ON m.id_contrato = p.id_contrato
+            WHERE p.nif = ?1
+            "#,
+            [nif],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        if total_modificacoes == 0 {
+            return Ok(BaseModificacoesSummary::default());
+        }
+
+        // Calcula desvios líquidos usando a última modificação de cada contrato distinto (sem dupla contagem)
+        let (delta_preco_total, delta_prazo_dias_total): (f64, i64) = self.conn.query_row(
+            r#"
+            WITH entity_contracts AS (
+                SELECT DISTINCT p.id_contrato
+                FROM base_contrato_partes p
+                WHERE p.nif = ?1
+            ),
+            latest_mod AS (
+                SELECT
+                    c.id_contrato,
+                    c.preco_contratual,
+                    c.prazo_execucao,
+                    (SELECT m.preco_alterado FROM base_modificacoes m
+                     WHERE m.id_contrato = c.id_contrato AND m.preco_alterado IS NOT NULL
+                     ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1) AS preco_final,
+                    (SELECT m.prazo_alterado FROM base_modificacoes m
+                     WHERE m.id_contrato = c.id_contrato AND m.prazo_alterado IS NOT NULL
+                     ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1) AS prazo_final
+                FROM entity_contracts ec
+                JOIN base_contratos c ON c.id_contrato = ec.id_contrato
+                WHERE EXISTS (SELECT 1 FROM base_modificacoes m WHERE m.id_contrato = c.id_contrato)
+            )
+            SELECT
+                COALESCE(SUM(CASE
+                    WHEN preco_final IS NOT NULL AND preco_contratual IS NOT NULL
+                    THEN preco_final - preco_contratual
+                    ELSE 0.0
+                END), 0.0),
+                COALESCE(SUM(CASE
+                    WHEN prazo_final IS NOT NULL AND prazo_execucao IS NOT NULL
+                    THEN prazo_final - prazo_execucao
+                    ELSE 0
+                END), 0)
+            FROM latest_mod
+            "#,
+            [nif],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT m.id_contrato, p.papel, c.objeto, m.data_modificacao, m.tipo_ato, m.fundamento,
+                   c.preco_contratual, m.preco_alterado, c.prazo_execucao, m.prazo_alterado
+            FROM base_contrato_partes p
+            JOIN base_contratos c ON c.id_contrato = p.id_contrato
+            JOIN base_modificacoes m ON m.id_contrato = c.id_contrato
+            WHERE p.nif = ?1
+            GROUP BY m.id, p.papel
+            ORDER BY COALESCE(m.data_modificacao, m.data_publicacao, '') DESC,
+                     ABS(COALESCE(m.preco_alterado, 0.0) - COALESCE(c.preco_contratual, 0.0)) DESC
+            LIMIT ?2
+            "#,
+        )?;
+        let registos = stmt
+            .query_map(params![nif, limit as i64], |r| {
+                let preco_inicial: Option<f64> = r.get(6)?;
+                let preco_alterado: Option<f64> = r.get(7)?;
+                let prazo_inicial: Option<i64> = r.get(8)?;
+                let prazo_alterado: Option<i64> = r.get(9)?;
+                let (delta_preco, delta_preco_pct) =
+                    compute_price_delta(preco_inicial, preco_alterado);
+                let delta_prazo_dias = match (prazo_inicial, prazo_alterado) {
+                    (Some(ini), Some(fin)) if fin != ini => Some(fin - ini),
+                    _ => None,
+                };
+                Ok(BaseModificacaoItem {
+                    id_contrato: r.get(0)?,
+                    papel: r.get(1)?,
+                    objeto: r.get(2)?,
+                    data_modificacao: r.get(3)?,
+                    tipo_ato: r.get(4)?,
+                    fundamento: r.get(5)?,
+                    preco_inicial,
+                    preco_alterado,
+                    delta_preco,
+                    delta_preco_pct,
+                    prazo_inicial,
+                    prazo_alterado,
+                    delta_prazo_dias,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        Ok(BaseModificacoesSummary {
+            total_modificacoes: total_modificacoes as u64,
+            total_contratos_modificados: total_contratos_modificados as u64,
+            delta_preco_total,
+            delta_prazo_dias_total,
+            registos,
         })
     }
 
@@ -588,15 +762,7 @@ impl Database {
 
     fn load_beneficios_fiscais(&self, nif: &str, limit: usize) -> Result<BeneficiosFiscaisSummary> {
         // Compatibilidade graciosa com bases de dados schema v1 (sem tabela beneficios_fiscais)
-        let has_table: bool = self
-            .conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'beneficios_fiscais')",
-                [],
-                |r| r.get::<_, i64>(0),
-            )?
-            != 0;
-        if !has_table {
+        if !self.table_exists("beneficios_fiscais")? {
             return Ok(BeneficiosFiscaisSummary::default());
         }
 
@@ -684,6 +850,386 @@ impl Database {
             totais_por_imposto,
             registos,
         })
+    }
+
+    /// Calcula rankings agregados de entidades por fonte oficial com filtros opcionais.
+    pub fn top_entities(&self, filter: &RankingFilter) -> Result<RankingResult> {
+        let limit = filter.limit.clamp(1, 200);
+        let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
+        let mut ent_conds: Vec<String> = Vec::new();
+
+        if let Some(sede) = filter
+            .sede
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            params_vec.push(rusqlite::types::Value::Text(format!(
+                "%{}%",
+                sede.to_lowercase()
+            )));
+            ent_conds.push(format!(
+                "LOWER(COALESCE(e.sede, '')) LIKE ?{}",
+                params_vec.len()
+            ));
+        }
+        if let Some(cae) = filter
+            .cae
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            params_vec.push(rusqlite::types::Value::Text(format!("{cae}%")));
+            ent_conds.push(format!("COALESCE(e.cae, '') LIKE ?{}", params_vec.len()));
+        }
+        if let Some(pme) = filter.pme {
+            params_vec.push(rusqlite::types::Value::Integer(if pme { 1 } else { 0 }));
+            ent_conds.push(format!("e.pme = ?{}", params_vec.len()));
+        }
+        if filter.only_startup {
+            ent_conds.push("EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)".to_string());
+        }
+
+        let (sql, metrica_label): (String, &'static str) = match filter.source {
+            RankingSource::Bf => {
+                if !self.table_exists("beneficios_fiscais")? {
+                    return Ok(RankingResult {
+                        fonte: filter.source.as_str().to_string(),
+                        metrica: "Valor líquido de benefícios fiscais (EUR)".to_string(),
+                        entries: Vec::new(),
+                    });
+                }
+                let mut conds = ent_conds;
+                if let Some(ano) = filter.ano {
+                    params_vec.push(rusqlite::types::Value::Integer(ano));
+                    conds.push(format!("b.ano = ?{}", params_vec.len()));
+                }
+                if let Some(imp) = filter
+                    .imposto
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    params_vec.push(rusqlite::types::Value::Text(imp.to_uppercase()));
+                    conds.push(format!("t.imposto = ?{}", params_vec.len()));
+                }
+                let where_clause = join_where(&conds);
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                let lim_idx = params_vec.len();
+                (
+                    format!(
+                        r#"
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                               COUNT(*),
+                               COALESCE(SUM(b.valor), 0.0),
+                               NULL
+                        FROM beneficios_fiscais b
+                        JOIN beneficios_fiscais_tipos t ON t.id = b.tipo_id
+                        JOIN entidades e ON e.nif = b.nif
+                        {where_clause}
+                        GROUP BY e.nif
+                        ORDER BY COALESCE(SUM(b.valor), 0.0) DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    ),
+                    "Valor líquido de benefícios fiscais (EUR)",
+                )
+            }
+            RankingSource::Base => {
+                let mut conds = ent_conds;
+                let papel = filter
+                    .papel
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("adjudicatario");
+                params_vec.push(rusqlite::types::Value::Text(papel.to_lowercase()));
+                conds.push(format!("p.papel = ?{}", params_vec.len()));
+                if let Some(ano) = filter.ano {
+                    params_vec.push(rusqlite::types::Value::Integer(ano));
+                    conds.push(format!("c.ano = ?{}", params_vec.len()));
+                }
+                let where_clause = join_where(&conds);
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                let lim_idx = params_vec.len();
+                (
+                    format!(
+                        r#"
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                               COUNT(DISTINCT c.id_contrato),
+                               COALESCE(SUM(c.preco_contratual), 0.0),
+                               NULL
+                        FROM base_contrato_partes p
+                        JOIN base_contratos c ON c.id_contrato = p.id_contrato
+                        JOIN entidades e ON e.nif = p.nif
+                        {where_clause}
+                        GROUP BY e.nif
+                        ORDER BY COALESCE(SUM(c.preco_contratual), 0.0) DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    ),
+                    "Soma contratual no Portal BASE (EUR)",
+                )
+            }
+            RankingSource::BaseModificacoes => {
+                if !self.table_exists("base_modificacoes")? {
+                    return Ok(RankingResult {
+                        fonte: filter.source.as_str().to_string(),
+                        metrica: "Derrapagem líquida acumulada em modificações BASE (EUR)"
+                            .to_string(),
+                        entries: Vec::new(),
+                    });
+                }
+                let mut inner_conds = Vec::new();
+                let papel = filter
+                    .papel
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("adjudicatario");
+                params_vec.push(rusqlite::types::Value::Text(papel.to_lowercase()));
+                inner_conds.push(format!("p.papel = ?{}", params_vec.len()));
+                if let Some(ano) = filter.ano {
+                    params_vec.push(rusqlite::types::Value::Integer(ano));
+                    inner_conds.push(format!("c.ano = ?{}", params_vec.len()));
+                }
+                let inner_where = join_where(&inner_conds);
+                let outer_where = join_where(&ent_conds);
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                let lim_idx = params_vec.len();
+                (
+                    format!(
+                        r#"
+                        WITH latest_mod AS (
+                            SELECT
+                                p.nif,
+                                c.id_contrato,
+                                c.preco_contratual,
+                                (SELECT m.preco_alterado FROM base_modificacoes m
+                                 WHERE m.id_contrato = c.id_contrato AND m.preco_alterado IS NOT NULL
+                                 ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1) AS preco_final,
+                                (SELECT m.prazo_alterado FROM base_modificacoes m
+                                 WHERE m.id_contrato = c.id_contrato AND m.prazo_alterado IS NOT NULL
+                                 ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1) AS prazo_final,
+                                c.prazo_execucao
+                            FROM base_contrato_partes p
+                            JOIN base_contratos c ON c.id_contrato = p.id_contrato
+                            {inner_where}
+                            AND EXISTS (SELECT 1 FROM base_modificacoes m WHERE m.id_contrato = c.id_contrato)
+                            GROUP BY p.nif, c.id_contrato
+                        )
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                               COUNT(*),
+                               COALESCE(SUM(CASE
+                                   WHEN lm.preco_final IS NOT NULL AND lm.preco_contratual IS NOT NULL
+                                   THEN lm.preco_final - lm.preco_contratual
+                                   ELSE 0.0
+                               END), 0.0),
+                               CAST(COALESCE(SUM(CASE
+                                   WHEN lm.prazo_final IS NOT NULL AND lm.prazo_execucao IS NOT NULL
+                                   THEN lm.prazo_final - lm.prazo_execucao
+                                   ELSE 0
+                               END), 0) AS REAL)
+                        FROM latest_mod lm
+                        JOIN entidades e ON e.nif = lm.nif
+                        {outer_where}
+                        GROUP BY e.nif
+                        HAVING COALESCE(SUM(CASE
+                            WHEN lm.preco_final IS NOT NULL AND lm.preco_contratual IS NOT NULL
+                            THEN lm.preco_final - lm.preco_contratual
+                            ELSE 0.0
+                        END), 0.0) > 0.0
+                        ORDER BY 9 DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    ),
+                    "Derrapagem líquida acumulada em modificações BASE (EUR)",
+                )
+            }
+            RankingSource::Prr => {
+                let mut conds = ent_conds;
+                let papel = filter
+                    .papel
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Beneficiário Final");
+                params_vec.push(rusqlite::types::Value::Text(papel.to_string()));
+                conds.push(format!("p.papel_entidade = ?{}", params_vec.len()));
+                let where_clause = join_where(&conds);
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                let lim_idx = params_vec.len();
+                (
+                    format!(
+                        r#"
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                               COUNT(*),
+                               COALESCE(SUM(p.valor_contratado), 0.0),
+                               COALESCE(SUM(p.valor_pago), 0.0)
+                        FROM prr_entidades p
+                        JOIN entidades e ON e.nif = p.nif
+                        {where_clause}
+                        GROUP BY e.nif
+                        ORDER BY COALESCE(SUM(p.valor_contratado), 0.0) DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    ),
+                    "Valor contratado PRR por entidade (EUR)",
+                )
+            }
+            RankingSource::Pt2030 => {
+                let where_clause = join_where(&ent_conds);
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                let lim_idx = params_vec.len();
+                (
+                    format!(
+                        r#"
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                               COUNT(*),
+                               COALESCE(SUM(p.fundo_aprovado), 0.0),
+                               COALESCE(SUM(p.fundo_pago), 0.0)
+                        FROM pt2030_entidades p
+                        JOIN entidades e ON e.nif = p.nif
+                        {where_clause}
+                        GROUP BY e.nif
+                        ORDER BY COALESCE(SUM(p.fundo_aprovado), 0.0) DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    ),
+                    "Fundo aprovado PT2030 por entidade (EUR)",
+                )
+            }
+            RankingSource::Pt2020 => {
+                let where_clause = join_where(&ent_conds);
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                let lim_idx = params_vec.len();
+                (
+                    format!(
+                        r#"
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                               COUNT(*),
+                               COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0),
+                               COALESCE(SUM(COALESCE(o.apoio_executado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0)
+                        FROM pt2020_beneficiarios b
+                        LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
+                        JOIN entidades e ON e.nif = b.nif
+                        {where_clause}
+                        GROUP BY e.nif
+                        ORDER BY 9 DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    ),
+                    "Quota proporcional estimada PT2020/MAR2020 (EUR)",
+                )
+            }
+            RankingSource::Igf => {
+                let mut conds = ent_conds;
+                if let Some(ano) = filter.ano {
+                    params_vec.push(rusqlite::types::Value::Integer(ano));
+                    conds.push(format!("s.ano = ?{}", params_vec.len()));
+                }
+                let is_concedidas = filter
+                    .papel
+                    .as_deref()
+                    .map(|p| {
+                        p.eq_ignore_ascii_case("concedidas") || p.eq_ignore_ascii_case("concedente")
+                    })
+                    .unwrap_or(false);
+                let join_col = if is_concedidas {
+                    "s.nif_concedente"
+                } else {
+                    "s.nif_beneficiario"
+                };
+                let where_clause = join_where(&conds);
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                let lim_idx = params_vec.len();
+                (
+                    format!(
+                        r#"
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups st WHERE st.nif = e.nif),
+                               COUNT(*),
+                               COALESCE(SUM(s.valor), 0.0),
+                               NULL
+                        FROM subvencoes s
+                        JOIN entidades e ON e.nif = {join_col}
+                        {where_clause}
+                        GROUP BY e.nif
+                        ORDER BY COALESCE(SUM(s.valor), 0.0) DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    ),
+                    if is_concedidas {
+                        "Subvenções concedidas IGF (EUR)"
+                    } else {
+                        "Subvenções recebidas IGF (EUR)"
+                    },
+                )
+            }
+        };
+
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(params_vec.iter()), |r| {
+                Ok(RankingEntry {
+                    rank: 0,
+                    nif: r.get(0)?,
+                    kind: EntityKind::from_db_str(&r.get::<_, String>(1)?),
+                    nome_principal: r.get(2)?,
+                    sede: r.get(3)?,
+                    cae: r.get(4)?,
+                    pme: r.get::<_, Option<i64>>(5)?.map(|v| v != 0),
+                    is_startup: r.get::<_, i64>(6)? != 0,
+                    registos: r.get::<_, i64>(7)? as u64,
+                    valor_principal: r.get(8)?,
+                    valor_secundario: r.get(9)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let entries: Vec<RankingEntry> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut e)| {
+                e.rank = i + 1;
+                e
+            })
+            .collect();
+
+        Ok(RankingResult {
+            fonte: filter.source.as_str().to_string(),
+            metrica: metrica_label.to_string(),
+            entries,
+        })
+    }
+}
+
+fn join_where(conds: &[String]) -> String {
+    if conds.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", conds.join(" AND "))
+    }
+}
+
+fn compute_price_delta(initial: Option<f64>, altered: Option<f64>) -> (Option<f64>, Option<f64>) {
+    match (initial, altered) {
+        (Some(ini), Some(fin)) if (fin - ini).abs() >= 0.005 => {
+            let delta = ((fin - ini) * 100.0).round() / 100.0;
+            let pct = if ini.abs() > 0.005 {
+                Some(((delta / ini) * 1000.0).round() / 10.0)
+            } else {
+                None
+            };
+            (Some(delta), pct)
+        }
+        _ => (None, None),
     }
 }
 
@@ -859,6 +1405,34 @@ pub struct PortalBaseSummary {
     pub resumo_historico: Option<BaseHistoricalTotals>,
     pub como_adjudicatario: BaseRoleContracts,
     pub como_adjudicante: BaseRoleContracts,
+    #[serde(default)]
+    pub modificacoes: BaseModificacoesSummary,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BaseModificacoesSummary {
+    pub total_modificacoes: u64,
+    pub total_contratos_modificados: u64,
+    pub delta_preco_total: f64,
+    pub delta_prazo_dias_total: i64,
+    pub registos: Vec<BaseModificacaoItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaseModificacaoItem {
+    pub id_contrato: String,
+    pub papel: String,
+    pub objeto: Option<String>,
+    pub data_modificacao: Option<String>,
+    pub tipo_ato: Option<String>,
+    pub fundamento: Option<String>,
+    pub preco_inicial: Option<f64>,
+    pub preco_alterado: Option<f64>,
+    pub delta_preco: Option<f64>,
+    pub delta_preco_pct: Option<f64>,
+    pub prazo_inicial: Option<i64>,
+    pub prazo_alterado: Option<i64>,
+    pub delta_prazo_dias: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -890,6 +1464,18 @@ pub struct BaseContractItem {
     pub cpv: Option<String>,
     pub prr_linked: bool,
     pub num_adjudicatarios: u64,
+    #[serde(default)]
+    pub num_modificacoes: u64,
+    #[serde(default)]
+    pub preco_alterado_final: Option<f64>,
+    #[serde(default)]
+    pub delta_preco: Option<f64>,
+    #[serde(default)]
+    pub delta_preco_pct: Option<f64>,
+    #[serde(default)]
+    pub prazo_alterado_final: Option<i64>,
+    #[serde(default)]
+    pub delta_prazo_dias: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -974,9 +1560,86 @@ pub struct SourceSyncInfo {
     pub synced_at: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RankingSource {
+    Bf,
+    Base,
+    BaseModificacoes,
+    Prr,
+    Pt2030,
+    Pt2020,
+    Igf,
+}
+
+impl RankingSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bf => "bf",
+            Self::Base => "base",
+            Self::BaseModificacoes => "base-mod",
+            Self::Prr => "prr",
+            Self::Pt2030 => "pt2030",
+            Self::Pt2020 => "pt2020",
+            Self::Igf => "igf",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_lowercase().as_str() {
+            "bf" | "beneficios" | "beneficios-fiscais" | "at" => Some(Self::Bf),
+            "base" | "portal-base" | "contratos" => Some(Self::Base),
+            "base-mod" | "modificacoes" | "derrapagens" | "base-modificacoes" => {
+                Some(Self::BaseModificacoes)
+            }
+            "prr" => Some(Self::Prr),
+            "pt2030" => Some(Self::Pt2030),
+            "pt2020" | "mar2020" => Some(Self::Pt2020),
+            "igf" | "subvencoes" => Some(Self::Igf),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RankingFilter {
+    pub source: RankingSource,
+    pub ano: Option<i64>,
+    pub imposto: Option<String>,
+    pub papel: Option<String>,
+    pub sede: Option<String>,
+    pub cae: Option<String>,
+    pub pme: Option<bool>,
+    pub only_startup: bool,
+    pub limit: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RankingResult {
+    pub fonte: String,
+    pub metrica: String,
+    pub entries: Vec<RankingEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RankingEntry {
+    pub rank: usize,
+    pub nif: String,
+    pub kind: EntityKind,
+    pub nome_principal: String,
+    pub sede: Option<String>,
+    pub cae: Option<String>,
+    pub pme: Option<bool>,
+    pub is_startup: bool,
+    pub registos: u64,
+    pub valor_principal: f64,
+    pub valor_secundario: Option<f64>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::init_schema;
 
     #[test]
     fn deduplicates_alt_names_case_and_punctuation_insensitively() {
@@ -990,5 +1653,103 @@ mod tests {
         ];
         let deduped = dedup_alt_names(main, candidates, 8);
         assert_eq!(deduped, vec!["Meo - Comunicações e Multimédia, SA", "Meo"]);
+    }
+
+    #[test]
+    fn computes_modifications_and_rankings_without_double_counting() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais)
+            VALUES
+                ('501373357', 'pessoa_coletiva', 'EMPRESA ALFA SA', '62010', 'Lisboa', 1, 'Portugal'),
+                ('504615947', 'pessoa_coletiva', 'EMPRESA BETA SA', '61100', 'Porto', 0, 'Portugal');
+            INSERT INTO startups (nif, firma, estatuto, file_date)
+            VALUES ('501373357', 'EMPRESA ALFA SA', 'StartUp', '2025-01-01');
+            INSERT INTO base_contratos (id_contrato, ano, objeto, preco_contratual, prazo_execucao)
+            VALUES ('100', 2026, 'Obra A', 100000.0, 100);
+            INSERT INTO base_contrato_partes (id_contrato, nif, papel, designacao, pme)
+            VALUES ('100', '501373357', 'adjudicatario', 'EMPRESA ALFA SA', 1);
+            INSERT INTO base_modificacoes (id_contrato, ano, data_modificacao, tipo_ato, fundamento, preco_alterado, prazo_alterado)
+            VALUES
+                ('100', 2026, '2026-03-01', 'Acordo', 'Adenda 1', 120000.0, 130),
+                ('100', 2026, '2026-06-01', 'Acordo', 'Adenda 2', 150000.0, 180);
+            INSERT INTO beneficios_fiscais_tipos (id, imposto, sub_imposto, categoria, beneficio)
+            VALUES (1, 'IRC', NULL, 'Deduções à Coleta', 'SIFIDE II');
+            INSERT INTO beneficios_fiscais (ano, nif, tipo_id, valor, retgs)
+            VALUES (2025, '501373357', 1, 50000.0, 0), (2025, '504615947', 1, 200000.0, 1);
+            "#,
+        )
+        .unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        let prof = db.lookup_nif("501373357", 10).unwrap().unwrap();
+        assert_eq!(prof.portal_base.modificacoes.total_modificacoes, 2);
+        assert_eq!(prof.portal_base.modificacoes.total_contratos_modificados, 1);
+        // Usa a última modificação (150k - 100k = 50k, 180 - 100 = 80 dias), não soma 20k+50k
+        assert!((prof.portal_base.modificacoes.delta_preco_total - 50000.0).abs() < 1e-6);
+        assert_eq!(prof.portal_base.modificacoes.delta_prazo_dias_total, 80);
+        let c0 = &prof.portal_base.como_adjudicatario.contratos[0];
+        assert_eq!(c0.num_modificacoes, 2);
+        assert_eq!(c0.delta_preco, Some(50000.0));
+        assert_eq!(c0.delta_preco_pct, Some(50.0));
+        assert_eq!(c0.delta_prazo_dias, Some(80));
+
+        // Ranking BF 2025 IRC sem filtro PME
+        let r_all = db
+            .top_entities(&RankingFilter {
+                source: RankingSource::Bf,
+                ano: Some(2025),
+                imposto: Some("IRC".into()),
+                papel: None,
+                sede: None,
+                cae: None,
+                pme: None,
+                only_startup: false,
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(r_all.entries.len(), 2);
+        assert_eq!(r_all.entries[0].nif, "504615947");
+
+        // Ranking BF 2025 apenas Startups + PME + Lisboa
+        let r_filtered = db
+            .top_entities(&RankingFilter {
+                source: RankingSource::Bf,
+                ano: Some(2025),
+                imposto: Some("IRC".into()),
+                papel: None,
+                sede: Some("lisboa".into()),
+                cae: Some("620".into()),
+                pme: Some(true),
+                only_startup: true,
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(r_filtered.entries.len(), 1);
+        assert_eq!(r_filtered.entries[0].nif, "501373357");
+
+        // Ranking derrapagens BASE
+        let r_mod = db
+            .top_entities(&RankingFilter {
+                source: RankingSource::BaseModificacoes,
+                ano: Some(2026),
+                imposto: None,
+                papel: Some("adjudicatario".into()),
+                sede: None,
+                cae: None,
+                pme: None,
+                only_startup: false,
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(r_mod.entries.len(), 1);
+        assert!((r_mod.entries[0].valor_principal - 50000.0).abs() < 1e-6);
     }
 }
