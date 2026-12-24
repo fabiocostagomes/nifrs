@@ -272,18 +272,37 @@ impl Database {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )?;
 
-        let mut stmt = self.conn.prepare(
+        let has_v4 = self.has_column("pt2030_operacoes", "cofinanciamento_pct")?;
+        let sql = if has_v4 {
             r#"
             SELECT e.codigo_operacao, o.nome, o.programa, o.fundo_sigla, o.estado,
                    e.papel, e.percentagem, e.valor_contratualizado, e.fundo_aprovado,
-                   e.fundo_executado, e.fundo_pago, o.fundo_aprovado, o.data_inicio, o.data_conclusao_prevista
+                   e.fundo_executado, e.fundo_pago, o.fundo_aprovado, o.data_inicio,
+                   o.data_inicio_prevista, o.data_conclusao_prevista,
+                   o.custo_elegivel_executado, o.cofinanciamento_pct,
+                   o.objetivo_estrategico, o.objetivo_especifico,
+                   o.aviso_designacao, o.nota_candidatura
             FROM pt2030_entidades e
             LEFT JOIN pt2030_operacoes o ON o.codigo_operacao = e.codigo_operacao
             WHERE e.nif = ?1
             ORDER BY COALESCE(e.fundo_aprovado, 0.0) DESC
             LIMIT ?2
-            "#,
-        )?;
+            "#
+        } else {
+            r#"
+            SELECT e.codigo_operacao, o.nome, o.programa, o.fundo_sigla, o.estado,
+                   e.papel, e.percentagem, e.valor_contratualizado, e.fundo_aprovado,
+                   e.fundo_executado, e.fundo_pago, o.fundo_aprovado, o.data_inicio,
+                   NULL, o.data_conclusao_prevista,
+                   NULL, NULL, NULL, NULL, NULL, NULL
+            FROM pt2030_entidades e
+            LEFT JOIN pt2030_operacoes o ON o.codigo_operacao = e.codigo_operacao
+            WHERE e.nif = ?1
+            ORDER BY COALESCE(e.fundo_aprovado, 0.0) DESC
+            LIMIT ?2
+            "#
+        };
+        let mut stmt = self.conn.prepare(sql)?;
         let items = stmt
             .query_map(params![nif, limit as i64], |r| {
                 Ok(Pt2030Operation {
@@ -300,7 +319,14 @@ impl Database {
                     entidade_fundo_pago: r.get(10)?,
                     operacao_fundo_aprovado_total: r.get(11)?,
                     data_inicio: r.get(12)?,
-                    data_conclusao_prevista: r.get(13)?,
+                    data_inicio_prevista: r.get(13)?,
+                    data_conclusao_prevista: r.get(14)?,
+                    custo_elegivel_executado: r.get(15)?,
+                    cofinanciamento_pct: r.get(16)?,
+                    objetivo_estrategico: r.get(17)?,
+                    objetivo_especifico: r.get(18)?,
+                    aviso_designacao: r.get(19)?,
+                    nota_candidatura: r.get(20)?,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -330,18 +356,33 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
 
-        let mut stmt = self.conn.prepare(
+        let has_v4 = self.has_column("pt2020_operacoes", "natureza_investimento")?;
+        let sql = if has_v4 {
             r#"
             SELECT b.codigo_operacao, COALESCE(o.programa_fonte, 'PT2020'), o.designacao,
                    o.programa_operacional, o.fundo_sigla, o.estado, b.percentagem, b.principal,
-                   o.apoio_aprovado, o.apoio_executado, o.data_conclusao_efetiva
+                   o.apoio_aprovado, o.apoio_executado, o.data_conclusao_efetiva,
+                   o.natureza_investimento, o.nuts2, o.distrito, o.concelho
             FROM pt2020_beneficiarios b
             LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
             WHERE b.nif = ?1
             ORDER BY COALESCE(o.apoio_aprovado, 0.0) DESC
             LIMIT ?2
-            "#,
-        )?;
+            "#
+        } else {
+            r#"
+            SELECT b.codigo_operacao, COALESCE(o.programa_fonte, 'PT2020'), o.designacao,
+                   o.programa_operacional, o.fundo_sigla, o.estado, b.percentagem, b.principal,
+                   o.apoio_aprovado, o.apoio_executado, o.data_conclusao_efetiva,
+                   NULL, NULL, NULL, NULL
+            FROM pt2020_beneficiarios b
+            LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
+            WHERE b.nif = ?1
+            ORDER BY COALESCE(o.apoio_aprovado, 0.0) DESC
+            LIMIT ?2
+            "#
+        };
+        let mut stmt = self.conn.prepare(sql)?;
         let items = stmt
             .query_map(params![nif, limit as i64], |r| {
                 Ok(Pt2020Operation {
@@ -356,6 +397,10 @@ impl Database {
                     operacao_apoio_aprovado: r.get(8)?,
                     operacao_apoio_executado: r.get(9)?,
                     data_conclusao_efetiva: r.get(10)?,
+                    natureza_investimento: r.get(11)?,
+                    nuts2: r.get(12)?,
+                    distrito: r.get(13)?,
+                    concelho: r.get(14)?,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -391,19 +436,33 @@ impl Database {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        let mut stmt_proj = self.conn.prepare(
+        let has_prr_v4 = self.has_column("prr_projetos", "nota_final_candidatura")?;
+        let sql_proj = if has_prr_v4 {
             r#"
             SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
                    e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
-                   p.dt_inicio, p.dt_efetiva_conclusao
+                   p.dt_inicio, p.dt_efetiva_conclusao, p.nota_final_candidatura
             FROM prr_entidades e
             LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
             WHERE e.nif = ?1
             ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
                      COALESCE(e.valor_contratado, 0.0) DESC
             LIMIT ?2
-            "#,
-        )?;
+            "#
+        } else {
+            r#"
+            SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
+                   e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
+                   p.dt_inicio, p.dt_efetiva_conclusao, NULL
+            FROM prr_entidades e
+            LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
+            WHERE e.nif = ?1
+            ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
+                     COALESCE(e.valor_contratado, 0.0) DESC
+            LIMIT ?2
+            "#
+        };
+        let mut stmt_proj = self.conn.prepare(sql_proj)?;
         let projetos = stmt_proj
             .query_map(params![nif, limit as i64], |r| {
                 Ok(PrrProjectItem {
@@ -417,6 +476,7 @@ impl Database {
                     projeto_valor_pago_total: r.get(7)?,
                     dt_inicio: r.get(8)?,
                     dt_efetiva_conclusao: r.get(9)?,
+                    nota_final_candidatura: r.get(10)?,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -503,6 +563,15 @@ impl Database {
         )? != 0)
     }
 
+    fn has_column(&self, table: &str, column: &str) -> Result<bool> {
+        let sql = format!("PRAGMA table_info({table})");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let cols = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(cols.iter().any(|c| c == column))
+    }
+
     fn load_base_contracts_by_role(
         &self,
         nif: &str,
@@ -522,14 +591,9 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
 
-        let sql = if has_mod_table {
+        let has_base_v4 = self.has_column("base_contratos", "preco_base")?;
+        let mod_select = if has_mod_table {
             r#"
-            SELECT c.id_contrato, c.ano, c.tipo_procedimento, c.objeto,
-                   c.data_celebracao, c.preco_contratual, c.preco_total_efetivo,
-                   c.estado, c.cpv, c.prr_linked,
-                   (SELECT COUNT(*) FROM base_contrato_partes p2
-                    WHERE p2.id_contrato = c.id_contrato AND p2.papel = 'adjudicatario'),
-                   c.prazo_execucao,
                    (SELECT COUNT(*) FROM base_modificacoes m WHERE m.id_contrato = c.id_contrato),
                    (SELECT m.preco_alterado FROM base_modificacoes m
                     WHERE m.id_contrato = c.id_contrato AND m.preco_alterado IS NOT NULL
@@ -537,14 +601,23 @@ impl Database {
                    (SELECT m.prazo_alterado FROM base_modificacoes m
                     WHERE m.id_contrato = c.id_contrato AND m.prazo_alterado IS NOT NULL
                     ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1)
-            FROM base_contrato_partes p
-            JOIN base_contratos c ON c.id_contrato = p.id_contrato
-            WHERE p.nif = ?1 AND p.papel = ?2
-            ORDER BY COALESCE(c.data_celebracao, c.data_publicacao, '') DESC,
-                     COALESCE(c.preco_contratual, 0.0) DESC
-            LIMIT ?3
             "#
         } else {
+            "0, NULL, NULL"
+        };
+        let extra_select = if has_base_v4 {
+            r#"
+                   c.preco_base, c.preco_estimado, c.data_decisao_adjudicacao, c.data_fecho,
+                   c.tipo_fim_contrato, c.fundamentacao, c.fundamento_ajuste_direto,
+                   c.criterios_materiais, c.regime, c.tipo_mec, c.id_anuncio, c.n_anuncio,
+                   c.acordo_quadro, c.centralizado, c.compra_conjunta, c.ecologico,
+                   c.num_concorrentes, c.num_convidados, c.causas_altera_preco,
+                   c.causas_altera_prazo, c.link_pecas
+            "#
+        } else {
+            "NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL"
+        };
+        let sql = format!(
             r#"
             SELECT c.id_contrato, c.ano, c.tipo_procedimento, c.objeto,
                    c.data_celebracao, c.preco_contratual, c.preco_total_efetivo,
@@ -552,9 +625,8 @@ impl Database {
                    (SELECT COUNT(*) FROM base_contrato_partes p2
                     WHERE p2.id_contrato = c.id_contrato AND p2.papel = 'adjudicatario'),
                    c.prazo_execucao,
-                   0,
-                   NULL,
-                   NULL
+                   {mod_select},
+                   {extra_select}
             FROM base_contrato_partes p
             JOIN base_contratos c ON c.id_contrato = p.id_contrato
             WHERE p.nif = ?1 AND p.papel = ?2
@@ -562,9 +634,9 @@ impl Database {
                      COALESCE(c.preco_contratual, 0.0) DESC
             LIMIT ?3
             "#
-        };
+        );
 
-        let mut stmt = self.conn.prepare(sql)?;
+        let mut stmt = self.conn.prepare(&sql)?;
         let contratos = stmt
             .query_map(params![nif, papel, limit as i64], |r| {
                 let preco_contratual: Option<f64> = r.get(5)?;
@@ -572,9 +644,11 @@ impl Database {
                 let num_modificacoes = r.get::<_, i64>(12)? as u64;
                 let preco_alterado_final: Option<f64> = r.get(13)?;
                 let prazo_alterado_final: Option<i64> = r.get(14)?;
+                let preco_base: Option<f64> = r.get(15)?;
 
                 let (delta_preco, delta_preco_pct) =
                     compute_price_delta(preco_contratual, preco_alterado_final);
+                let variacao_vs_base_pct = compute_price_delta(preco_base, preco_contratual).1;
                 let delta_prazo_dias = match (prazo_inicial, prazo_alterado_final) {
                     (Some(ini), Some(fin)) if fin != ini => Some(fin - ini),
                     _ => None,
@@ -598,6 +672,28 @@ impl Database {
                     delta_preco_pct,
                     prazo_alterado_final,
                     delta_prazo_dias,
+                    preco_base,
+                    preco_estimado: r.get(16)?,
+                    variacao_vs_base_pct,
+                    data_decisao_adjudicacao: r.get(17)?,
+                    data_fecho: r.get(18)?,
+                    tipo_fim_contrato: r.get(19)?,
+                    fundamentacao: r.get(20)?,
+                    fundamento_ajuste_direto: r.get(21)?,
+                    criterios_materiais: r.get::<_, Option<i64>>(22)?.map(|v| v != 0),
+                    regime: r.get(23)?,
+                    tipo_mec: r.get(24)?,
+                    id_anuncio: r.get(25)?,
+                    n_anuncio: r.get(26)?,
+                    acordo_quadro: r.get(27)?,
+                    centralizado: r.get::<_, Option<i64>>(28)?.map(|v| v != 0),
+                    compra_conjunta: r.get::<_, Option<i64>>(29)?.map(|v| v != 0),
+                    ecologico: r.get::<_, Option<i64>>(30)?.map(|v| v != 0),
+                    num_concorrentes: r.get(31)?,
+                    num_convidados: r.get(32)?,
+                    causas_altera_preco: r.get(33)?,
+                    causas_altera_prazo: r.get(34)?,
+                    link_pecas: r.get(35)?,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -665,10 +761,12 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
 
-        let mut stmt = self.conn.prepare(
+        let has_mod_v4 = self.has_column("base_modificacoes", "subcontratados")?;
+        let sql_mod = if has_mod_v4 {
             r#"
             SELECT m.id_contrato, p.papel, c.objeto, m.data_modificacao, m.tipo_ato, m.fundamento,
-                   c.preco_contratual, m.preco_alterado, c.prazo_execucao, m.prazo_alterado
+                   c.preco_contratual, m.preco_alterado, c.prazo_execucao, m.prazo_alterado,
+                   m.subcontratados, m.justif_nao_escrito
             FROM base_contrato_partes p
             JOIN base_contratos c ON c.id_contrato = p.id_contrato
             JOIN base_modificacoes m ON m.id_contrato = c.id_contrato
@@ -677,8 +775,23 @@ impl Database {
             ORDER BY COALESCE(m.data_modificacao, m.data_publicacao, '') DESC,
                      ABS(COALESCE(m.preco_alterado, 0.0) - COALESCE(c.preco_contratual, 0.0)) DESC
             LIMIT ?2
-            "#,
-        )?;
+            "#
+        } else {
+            r#"
+            SELECT m.id_contrato, p.papel, c.objeto, m.data_modificacao, m.tipo_ato, m.fundamento,
+                   c.preco_contratual, m.preco_alterado, c.prazo_execucao, m.prazo_alterado,
+                   NULL, NULL
+            FROM base_contrato_partes p
+            JOIN base_contratos c ON c.id_contrato = p.id_contrato
+            JOIN base_modificacoes m ON m.id_contrato = c.id_contrato
+            WHERE p.nif = ?1
+            GROUP BY m.id, p.papel
+            ORDER BY COALESCE(m.data_modificacao, m.data_publicacao, '') DESC,
+                     ABS(COALESCE(m.preco_alterado, 0.0) - COALESCE(c.preco_contratual, 0.0)) DESC
+            LIMIT ?2
+            "#
+        };
+        let mut stmt = self.conn.prepare(sql_mod)?;
         let registos = stmt
             .query_map(params![nif, limit as i64], |r| {
                 let preco_inicial: Option<f64> = r.get(6)?;
@@ -705,6 +818,8 @@ impl Database {
                     prazo_inicial,
                     prazo_alterado,
                     delta_prazo_dias,
+                    subcontratados: r.get(10)?,
+                    justif_nao_escrito: r.get(11)?,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1372,7 +1487,21 @@ pub struct Pt2030Operation {
     pub entidade_fundo_pago: Option<f64>,
     pub operacao_fundo_aprovado_total: Option<f64>,
     pub data_inicio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_inicio_prevista: Option<String>,
     pub data_conclusao_prevista: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custo_elegivel_executado: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cofinanciamento_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objetivo_estrategico: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objetivo_especifico: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aviso_designacao: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nota_candidatura: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1396,6 +1525,14 @@ pub struct Pt2020Operation {
     pub operacao_apoio_aprovado: Option<f64>,
     pub operacao_apoio_executado: Option<f64>,
     pub data_conclusao_efetiva: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub natureza_investimento: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nuts2: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distrito: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concelho: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1425,6 +1562,8 @@ pub struct PrrProjectItem {
     pub projeto_valor_pago_total: Option<f64>,
     pub dt_inicio: Option<String>,
     pub dt_efetiva_conclusao: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nota_final_candidatura: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1472,6 +1611,10 @@ pub struct BaseModificacaoItem {
     pub prazo_inicial: Option<i64>,
     pub prazo_alterado: Option<i64>,
     pub delta_prazo_dias: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subcontratados: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub justif_nao_escrito: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1515,6 +1658,50 @@ pub struct BaseContractItem {
     pub prazo_alterado_final: Option<i64>,
     #[serde(default)]
     pub delta_prazo_dias: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preco_base: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preco_estimado: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variacao_vs_base_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_decisao_adjudicacao: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_fecho: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tipo_fim_contrato: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fundamentacao: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fundamento_ajuste_direto: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub criterios_materiais: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regime: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tipo_mec: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id_anuncio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n_anuncio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acordo_quadro: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub centralizado: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compra_conjunta: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ecologico: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_concorrentes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_convidados: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub causas_altera_preco: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub causas_altera_prazo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_pecas: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1810,5 +1997,157 @@ mod tests {
             .unwrap();
         assert_eq!(r_mod.entries.len(), 1);
         assert!((r_mod.entries[0].valor_principal - 50000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn loads_nivel1_fields_and_enriches_sede_from_pt2020_and_base() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        register_sql_helpers(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal)
+            VALUES
+                ('501373357', 'pessoa_coletiva', 'EMPRESA ALFA SA'),
+                ('504615947', 'pessoa_coletiva', 'EMPRESA BETA SA');
+            INSERT INTO entidade_nomes (nif, nome, fonte, prioridade)
+            VALUES
+                ('501373357', 'EMPRESA ALFA SA', 'base', 15),
+                ('504615947', 'EMPRESA BETA SA', 'pt2020', 30);
+            INSERT INTO prr_projetos (cd_projeto, ds_projeto, valor_aprovado, nota_final_candidatura)
+            VALUES ('PRR-1', 'Projeto Verde', 100000.0, 4.65);
+            INSERT INTO prr_entidades (cd_projeto, nif, ds_entidade, papel_entidade, valor_contratado)
+            VALUES ('PRR-1', '501373357', 'EMPRESA ALFA SA', 'Beneficiário Final', 100000.0);
+            INSERT INTO pt2030_operacoes (
+                codigo_operacao, nome, cofinanciamento_pct, custo_elegivel_executado,
+                objetivo_estrategico, objetivo_especifico, aviso_designacao, nota_candidatura,
+                data_inicio, data_inicio_prevista, fundo_aprovado
+            ) VALUES (
+                'PT2030-1', 'Inovação', 60.0, 45000.0, 'Europa mais competitiva',
+                'PMEs inovadoras', 'Aviso SI Inovação', 4.8, '2025-02-01', '2025-01-15', 60000.0
+            );
+            INSERT INTO pt2030_entidades (codigo_operacao, nif, designacao, papel, percentagem, fundo_aprovado)
+            VALUES ('PT2030-1', '501373357', 'EMPRESA ALFA SA', 'Beneficiário Principal', 100.0, 60000.0);
+            INSERT INTO pt2020_operacoes (
+                codigo_operacao, programa_fonte, designacao, natureza_investimento,
+                nif_principal, apoio_aprovado, nuts2, distrito, concelho
+            ) VALUES (
+                'PT2020-1', 'PT2020', 'Qualificação', 'Investimento produtivo',
+                '504615947', 50000.0, 'Norte', 'Braga', 'Guimarães'
+            );
+            INSERT INTO pt2020_beneficiarios (codigo_operacao, nif, designacao, percentagem, principal)
+            VALUES ('PT2020-1', '504615947', 'EMPRESA BETA SA', 100.0, 1);
+            INSERT INTO base_contratos (
+                id_contrato, ano, objeto, preco_base, preco_contratual,
+                data_decisao_adjudicacao, data_fecho, tipo_fim_contrato,
+                fundamentacao, fundamento_ajuste_direto, criterios_materiais,
+                regime, tipo_mec, id_anuncio, n_anuncio, acordo_quadro,
+                centralizado, compra_conjunta, ecologico, num_concorrentes, num_convidados,
+                causas_altera_preco, causas_altera_prazo, link_pecas
+            ) VALUES (
+                '200', 2025, 'Serviços Cloud', 100000.0, 80000.0,
+                '2025-01-10', '2025-12-31', 'Cumprimento integral',
+                'Art. 20.º CCP', 'Ausência recursos', 0,
+                'Regime geral', 'PRR Lei 30/2021', '999', '123/2025', 'AQ-1 - TI',
+                1, 0, 1, 4, 5, 'Revisão', 'Prorrogação', 'https://base.gov.pt/pecas'
+            );
+            INSERT INTO base_contrato_partes (id_contrato, nif, papel, designacao, pme, nuts_desc)
+            VALUES ('200', '501373357', 'adjudicatario', 'EMPRESA ALFA SA', 1, 'Grande Lisboa');
+            INSERT INTO base_modificacoes (
+                id_contrato, ano, data_modificacao, tipo_ato, fundamento,
+                preco_alterado, prazo_alterado, subcontratados, justif_nao_escrito
+            ) VALUES (
+                '200', 2025, '2025-06-01', 'Acordo', 'Adenda',
+                88000.0, 400, '509257585 - Subcontratada SA', 'Art. 95.º'
+            );
+            "#,
+        )
+        .unwrap();
+
+        crate::schema::finalize_canonical_and_fts(&conn).unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        // 501373357 herda sede de base_contrato_partes.nuts_desc ('Grande Lisboa')
+        let p1 = db.lookup_nif("501373357", 10).unwrap().unwrap();
+        assert_eq!(p1.sede.as_deref(), Some("Grande Lisboa"));
+        assert_eq!(p1.prr.projetos[0].nota_final_candidatura, Some(4.65));
+        let op30 = &p1.pt2030.operacoes[0];
+        assert_eq!(op30.cofinanciamento_pct, Some(60.0));
+        assert_eq!(op30.custo_elegivel_executado, Some(45000.0));
+        assert_eq!(op30.nota_candidatura, Some(4.8));
+        assert_eq!(op30.aviso_designacao.as_deref(), Some("Aviso SI Inovação"));
+        let c = &p1.portal_base.como_adjudicatario.contratos[0];
+        assert_eq!(c.preco_base, Some(100000.0));
+        assert_eq!(c.variacao_vs_base_pct, Some(-20.0));
+        assert_eq!(c.num_concorrentes, Some(4));
+        assert_eq!(c.num_convidados, Some(5));
+        assert_eq!(c.ecologico, Some(true));
+        assert_eq!(c.centralizado, Some(true));
+        assert_eq!(c.n_anuncio.as_deref(), Some("123/2025"));
+        let m = &p1.portal_base.modificacoes.registos[0];
+        assert_eq!(
+            m.subcontratados.as_deref(),
+            Some("509257585 - Subcontratada SA")
+        );
+        assert_eq!(m.justif_nao_escrito.as_deref(), Some("Art. 95.º"));
+
+        // 504615947 mantém a localização na operação PT2020 sem a confundir com a sede canónica
+        let p2 = db.lookup_nif("504615947", 10).unwrap().unwrap();
+        assert_eq!(p2.sede, None);
+        assert_eq!(
+            p2.pt2020.operacoes[0].concelho.as_deref(),
+            Some("Guimarães")
+        );
+        assert_eq!(p2.pt2020.operacoes[0].distrito.as_deref(), Some("Braga"));
+        assert_eq!(
+            p2.pt2020.operacoes[0].natureza_investimento.as_deref(),
+            Some("Investimento produtivo")
+        );
+    }
+
+    #[test]
+    fn reads_legacy_v3_database_without_nivel1_columns() {
+        let conn = Connection::open_in_memory().unwrap();
+        register_sql_helpers(&conn).unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE entidades (nif TEXT PRIMARY KEY, kind TEXT NOT NULL, nome_principal TEXT NOT NULL, cae TEXT, sede TEXT, pme INTEGER, pais TEXT);
+            CREATE TABLE entidade_nomes (nif TEXT NOT NULL, nome TEXT NOT NULL, fonte TEXT NOT NULL, prioridade INTEGER NOT NULL DEFAULT 50);
+            CREATE TABLE startups (nif TEXT PRIMARY KEY, firma TEXT NOT NULL, estatuto TEXT NOT NULL, file_date TEXT);
+            CREATE TABLE pt2030_operacoes (codigo_operacao TEXT PRIMARY KEY, nome TEXT, programa TEXT, fundo_sigla TEXT, estado TEXT, data_inicio TEXT, data_conclusao_prevista TEXT, fundo_aprovado REAL);
+            CREATE TABLE pt2030_entidades (id INTEGER PRIMARY KEY, codigo_operacao TEXT NOT NULL, nif TEXT NOT NULL, papel TEXT, percentagem REAL, valor_contratualizado REAL, fundo_aprovado REAL, fundo_executado REAL, fundo_pago REAL);
+            CREATE TABLE pt2020_operacoes (codigo_operacao TEXT PRIMARY KEY, programa_fonte TEXT NOT NULL, designacao TEXT, programa_operacional TEXT, fundo_sigla TEXT, estado TEXT, apoio_aprovado REAL, apoio_executado REAL, data_conclusao_efetiva TEXT);
+            CREATE TABLE pt2020_beneficiarios (id INTEGER PRIMARY KEY, codigo_operacao TEXT NOT NULL, nif TEXT NOT NULL, percentagem REAL, principal INTEGER);
+            CREATE TABLE prr_projetos (cd_projeto TEXT PRIMARY KEY, ds_projeto TEXT, cd_investimento TEXT, valor_aprovado REAL, valor_pago REAL, dt_inicio TEXT, dt_efetiva_conclusao TEXT);
+            CREATE TABLE prr_entidades (id INTEGER PRIMARY KEY, cd_projeto TEXT NOT NULL, nif TEXT NOT NULL, papel_entidade TEXT, valor_contratado REAL, valor_pago REAL);
+            CREATE TABLE prr_contratualizacao (id INTEGER PRIMARY KEY, cd_contrato TEXT, ds_contrato TEXT, cd_investimento TEXT, nif TEXT NOT NULL, dt_assinatura TEXT, montante_contratualizado REAL, valor_transferido REAL, valor_pago REAL, estado TEXT);
+            CREATE TABLE base_entidades_resumo (nif TEXT PRIMARY KEY, num_contratos INTEGER, tot_adjudicatario INTEGER, tot_valor_adjudicatario REAL, tot_adjudicante INTEGER, tot_valor_adjudicante REAL);
+            CREATE TABLE base_contratos (id_contrato TEXT PRIMARY KEY, ano INTEGER, tipo_procedimento TEXT, objeto TEXT, data_celebracao TEXT, data_publicacao TEXT, preco_contratual REAL, preco_total_efetivo REAL, estado TEXT, cpv TEXT, prazo_execucao INTEGER, prr_linked INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE base_contrato_partes (id INTEGER PRIMARY KEY, id_contrato TEXT NOT NULL, nif TEXT NOT NULL, papel TEXT NOT NULL);
+            CREATE TABLE base_modificacoes (id INTEGER PRIMARY KEY, id_contrato TEXT NOT NULL, ano INTEGER, data_modificacao TEXT, data_publicacao TEXT, tipo_ato TEXT, fundamento TEXT, preco_alterado REAL, prazo_alterado INTEGER);
+            CREATE TABLE subvencoes (id INTEGER PRIMARY KEY, ano INTEGER NOT NULL, tipo TEXT NOT NULL, nif_concedente TEXT, nome_concedente TEXT, nif_beneficiario TEXT, valor REAL, data_decisao TEXT, finalidade TEXT);
+            CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO entidades VALUES ('501373357', 'pessoa_coletiva', 'EMPRESA LEGACY', NULL, NULL, NULL, 'Portugal');
+            INSERT INTO base_contratos VALUES ('1', 2025, 'Ajuste direto', 'Serviço', '2025-01-01', '2025-01-02', 5000.0, NULL, NULL, NULL, 30, 0);
+            INSERT INTO base_contrato_partes VALUES (1, '1', '501373357', 'adjudicatario');
+            "#,
+        )
+        .unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+        let prof = db.lookup_nif("501373357", 10).unwrap().unwrap();
+        assert_eq!(prof.portal_base.como_adjudicatario.contratos.len(), 1);
+        assert_eq!(
+            prof.portal_base.como_adjudicatario.contratos[0].preco_base,
+            None
+        );
     }
 }

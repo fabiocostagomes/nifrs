@@ -505,7 +505,7 @@
       }
       return html + records("Projetos", prr.projetos, x => {
         const partial = x.entidade_valor_contratado > 0 && x.entidade_valor_contratado < x.projeto_valor_aprovado_total;
-        return record(x.cd_projeto, x.ds_projeto, [x.papel_entidade], [
+        return record(x.cd_projeto, x.ds_projeto, [x.papel_entidade, x.nota_final_candidatura != null && "Nota " + num(x.nota_final_candidatura)], [
           ["Entidade · contratado", eur(x.entidade_valor_contratado)], ["Entidade · pago", eur(x.entidade_valor_pago)],
           ["Projeto · aprovado", eur(x.projeto_valor_aprovado_total)], ["Projeto · pago", eur(x.projeto_valor_pago_total)]
         ], dated(x.dt_inicio, "Início") + dated(x.dt_efetiva_conclusao, "Conclusão") + (partial ? tag("Possível consórcio · valor parcial") : ""));
@@ -524,7 +524,12 @@
         ["Fundo executado", eur(p.entidade_fundo_executado_total)],
         ["Fundo pago", eur(p.entidade_fundo_pago_total)]
       ]) + records("Operações PT2030", p.operacoes, op =>
-        record(op.codigo_operacao, op.nome, [op.papel, op.fundo_sigla, op.estado, op.programa], [
+        record(op.codigo_operacao, op.nome, [
+          op.papel, op.fundo_sigla, op.estado, op.programa,
+          op.objetivo_especifico || op.objetivo_estrategico,
+          op.cofinanciamento_pct != null && "Cofinanciamento " + percent(op.cofinanciamento_pct),
+          op.nota_candidatura != null && "Nota " + num(op.nota_candidatura)
+        ], [
           ["Entidade · aprovado", eur(op.entidade_fundo_aprovado)],
           ["Entidade · pago", eur(op.entidade_fundo_pago)],
           ["Operação · aprovado", eur(op.operacao_fundo_aprovado_total)]
@@ -536,7 +541,10 @@
         ["Quota aprovada estimada", eur(p.apoio_aprovado_proporcional_estimado)],
         ["Quota executada estimada", eur(p.apoio_executado_proporcional_estimado)]
       ]) + records("Operações PT2020 / MAR2020", p.operacoes, op =>
-        record(join([op.programa_fonte, op.codigo_operacao]), op.designacao, [op.programa_operacional, op.fundo_sigla, op.estado], [
+        record(join([op.programa_fonte, op.codigo_operacao]), op.designacao, [
+          op.programa_operacional, op.fundo_sigla, op.estado, op.natureza_investimento,
+          op.concelho || op.distrito || op.nuts2
+        ], [
           ["Operação · aprovado", eur(op.operacao_apoio_aprovado)],
           ["Operação · executado", eur(op.operacao_apoio_executado)]
         ], share(op)), p.total_operacoes);
@@ -559,7 +567,7 @@
             (item.delta_prazo_dias != null ? tag((item.delta_prazo_dias >= 0 ? "+" : "") + num(item.delta_prazo_dias) + "d prazo") : "") +
             (item.delta_preco != null ? `<strong>${eur(item.delta_preco)}</strong>` : "");
           return record(join(["#" + item.id_contrato, date(item.data_modificacao), item.papel]),
-            item.objeto, [item.tipo_ato, item.fundamento],
+            item.objeto, [item.tipo_ato, item.fundamento, item.subcontratados && "Subcontratados: " + item.subcontratados],
             [
               ["Preço inicial", eur(item.preco_inicial)],
               ["Preço alterado", eur(item.preco_alterado)]
@@ -577,8 +585,16 @@
         </div>` + values([["Valor total dos contratos", eur(bucket.valor_total_contratos_no_periodo)]]) +
         records("Contratos detalhados", bucket.contratos, c =>
           record(join(["#" + c.id_contrato, date(c.data_celebracao) || c.ano]), c.objeto,
-            [c.tipo_procedimento, c.estado, c.cpv && "CPV " + c.cpv], [],
+            [
+              c.tipo_procedimento, c.estado, c.cpv && "CPV " + c.cpv,
+              c.preco_base != null && "Base " + eur(c.preco_base) + (c.variacao_vs_base_pct != null ? " (" + (c.variacao_vs_base_pct >= 0 ? "+" : "") + num(c.variacao_vs_base_pct) + " %)" : ""),
+              c.num_concorrentes != null && num(c.num_concorrentes) + " conc.",
+              c.num_convidados != null && num(c.num_convidados) + " conv.",
+              c.fundamento_ajuste_direto,
+              c.tipo_mec || c.regime
+            ], [],
             (c.prr_linked ? tag("PRR") : "") +
+            (c.ecologico ? tag("Ecológico") : "") +
             (c.num_adjudicatarios > 1 ? tag("Consórcio · " + num(c.num_adjudicatarios)) : "") +
             (c.delta_preco_pct != null ? tag("Mod " + (c.delta_preco_pct >= 0 ? "+" : "") + num(c.delta_preco_pct) + " %") : "") +
             (c.delta_prazo_dias != null ? tag((c.delta_prazo_dias >= 0 ? "+" : "") + num(c.delta_prazo_dias) + "d") : "") +

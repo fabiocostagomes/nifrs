@@ -595,8 +595,11 @@ fn build_prr_lines(p: &EntityProfile) -> Vec<Line<'static>> {
                 }),
             ),
             Span::raw(format!(
-                "  |  Início: {}",
-                proj.dt_inicio.as_deref().unwrap_or("-")
+                "  |  Início: {}{}",
+                proj.dt_inicio.as_deref().unwrap_or("-"),
+                proj.nota_final_candidatura
+                    .map(|n| format!("  |  Nota: {n:.2}"))
+                    .unwrap_or_default()
             )),
         ]));
     }
@@ -662,11 +665,17 @@ fn build_pt2030_lines(p: &EntityProfile) -> Vec<Line<'static>> {
                     .add_modifier(Modifier::BOLD),
             ),
             Span::raw(format!(
-                " (pago: {})  |  Fundo total operação: {}  |  {} [{}]",
+                " (pago: {})  |  Fundo total operação: {}  |  {} [{}]{}{}",
                 fmt_eur(op.entidade_fundo_pago.unwrap_or(0.0)),
                 fmt_eur(op.operacao_fundo_aprovado_total.unwrap_or(0.0)),
                 op.fundo_sigla.as_deref().unwrap_or("-"),
                 op.estado.as_deref().unwrap_or("-"),
+                op.cofinanciamento_pct
+                    .map(|v| format!("  |  Cofin: {v:.0}%"))
+                    .unwrap_or_default(),
+                op.nota_candidatura
+                    .map(|n| format!("  |  Nota: {n:.2}"))
+                    .unwrap_or_default(),
             )),
         ]));
     }
@@ -731,13 +740,21 @@ fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'static>> {
         ));
         lines.push(Line::from(head));
 
+        let geo = op
+            .concelho
+            .as_deref()
+            .or(op.distrito.as_deref())
+            .or(op.nuts2.as_deref())
+            .map(|g| format!(" | {g}"))
+            .unwrap_or_default();
         lines.push(Line::from(format!(
-            "    Apoio operação: {} (executado: {}) | {} | {} [{}]",
+            "    Apoio operação: {} (executado: {}) | {} | {} [{}]{}",
             fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
             fmt_eur(op.operacao_apoio_executado.unwrap_or(0.0)),
             op.fundo_sigla.as_deref().unwrap_or("-"),
             op.programa_operacional.as_deref().unwrap_or("-"),
             op.estado.as_deref().unwrap_or("-"),
+            geo,
         )));
     }
     lines
@@ -861,13 +878,31 @@ fn build_base_lines(p: &EntityProfile, role: BaseRoleFilter) -> Vec<Line<'static
         head.push(Span::raw(c.objeto.as_deref().unwrap_or("-").to_string()));
         lines.push(Line::from(head));
 
+        let mut meta_parts = vec![
+            c.tipo_procedimento.as_deref().unwrap_or("-").to_string(),
+            format!("CPV: {}", c.cpv.as_deref().unwrap_or("-")),
+        ];
+        if let Some(pb) = c.preco_base {
+            let var = c
+                .variacao_vs_base_pct
+                .map(|v| format!(" ({v:+.1}%)"))
+                .unwrap_or_default();
+            meta_parts.push(format!("Base: {}{var}", fmt_eur(pb)));
+        }
+        if let Some(n) = c.num_concorrentes {
+            meta_parts.push(format!("{n} conc."));
+        }
+        if let Some(n) = c.num_convidados {
+            meta_parts.push(format!("{n} conv."));
+        }
+        if c.ecologico == Some(true) {
+            meta_parts.push("Ecológico".to_string());
+        }
+        if let Some(est) = c.estado.as_deref().filter(|s| !s.is_empty()) {
+            meta_parts.push(format!("Estado: {est}"));
+        }
         lines.push(Line::from(Span::styled(
-            format!(
-                "    {} | CPV: {} | Estado: {}",
-                c.tipo_procedimento.as_deref().unwrap_or("-"),
-                c.cpv.as_deref().unwrap_or("-"),
-                c.estado.as_deref().unwrap_or("-"),
-            ),
+            format!("    {}", meta_parts.join(" | ")),
             Style::default().fg(Color::DarkGray),
         )));
     }
@@ -924,6 +959,12 @@ fn build_base_lines(p: &EntityProfile, role: BaseRoleFilter) -> Vec<Line<'static
                 lines.push(Line::from(Span::styled(
                     format!("    {fund}"),
                     Style::default().fg(Color::Gray),
+                )));
+            }
+            if let Some(sub) = item.subcontratados.as_deref() {
+                lines.push(Line::from(Span::styled(
+                    format!("    Subcontratados: {sub}"),
+                    Style::default().fg(Color::DarkGray),
                 )));
             }
         }
@@ -1206,7 +1247,14 @@ mod tests {
                     entidade_fundo_pago: Some(10_000.0),
                     operacao_fundo_aprovado_total: Some(200_000.0),
                     data_inicio: Some("2024-01-01".into()),
+                    data_inicio_prevista: Some("2024-01-01".into()),
                     data_conclusao_prevista: Some("2026-12-31".into()),
+                    custo_elegivel_executado: Some(40_000.0),
+                    cofinanciamento_pct: Some(50.0),
+                    objetivo_estrategico: Some("Europa mais competitiva".into()),
+                    objetivo_especifico: Some("Inovação PME".into()),
+                    aviso_designacao: Some("Aviso Inovação".into()),
+                    nota_candidatura: Some(4.5),
                 }],
             },
             pt2020: Pt2020Summary {
@@ -1225,6 +1273,10 @@ mod tests {
                     operacao_apoio_aprovado: Some(30_000.0),
                     operacao_apoio_executado: Some(30_000.0),
                     data_conclusao_efetiva: Some("2022-05-01".into()),
+                    natureza_investimento: Some("Investimento produtivo".into()),
+                    nuts2: Some("Norte".into()),
+                    distrito: Some("Braga".into()),
+                    concelho: Some("Terras de Bouro".into()),
                 }],
             },
             prr: PrrSummary {
@@ -1245,6 +1297,7 @@ mod tests {
                     projeto_valor_pago_total: Some(250_000.0),
                     dt_inicio: Some("2024-01-01".into()),
                     dt_efetiva_conclusao: None,
+                    nota_final_candidatura: Some(4.7),
                 }],
                 contratualizacao: vec![],
             },
@@ -1277,6 +1330,28 @@ mod tests {
                         delta_preco_pct: Some(25.0),
                         prazo_alterado_final: Some(120),
                         delta_prazo_dias: Some(30),
+                        preco_base: Some(25_000.0),
+                        preco_estimado: None,
+                        variacao_vs_base_pct: Some(-20.0),
+                        data_decisao_adjudicacao: Some("2026-01-05".into()),
+                        data_fecho: None,
+                        tipo_fim_contrato: None,
+                        fundamentacao: Some("Art. 20.º CCP".into()),
+                        fundamento_ajuste_direto: None,
+                        criterios_materiais: Some(false),
+                        regime: Some("Regime geral".into()),
+                        tipo_mec: None,
+                        id_anuncio: Some("1001".into()),
+                        n_anuncio: Some("10/2026".into()),
+                        acordo_quadro: None,
+                        centralizado: Some(false),
+                        compra_conjunta: Some(false),
+                        ecologico: Some(true),
+                        num_concorrentes: Some(3),
+                        num_convidados: None,
+                        causas_altera_preco: None,
+                        causas_altera_prazo: None,
+                        link_pecas: None,
                     }],
                 },
                 como_adjudicante: BaseRoleContracts {
@@ -1303,6 +1378,8 @@ mod tests {
                         prazo_inicial: Some(90),
                         prazo_alterado: Some(120),
                         delta_prazo_dias: Some(30),
+                        subcontratados: Some("509257585 - Subcontratada SA".into()),
+                        justif_nao_escrito: None,
                     }],
                 },
             },

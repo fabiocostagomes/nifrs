@@ -186,6 +186,40 @@ pub fn normalize_header(raw: &str) -> String {
         .to_lowercase()
 }
 
+/// Remove eventuais NIFs de pessoas singulares (9 dígitos válidos Mod 11 de prefixo singular/ENI)
+/// que surjam incidentalmente em campos de texto livre (ex.: justificações ou designações no BASE).
+///
+/// Mantém intactos NIFs de pessoas coletivas/entidades públicas e números de 9 dígitos que não
+/// sejam NIFs pessoais válidos (ex.: códigos de procedimento ou referências).
+pub fn redact_personal_nifs_in_text(raw: &str) -> String {
+    if !raw.bytes().any(|b| b.is_ascii_digit()) {
+        return raw.to_string();
+    }
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            let token = &raw[start..i];
+            if token.len() == 9 && parse_collective_nif(token) == NifParseOutcome::FilteredPersonal
+            {
+                out.push_str("[NIF-RGPD]");
+            } else {
+                out.push_str(token);
+            }
+        } else {
+            let ch = raw[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +266,19 @@ mod tests {
         assert_eq!(
             parse_collective_nif("215123140"),
             NifParseOutcome::FilteredPersonal
+        );
+    }
+
+    #[test]
+    fn redacts_incidental_personal_nifs_in_free_text_only() {
+        assert_eq!(
+            redact_personal_nifs_in_text("Ajuste direto NIF 215123140 vs coletivo 509257585"),
+            "Ajuste direto NIF [NIF-RGPD] vs coletivo 509257585"
+        );
+        // Número de 10 dígitos ou 9 dígitos com checksum inválido não é alterado
+        assert_eq!(
+            redact_personal_nifs_in_text("Ref 2151231401 e código 215123141"),
+            "Ref 2151231401 e código 215123141"
         );
     }
 

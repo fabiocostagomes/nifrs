@@ -28,10 +28,17 @@ pub fn ingest_pt2030_operacoes(conn: &mut Connection, path: &Path) -> Result<Ing
     let i_cae_des = col_idx(&h, &["Designação CAE da Operação"]);
     let i_estado = col_idx(&h, &["Designação do estado da Operação"]);
     let i_aviso = col_idx(&h, &["Código do Aviso da operação"]);
+    let i_aviso_des = col_idx(&h, &["Designação do aviso"]);
+    let i_obj_est = col_idx(&h, &["Designação do Objetivo Estratégico"]);
+    let i_obj_esp = col_idx(&h, &["Designação do Objetivo Específico"]);
+    let i_cofin = col_idx(&h, &["Percentagem do Cofinanciamento"]);
+    let i_nota = col_idx(&h, &["Nota final de candidatura"]);
     let i_dt_ini = col_idx(&h, &["Data de Inicio Efetiva", "Data de Inicio Prevista"]);
+    let i_dt_ini_prev = col_idx(&h, &["Data de Inicio Prevista"]);
     let i_dt_prev = col_idx(&h, &["Data de Conclusão Prevista"]);
     let i_dt_efet = col_idx(&h, &["Data de Conclusão Efetiva"]);
     let i_custo = col_idx(&h, &["Custo Total Elegível Aprovado"]);
+    let i_custo_exe = col_idx(&h, &["Custo Total Elegível Executado"]);
     let i_f_apr = col_idx(&h, &["Fundo Aprovado"]);
     let i_f_exe = col_idx(&h, &["Fundo Executado"]);
     let i_f_pag = col_idx(&h, &["Fundo Pago"]);
@@ -44,9 +51,14 @@ pub fn ingest_pt2030_operacoes(conn: &mut Connection, path: &Path) -> Result<Ing
             INSERT OR REPLACE INTO pt2030_operacoes (
                 codigo_operacao, nome, programa, fundo_sigla, area_tematica, modalidade,
                 cae_codigo, cae_designacao, estado, aviso_codigo, data_inicio,
-                data_conclusao_prevista, data_conclusao_efetiva, custo_elegivel_aprovado,
+                data_inicio_prevista, data_conclusao_prevista, data_conclusao_efetiva,
+                custo_elegivel_aprovado, custo_elegivel_executado, cofinanciamento_pct,
+                objetivo_estrategico, objetivo_especifico, aviso_designacao, nota_candidatura,
                 fundo_aprovado, fundo_executado, fundo_pago
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+                ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24
+            )
             "#,
         )?;
 
@@ -67,9 +79,16 @@ pub fn ingest_pt2030_operacoes(conn: &mut Connection, path: &Path) -> Result<Ing
                 cell_to_opt_string(row, i_estado),
                 cell_to_opt_string(row, i_aviso),
                 cell_to_opt_date(row, i_dt_ini),
+                cell_to_opt_date(row, i_dt_ini_prev),
                 cell_to_opt_date(row, i_dt_prev),
                 cell_to_opt_date(row, i_dt_efet),
                 cell_to_opt_f64(row, i_custo),
+                cell_to_opt_f64(row, i_custo_exe),
+                cell_to_opt_f64(row, i_cofin),
+                cell_to_opt_string(row, i_obj_est),
+                cell_to_opt_string(row, i_obj_esp),
+                cell_to_opt_string(row, i_aviso_des),
+                cell_to_opt_f64(row, i_nota).filter(|v| *v > 0.0),
                 cell_to_opt_f64(row, i_f_apr),
                 cell_to_opt_f64(row, i_f_exe),
                 cell_to_opt_f64(row, i_f_pag),

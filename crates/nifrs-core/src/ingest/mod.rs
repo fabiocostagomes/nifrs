@@ -73,6 +73,8 @@ enum SourceJob {
     Pt2020Operacoes,
     Mar2020Operacoes,
     Pt2020Beneficiarios,
+    Pt2020Regionalizadas,
+    Mar2020Regionalizadas,
     PrrProjetos,
     PrrEntidades,
     PrrContratualizacao,
@@ -137,6 +139,12 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
             }
             SourceJob::Pt2020Beneficiarios => {
                 pt2020::ingest_pt2020_beneficiarios(&mut conn, &item.path)?
+            }
+            SourceJob::Pt2020Regionalizadas => {
+                pt2020::ingest_pt2020_regionalizadas(&mut conn, &item.path, "PT2020")?
+            }
+            SourceJob::Mar2020Regionalizadas => {
+                pt2020::ingest_pt2020_regionalizadas(&mut conn, &item.path, "MAR2020")?
             }
             SourceJob::PrrProjetos => prr::ingest_prr_projetos(&mut conn, &item.path)?,
             SourceJob::PrrEntidades => prr::ingest_prr_entidades(&mut conn, &item.path)?,
@@ -318,6 +326,30 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
             "pt2020_beneficiarios.xlsx",
         ),
     )?;
+    if let Ok(r_reg) = pick_resource(&ds, Some("xlsx"), Some("regionalizadas-pt2020")) {
+        push_res(
+            SourceJob::Pt2020Regionalizadas,
+            build_resolved(
+                "pt2020_regionalizadas",
+                "AD&C",
+                &ds,
+                r_reg,
+                "pt2020_regionalizadas.xlsx",
+            ),
+        )?;
+    }
+    if let Ok(r_mreg) = pick_resource(&ds, Some("xlsx"), Some("regionalizadas-mar2020")) {
+        push_res(
+            SourceJob::Mar2020Regionalizadas,
+            build_resolved(
+                "mar2020_regionalizadas",
+                "AD&C",
+                &ds,
+                r_mreg,
+                "mar2020_regionalizadas.xlsx",
+            ),
+        )?;
+    }
 
     // 4. PRR
     let ds = fetch_dataset(&client, slugs::PRR_PROJETOS)?;
@@ -560,6 +592,22 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         slugs::PT2020_ALL,
         "cc-by",
         "pt2020_beneficiarios.xlsx",
+    )?;
+    try_add(
+        SourceJob::Pt2020Regionalizadas,
+        "pt2020_regionalizadas",
+        "AD&C",
+        slugs::PT2020_ALL,
+        "cc-by",
+        "pt2020_regionalizadas.xlsx",
+    )?;
+    try_add(
+        SourceJob::Mar2020Regionalizadas,
+        "mar2020_regionalizadas",
+        "AD&C",
+        slugs::PT2020_ALL,
+        "cc-by",
+        "mar2020_regionalizadas.xlsx",
     )?;
     try_add(
         SourceJob::PrrProjetos,
