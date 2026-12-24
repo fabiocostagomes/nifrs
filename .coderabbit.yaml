@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v3.json
+version: 3
+language: pt-PT
+reviews:
+  behavior:
+    profile: chill
+    path_filters:
+      - "!data/**"
+      - "!cache/**"
+      - "!target/**"
+      - "!**/*.sqlite"
+      - "!**/*.sqlite-*"
+      - "!**/*.zst"
+      - "!**/*.zip"
+      - "!**/*.xlsx"
+      - "!**/*.ods"
+      - "!**/*.csv"
+      - "!**/*.parquet"
+  auto_review:
+    enabled: true
+    drafts: false
+    incremental_review: true
+  tools:
+    clippy:
+      enabled: true

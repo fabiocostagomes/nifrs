@@ -85,6 +85,22 @@ Endpoints JSON (com CORS ativo):
 
 Por desenho, o `nifrs` destina-se exclusivamente à consulta de **pessoas coletivas e entidades públicas** (NIFs portugueses válidos iniciados por `5`, `6`, `71`/`72`/`77`/`78`/`79` e `90`/`91`/`98`/`99`). Todos os NIFs de pessoas singulares / Empresários em Nome Individual (`1`, `2`, `3`, `45`, `70`/`74`/`75`, `8`) são excluídos automaticamente durante a ingestão e rejeitados na consulta.
 
+## Revisão de código
+
+Os pull requests contra `main` são revistos pelo [CodeRabbit](https://www.coderabbit.ai/). Enquanto o repositório tiver menos de 10 estrelas, o review **não arranca sozinho**. Quem abrir o pull request, incluindo agentes, deve comentar:
+
+```
+@coderabbitai review
+```
+
+Para rever o pull request inteiro de novo:
+
+```
+@coderabbitai full review
+```
+
+Os reviews saem em português de Portugal. O Clippy continua a correr no CI.
+
 ## Roadmap
 
 Consulta o [ROADMAP.md](./ROADMAP.md) e o levantamento técnico das fontes em [docs/phase0-fontes.md](./docs/phase0-fontes.md).

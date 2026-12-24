@@ -1,0 +1,22 @@
+---
+description: Pedir review do CodeRabbit em cada pull request do nifrs
+alwaysApply: true
+---
+
+# CodeRabbit nos pull requests
+
+Enquanto o repositório tiver menos de 10 estrelas, o CodeRabbit não revê sozinho.
+
+Sempre que abrires ou atualizares um pull request contra `main`, publica neste PR um comentário com exatamente:
+
+```
+@coderabbitai review
+```
+
+Para uma revisão completa do PR:
+
+```
+@coderabbitai full review
+```
+
+Um comando por comentário, sozinho na linha. Não uses estes comandos em issues nem em PRs draft, salvo pedido explícito.
