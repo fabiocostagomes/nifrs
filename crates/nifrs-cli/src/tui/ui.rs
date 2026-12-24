@@ -90,7 +90,7 @@ fn render_results_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
 
     if app.hits.is_empty() {
         let msg = if app.query.trim().is_empty() {
-            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos:\n  /       Pesquisar\n  1..7    Separadores\n  7       Ver fontes locais"
+            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos:\n  /       Pesquisar\n  1..8    Separadores\n  8       Ver fontes locais"
         } else {
             "Nenhuma entidade coletiva ou pública encontrada."
         };
@@ -200,7 +200,7 @@ fn render_detail_pane(frame: &mut Frame<'_>, app: &App, area: Rect) {
 
     let Some(profile) = &app.profile else {
         let p = Paragraph::new(
-            "Selecione uma entidade à esquerda para consultar PRR, PT2030, PT2020/MAR2020, Portal BASE, Subvenções IGF e Startup Portugal.",
+            "Selecione uma entidade à esquerda para consultar PRR, PT2030, PT2020/MAR2020, Portal BASE, Subvenções IGF, Benefícios Fiscais AT e Startup Portugal.",
         )
         .style(Style::default().fg(Color::DarkGray))
         .wrap(Wrap { trim: true })
@@ -221,6 +221,7 @@ fn render_detail_pane(frame: &mut Frame<'_>, app: &App, area: Rect) {
         DetailTab::Pt2020 => build_pt2020_lines(profile),
         DetailTab::Base => build_base_lines(profile, app.base_role),
         DetailTab::Igf => build_igf_lines(profile),
+        DetailTab::BeneficiosFiscais => build_bf_lines(profile),
         DetailTab::Fontes => unreachable!(),
     };
 
@@ -459,6 +460,34 @@ fn build_resumo_lines(p: &EntityProfile) -> Vec<Line<'static>> {
                 p.subvencoes.total_concedidas,
                 fmt_eur(p.subvencoes.valor_total_concedido)
             )));
+        }
+    }
+    lines.push(Line::from(""));
+
+    // Benefícios Fiscais AT
+    lines.push(section_header(
+        "Benefícios Fiscais — AT (Art.º 15.º-A do EBF)",
+    ));
+    if p.beneficios_fiscais.total_registos == 0 {
+        lines.push(Line::from(Span::styled(
+            "  Sem benefícios fiscais publicados pela AT.",
+            Style::default().fg(Color::DarkGray),
+        )));
+    } else {
+        let bf = &p.beneficios_fiscais;
+        let impostos: Vec<String> = bf
+            .totais_por_imposto
+            .iter()
+            .map(|i| format!("{}: {}", i.imposto, fmt_eur(i.valor_total)))
+            .collect();
+        lines.push(Line::from(format!(
+            "  Total líquido: {} em {} registos ({} ano(s))",
+            fmt_eur(bf.valor_total),
+            bf.total_registos,
+            bf.anos_abrangidos.len()
+        )));
+        if !impostos.is_empty() {
+            lines.push(Line::from(format!("  Impostos: {}", impostos.join(" | "))));
         }
     }
 
@@ -878,6 +907,129 @@ fn build_igf_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     lines
 }
 
+fn build_bf_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+    let bf = &p.beneficios_fiscais;
+    let mut lines = vec![section_header(
+        "Benefícios Fiscais — Autoridade Tributária (Art.º 15.º-A do EBF)",
+    )];
+    if bf.total_registos == 0 {
+        lines.push(Line::from(Span::styled(
+            "Sem benefícios fiscais publicados pela AT para esta entidade.",
+            Style::default().fg(Color::DarkGray),
+        )));
+        return lines;
+    }
+
+    lines.push(Line::from(vec![
+        Span::raw("Total líquido acumulado: "),
+        Span::styled(
+            fmt_eur(bf.valor_total),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(format!(
+            "  ({} registos em {} ano(s))",
+            bf.total_registos,
+            bf.anos_abrangidos.len()
+        )),
+    ]));
+    lines.push(Line::from(""));
+
+    if !bf.totais_por_imposto.is_empty() {
+        lines.push(section_header("Totais por Imposto"));
+        for i in &bf.totais_por_imposto {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  • {:<5} ", i.imposto),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(format!(
+                    "{}  ({} registos)",
+                    fmt_eur(i.valor_total),
+                    i.num_registos
+                )),
+            ]));
+        }
+        lines.push(Line::from(""));
+    }
+
+    if !bf.totais_por_ano.is_empty() {
+        lines.push(section_header("Evolução Anual"));
+        for a in &bf.totais_por_ano {
+            let mut spans = vec![
+                Span::styled(
+                    format!("  • {}  ", a.ano),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(format!(
+                    "{}  ({} registos)",
+                    fmt_eur(a.valor_total),
+                    a.num_registos
+                )),
+            ];
+            if a.retgs == Some(true) {
+                spans.push(Span::styled(
+                    "  [RETGS]",
+                    Style::default()
+                        .fg(Color::LightMagenta)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+            lines.push(Line::from(spans));
+        }
+        lines.push(Line::from(""));
+    }
+
+    lines.push(section_header("Detalhe dos Benefícios Fiscais"));
+    for b in &bf.registos {
+        let imp = match &b.sub_imposto {
+            Some(sub) => format!("{}/{}", b.imposto, sub),
+            None => b.imposto.clone(),
+        };
+        let val_color = if b.valor < 0.0 {
+            Color::LightRed
+        } else {
+            Color::Green
+        };
+        let mut head = vec![
+            Span::styled(
+                format!("▸ [{} · {}] ", b.ano, imp),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                fmt_eur(b.valor),
+                Style::default().fg(val_color).add_modifier(Modifier::BOLD),
+            ),
+        ];
+        if let Some(cat) = &b.categoria {
+            head.push(Span::styled(
+                format!("  [{cat}]"),
+                Style::default().fg(Color::Cyan),
+            ));
+        }
+        if b.retgs == Some(true) {
+            head.push(Span::styled(
+                " [RETGS]",
+                Style::default().fg(Color::LightMagenta),
+            ));
+        }
+        lines.push(Line::from(head));
+        lines.push(Line::from(Span::styled(
+            format!("    {}", b.beneficio),
+            Style::default().fg(Color::Gray),
+        )));
+    }
+
+    lines
+}
+
 fn build_sources_lines(app: &App) -> Vec<Line<'static>> {
     let st = &app.status;
     let mut lines = vec![
@@ -921,7 +1073,7 @@ fn render_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
         ))
     } else {
         Line::from(Span::styled(
-            " Fontes: dados.gov.pt (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal) · Apenas pessoas coletivas/públicas",
+            " Fontes: dados.gov.pt & AT (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal, AT) · Apenas pessoas coletivas/públicas",
             Style::default().fg(Color::DarkGray),
         ))
     };
@@ -929,7 +1081,7 @@ fn render_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let help = if app.focus == Focus::Search {
         " [PESQUISA] Esc/Enter: navegar resultados · Tab: mudar separador · Ctrl+C: sair"
     } else {
-        " /: pesquisar · ↑/↓: navegar · Enter: focar scroll · 1-7/←/→: separadores · a: alternar papel BASE · e: JSON · c: CSV · q: sair"
+        " /: pesquisar · ↑/↓: navegar · Enter: focar scroll · 1-8/←/→: separadores · a: alternar papel BASE · e: JSON · c: CSV · q: sair"
     };
     let line2 = Line::from(Span::styled(help, Style::default().fg(Color::Cyan)));
 
@@ -1068,6 +1220,42 @@ mod tests {
                     finalidade: Some("Inovação".into()),
                 }],
             },
+            beneficios_fiscais: BeneficiosFiscaisSummary {
+                total_registos: 2,
+                valor_total: 12_500.0,
+                anos_abrangidos: vec![2025],
+                totais_por_ano: vec![BeneficioFiscalAnoTotal {
+                    ano: 2025,
+                    num_registos: 2,
+                    valor_total: 12_500.0,
+                    retgs: Some(false),
+                }],
+                totais_por_imposto: vec![BeneficioFiscalImpostoTotal {
+                    imposto: "IRC".into(),
+                    num_registos: 2,
+                    valor_total: 12_500.0,
+                }],
+                registos: vec![
+                    BeneficioFiscalItem {
+                        ano: 2025,
+                        imposto: "IRC".into(),
+                        sub_imposto: None,
+                        categoria: Some("Deduções à Coleta".into()),
+                        beneficio: "RFAI — Regime Fiscal de Apoio ao Investimento".into(),
+                        valor: 15_000.0,
+                        retgs: Some(false),
+                    },
+                    BeneficioFiscalItem {
+                        ano: 2025,
+                        imposto: "IRC".into(),
+                        sub_imposto: None,
+                        categoria: Some("Correção Art.º 92.º CIRC".into()),
+                        beneficio: "Resultado da liquidação (Art.º 92.º do CIRC)".into(),
+                        valor: -2_500.0,
+                        retgs: Some(false),
+                    },
+                ],
+            },
             built_at: Some("2026-12-24T14:00:00Z".into()),
         };
 
@@ -1100,7 +1288,7 @@ mod tests {
     }
 
     #[test]
-    fn renders_all_seven_tabs_headlessly() {
+    fn renders_all_eight_tabs_headlessly() {
         let backend = TestBackend::new(120, 35);
         let mut terminal = Terminal::new(backend).unwrap();
         let mut app = sample_app();

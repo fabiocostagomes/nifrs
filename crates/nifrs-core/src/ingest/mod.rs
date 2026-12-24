@@ -1,3 +1,4 @@
+pub mod at_bf;
 pub mod base;
 pub mod common;
 pub mod igf;
@@ -14,7 +15,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{
-    ResolvedResource, build_resolved, fetch_dataset, is_explicit_open_license, pick_resource, slugs,
+    ResolvedResource, at_bf_url_and_filename, build_resolved, fetch_dataset,
+    is_explicit_open_license, pick_resource, slugs,
 };
 use crate::error::Result;
 use crate::http::{DadosGovClient, sha256_file};
@@ -32,6 +34,8 @@ pub struct BuildOptions {
     pub base_years: Vec<u16>,
     /// Anos de Subvenções & Doações da IGF a incluir (default: 2020..=2025).
     pub igf_years: Vec<u16>,
+    /// Anos de Benefícios Fiscais da AT a incluir (default: 2019..=2025; suporta também 2015..=2018).
+    pub bf_years: Vec<u16>,
     /// Se `true`, exclui datasets cuja licença na API seja `notspecified`.
     pub only_explicit_licenses: bool,
 }
@@ -44,6 +48,7 @@ impl Default for BuildOptions {
             from_source: true,
             base_years: vec![2024, 2025, 2026],
             igf_years: vec![2020, 2021, 2022, 2023, 2024, 2025],
+            bf_years: vec![2019, 2020, 2021, 2022, 2023, 2024, 2025],
             only_explicit_licenses: false,
         }
     }
@@ -76,6 +81,7 @@ enum SourceJob {
     BaseContratos(u16),
     IgfSubvencoes(u16),
     IgfDoacoes(u16),
+    AtBeneficiosFiscais(u16),
 }
 
 struct PlannedFile {
@@ -149,6 +155,9 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
             SourceJob::IgfDoacoes(year) => {
                 igf::ingest_igf_ods(&mut conn, &item.path, year, "doacao")?
             }
+            SourceJob::AtBeneficiosFiscais(year) => {
+                at_bf::ingest_at_beneficios_xlsx(&mut conn, &item.path, year)?
+            }
         };
 
         eprintln!(
@@ -204,10 +213,19 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
             return Ok(());
         }
         let dest = opts.cache_dir.join(&meta.local_filename);
-        let cache_hit = meta
+        let meta_path = cache_validator_path(&dest);
+        let size_ok = meta
             .filesize
             .and_then(|sz| fs::metadata(&dest).ok().map(|m| m.len() == sz))
             .unwrap_or(false);
+        let version_ok = match meta.last_modified.as_deref() {
+            Some(remote_lm) => fs::read_to_string(&meta_path)
+                .ok()
+                .map(|saved| saved.trim() == remote_lm.trim())
+                .unwrap_or(false),
+            None => true,
+        };
+        let cache_hit = size_ok && version_ok;
         let sha256 = if cache_hit {
             eprintln!(
                 "==> Cache válido [{}] -> {}",
@@ -221,7 +239,13 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
                 meta.fonte_key,
                 dest.display()
             );
-            client.download_file(&meta.resource_url, &dest)?
+            let hash = client.download_file(&meta.resource_url, &dest)?;
+            if let Some(remote_lm) = meta.last_modified.as_deref() {
+                let _ = fs::write(&meta_path, remote_lm.trim());
+            } else {
+                let _ = fs::remove_file(&meta_path);
+            }
+            hash
         };
         out.push(PlannedFile {
             job,
@@ -350,7 +374,7 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
     )?;
 
     let ds_base = fetch_dataset(&client, slugs::BASE_CONTRATOS)?;
-    for &year in &opts.base_years {
+    for year in dedup_years(&opts.base_years) {
         let pat = format!("contratos{year}");
         if let Ok(r) = pick_resource(&ds_base, Some("zip"), Some(&pat)) {
             push_res(
@@ -367,7 +391,7 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
     }
 
     // 6. Subvenções & Doações IGF
-    for &year in &opts.igf_years {
+    for year in dedup_years(&opts.igf_years) {
         let slug = slugs::igf_subvencoes(year);
         if let Ok(ds) = fetch_dataset(&client, &slug) {
             if let Ok(r) = pick_resource(&ds, Some("ods"), Some("subv")) {
@@ -395,6 +419,34 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
                 )?;
             }
         }
+    }
+
+    // 7. Benefícios Fiscais — Autoridade Tributária e Aduaneira (Art.º 15.º-A do EBF)
+    for year in dedup_years(&opts.bf_years) {
+        let Some((url, local_filename)) = at_bf_url_and_filename(year) else {
+            eprintln!("==> Aviso: ano {year} não suportado para Benefícios Fiscais da AT.");
+            continue;
+        };
+        let (filesize, last_modified) = client.head_metadata(&url).unwrap_or((None, None));
+        let remote_title = url
+            .rsplit('/')
+            .next()
+            .unwrap_or(&local_filename)
+            .to_string();
+        push_res(
+            SourceJob::AtBeneficiosFiscais(year),
+            ResolvedResource {
+                fonte_key: format!("at_beneficios_fiscais_{year}"),
+                entidade_oficial: "Autoridade Tributária e Aduaneira (AT)".to_string(),
+                dataset_slug: slugs::at_beneficios_fiscais_slug(year),
+                resource_title: remote_title,
+                resource_url: url,
+                license: "cc-by".to_string(),
+                last_modified,
+                filesize,
+                local_filename,
+            },
+        )?;
     }
 
     Ok(out)
@@ -528,7 +580,7 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         "base_entidades.json",
     )?;
 
-    for &year in &opts.base_years {
+    for year in dedup_years(&opts.base_years) {
         try_add(
             SourceJob::BaseContratos(year),
             &format!("base_contratos_{year}"),
@@ -538,7 +590,7 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
             &format!("base_contratos{year}.zip"),
         )?;
     }
-    for &year in &opts.igf_years {
+    for year in dedup_years(&opts.igf_years) {
         let lic = if year == 2021 || year == 2022 {
             "other-at"
         } else {
@@ -563,6 +615,45 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         )?;
     }
 
+    for year in dedup_years(&opts.bf_years) {
+        let Some((url, local_filename)) = at_bf_url_and_filename(year) else {
+            continue;
+        };
+        let remote_name = url
+            .rsplit('/')
+            .next()
+            .unwrap_or(&local_filename)
+            .to_string();
+        let chosen_filename = if dir.join(&local_filename).is_file() {
+            local_filename
+        } else if dir.join(&remote_name).is_file() {
+            remote_name.clone()
+        } else {
+            continue;
+        };
+        if opts.only_explicit_licenses && !is_explicit_open_license("cc-by") {
+            continue;
+        }
+        let path = dir.join(&chosen_filename);
+        let sha256 = sha256_file(&path)?;
+        out.push(PlannedFile {
+            job: SourceJob::AtBeneficiosFiscais(year),
+            meta: ResolvedResource {
+                fonte_key: format!("at_beneficios_fiscais_{year}"),
+                entidade_oficial: "Autoridade Tributária e Aduaneira (AT)".to_string(),
+                dataset_slug: slugs::at_beneficios_fiscais_slug(year),
+                resource_title: remote_name,
+                resource_url: url,
+                license: "cc-by".to_string(),
+                last_modified: None,
+                filesize: None,
+                local_filename: chosen_filename,
+            },
+            path,
+            sha256,
+        });
+    }
+
     if out.is_empty() {
         return Err(crate::error::NifrsError::Other(format!(
             "Nenhum ficheiro de fonte encontrado em {}. Usa `--from-source` para descarregar do dados.gov.pt.",
@@ -570,4 +661,35 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         )));
     }
     Ok(out)
+}
+
+/// Remove anos duplicados preservando a ordem original de primeira ocorrência.
+fn dedup_years(years: &[u16]) -> Vec<u16> {
+    let mut out = Vec::with_capacity(years.len());
+    for &y in years {
+        if !out.contains(&y) {
+            out.push(y);
+        }
+    }
+    out
+}
+
+/// Caminho do ficheiro sidecar `.meta` que guarda o validador remoto (`Last-Modified`) da cache local.
+fn cache_validator_path(dest: &Path) -> PathBuf {
+    let mut os = dest.as_os_str().to_os_string();
+    os.push(".meta");
+    PathBuf::from(os)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dedup_years_preserves_order_and_removes_duplicates() {
+        assert_eq!(
+            dedup_years(&[2025, 2024, 2025, 2023, 2024]),
+            vec![2025, 2024, 2023]
+        );
+    }
 }

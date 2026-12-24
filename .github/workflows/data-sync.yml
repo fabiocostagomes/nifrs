@@ -11,6 +11,10 @@ on:
         description: "Anos do Portal BASE a incluir no detalhe (separados por vírgula)"
         required: false
         default: "2024,2025,2026"
+      bf_years:
+        description: "Anos de Benefícios Fiscais da AT a incluir (separados por vírgula)"
+        required: false
+        default: "2019,2020,2021,2022,2023,2024,2025"
       only_explicit_licenses:
         description: "Excluir datasets marcados como notspecified na API"
         required: false
@@ -36,5 +40,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_YEARS: ${{ inputs.base_years || '2024,2025,2026' }}
+          BF_YEARS: ${{ inputs.bf_years || '2019,2020,2021,2022,2023,2024,2025' }}
           ONLY_EXPLICIT: ${{ inputs.only_explicit_licenses || false }}
         run: ./scripts/publish-snapshot.sh

@@ -177,6 +177,34 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         );
     }
 
+    for b in &profile.beneficios_fiscais.registos {
+        let imp = match &b.sub_imposto {
+            Some(sub) => format!("{}/{}", b.imposto, sub),
+            None => b.imposto.clone(),
+        };
+        let papel = if b.retgs == Some(true) {
+            "Beneficiário (RETGS)"
+        } else {
+            "Beneficiário"
+        };
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "AT Benefícios Fiscais",
+                &imp,
+                papel,
+                "",
+                &format!("{:.2}", b.valor),
+                "",
+                &b.ano.to_string(),
+                b.categoria.as_deref().unwrap_or(""),
+                &b.beneficio,
+            ],
+        );
+    }
+
     fs::write(&path, out)?;
     Ok(path)
 }
@@ -185,15 +213,32 @@ fn opt_f64(v: Option<f64>) -> String {
     v.map(|x| format!("{x:.2}")).unwrap_or_default()
 }
 
+/// Colunas numéricas no CSV exportado (`percentagem`, `valor_entidade_eur`, `valor_total_projeto_eur`).
+const NUMERIC_CSV_COLS: [usize; 3] = [5, 6, 7];
+
+/// Neutraliza prefixos interpretáveis como fórmula em folhas de cálculo (CWE-1236) em colunas textuais.
+fn sanitize_csv_text(col: &str) -> std::borrow::Cow<'_, str> {
+    if col.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        std::borrow::Cow::Owned(format!("'{col}"))
+    } else {
+        std::borrow::Cow::Borrowed(col)
+    }
+}
+
 fn push_csv_row(out: &mut String, cols: &[&str]) {
     for (i, col) in cols.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        let needs_quote = col.contains([',', '"', '\n', '\r']);
+        let val = if NUMERIC_CSV_COLS.contains(&i) {
+            std::borrow::Cow::Borrowed(*col)
+        } else {
+            sanitize_csv_text(col)
+        };
+        let needs_quote = val.contains([',', '"', '\n', '\r']);
         if needs_quote {
             out.push('"');
-            for ch in col.chars() {
+            for ch in val.chars() {
                 if ch == '"' {
                     out.push('"');
                 }
@@ -201,7 +246,7 @@ fn push_csv_row(out: &mut String, cols: &[&str]) {
             }
             out.push('"');
         } else {
-            out.push_str(col);
+            out.push_str(&val);
         }
     }
     out.push('\n');
@@ -216,5 +261,30 @@ mod tests {
         let mut s = String::new();
         push_csv_row(&mut s, &["501373357", "Empresa \"A\", Lda", "ok"]);
         assert_eq!(s, "501373357,\"Empresa \"\"A\"\", Lda\",ok\n");
+    }
+
+    #[test]
+    fn neutralizes_formula_prefixes_in_text_but_preserves_negative_numbers() {
+        let mut s = String::new();
+        push_csv_row(
+            &mut s,
+            &[
+                "501373357",
+                "=CMD|' /C calc'!A0",
+                "AT Benefícios Fiscais",
+                "IRC",
+                "Beneficiário",
+                "",
+                "-2500.00",
+                "",
+                "2025",
+                "Correção Art.º 92.º CIRC",
+                "+SUM(A1:A2)",
+            ],
+        );
+        assert_eq!(
+            s,
+            "501373357,'=CMD|' /C calc'!A0,AT Benefícios Fiscais,IRC,Beneficiário,,-2500.00,,2025,Correção Art.º 92.º CIRC,'+SUM(A1:A2)\n"
+        );
     }
 }

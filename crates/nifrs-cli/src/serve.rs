@@ -152,7 +152,7 @@ async fn index() -> impl IntoResponse {
     Json(json!({
         "name": "nifrs",
         "version": nifrs_core::VERSION,
-        "description": "API local de dados abertos oficiais de Portugal (dados.gov.pt) para pessoas coletivas e entidades públicas",
+        "description": "API local de dados abertos oficiais de Portugal (dados.gov.pt e Autoridade Tributária) para pessoas coletivas e entidades públicas",
         "endpoints": [
             "/ui",
             "/health",

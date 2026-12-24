@@ -64,6 +64,22 @@ impl DadosGovClient {
         Err(NifrsError::Http(last_err.unwrap()))
     }
 
+    /// Consulta metadados leves (`Content-Length` e `Last-Modified`) via HTTP `HEAD`.
+    pub fn head_metadata(&self, url: &str) -> Option<(Option<u64>, Option<String>)> {
+        let resp = self.client.head(url).send().ok()?.error_for_status().ok()?;
+        let content_length = resp
+            .headers()
+            .get(reqwest::header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok());
+        let last_modified = resp
+            .headers()
+            .get(reqwest::header::LAST_MODIFIED)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_string());
+        Some((content_length, last_modified))
+    }
+
     /// Descarrega um recurso em streaming para `dest`, calculando SHA-256 em paralelo.
     pub fn download_file(&self, url: &str, dest: &Path) -> Result<String> {
         if let Some(parent) = dest.parent() {
