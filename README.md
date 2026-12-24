@@ -39,7 +39,7 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 Descarrega o `.tar.gz` da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), coloca `nifrs` no teu `PATH` (ex.: `~/.local/bin/nifrs`) e obtém os dados:
 
 ```bash
-# Snapshot compacto (~187 MB comprimido · BASE 2024–2026 + totais históricos)
+# Snapshot compacto (~219 MB comprimido · BASE 2024–2026 + AT Benefícios Fiscais 2019–2025)
 nifrs update
 
 # Snapshot completo (~359 MB comprimido · todos os 15 anos do Portal BASE 2012–2026)
