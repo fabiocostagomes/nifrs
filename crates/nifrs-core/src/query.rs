@@ -618,25 +618,6 @@ fn dedup_alt_names(main: &str, candidates: Vec<String>, max_items: usize) -> Vec
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deduplicates_alt_names_case_and_punctuation_insensitively() {
-        let main = "MEO - SERVIÇOS DE COMUNICAÇÕES E MULTIMÉDIA, S.A.";
-        let candidates = vec![
-            "Meo-Serviços de Comunicações e Multimédia, S.A".into(),
-            "MEO – Serviços de Comunicações e Multimédia, S.A.".into(),
-            "Meo - Comunicações e Multimédia, SA".into(),
-            "MEO - COMUNICAÇÕES E MULTIMÉDIA, S.A.".into(),
-            "Meo".into(),
-        ];
-        let deduped = dedup_alt_names(main, candidates, 8);
-        assert_eq!(deduped, vec!["Meo - Comunicações e Multimédia, SA", "Meo"]);
-    }
-}
-
 // =====================================================
 // DTOs PÚBLICOS (CLI + JSON + MCP)
 // =====================================================
@@ -851,4 +832,23 @@ pub struct SourceSyncInfo {
     pub rows_filtered_rgpd: u64,
     pub orphans: u64,
     pub synced_at: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deduplicates_alt_names_case_and_punctuation_insensitively() {
+        let main = "MEO - SERVIÇOS DE COMUNICAÇÕES E MULTIMÉDIA, S.A.";
+        let candidates = vec![
+            "Meo-Serviços de Comunicações e Multimédia, S.A".into(),
+            "MEO – Serviços de Comunicações e Multimédia, S.A.".into(),
+            "Meo - Comunicações e Multimédia, SA".into(),
+            "MEO - COMUNICAÇÕES E MULTIMÉDIA, S.A.".into(),
+            "Meo".into(),
+        ];
+        let deduped = dedup_alt_names(main, candidates, 8);
+        assert_eq!(deduped, vec!["Meo - Comunicações e Multimédia, SA", "Meo"]);
+    }
 }
