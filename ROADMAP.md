@@ -76,7 +76,7 @@
 
 ## v0.3 — Expansão de Dados, Distribuição e Interfaces Adicionais
 
-- [ ] Histórico completo do Portal BASE (`2012–2026`) — avaliar inclusão no snapshot principal vs. pacote histórico opcional
+- [x] Histórico completo do Portal BASE (`2012–2026`) — medido em MacBook Pro 2014 i5: `2,08 GB` SQLite → `359,2 MB` `.sqlite.zst` (4.737.679 registos, 38 recursos, 0 órfãos); publicado como variante `data-full` acessível via `nifrs update --full`, mantendo `data-latest` compacto (`186,9 MB`)
 - [x] API HTTP local / *self-hosted*: `nifrs serve` (com `axum` + CORS: `/health`, `/api/v1/status`, `/api/v1/entities/{nif}`, `/api/v1/search`)
 - [x] Cross-compilation e publicação automática de binários pré-compilados nas GitHub Releases (Linux `x86_64`/`aarch64`, macOS Apple Silicon/Intel) em `.github/workflows/release.yml`
 - [ ] Publicação no `crates.io` (`cargo install nifrs-cli`) e/ou PKGBUILD para Arch/AUR

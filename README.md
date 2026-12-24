@@ -26,7 +26,11 @@ ln -sf "$(pwd)/target/release/nifrs" ~/.local/bin/nifrs
 
 **Modo rápido (snapshot pré-compilado nas GitHub Releases):**
 ```bash
+# Snapshot compacto (Portal BASE 2024–2026 + totais históricos, ~187 MB)
 nifrs update
+
+# Snapshot completo com todos os contratos do Portal BASE (2012–2026, ~359 MB)
+nifrs update --full
 ```
 
 **Modo direto / reprodutível (descarrega diretamente do `dados.gov.pt` com TLS 1.2):**

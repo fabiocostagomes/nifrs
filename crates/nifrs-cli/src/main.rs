@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use nifrs_core::bundle::{DEFAULT_RELEASE_BASE_URL, create_bundle, update_from_release};
+use nifrs_core::bundle::{
+    DEFAULT_RELEASE_BASE_URL, FULL_RELEASE_BASE_URL, create_bundle, update_from_release,
+};
 use nifrs_core::ingest::{BuildOptions, build_database};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
 use nifrs_core::query::Database;
@@ -61,9 +63,12 @@ enum Commands {
     Status,
     /// Descarrega o snapshot pré-compilado mais recente a partir das GitHub Releases
     Update {
+        /// Descarrega a variante completa com todo o histórico do Portal BASE (2012–2026, ~359 MB comprimido)
+        #[arg(long)]
+        full: bool,
         /// URL base da Release contendo manifest.json e nifrs.sqlite.zst
-        #[arg(long, default_value = DEFAULT_RELEASE_BASE_URL)]
-        release_url: String,
+        #[arg(long)]
+        release_url: Option<String>,
     },
     /// Constrói a base de dados SQLite a partir do dados.gov.pt ou de uma pasta de cache local
     Build {
@@ -115,7 +120,16 @@ fn main() -> ExitCode {
         Some(Commands::Lookup { nif, limit }) => cmd_lookup(&db_path, &nif, limit, cli.json),
         Some(Commands::Search { query, limit }) => cmd_search(&db_path, &query, limit, cli.json),
         Some(Commands::Status) => cmd_status(&db_path, cli.json),
-        Some(Commands::Update { release_url }) => cmd_update(&release_url, &db_path, cli.json),
+        Some(Commands::Update { full, release_url }) => {
+            let url = release_url.unwrap_or_else(|| {
+                if full {
+                    FULL_RELEASE_BASE_URL.to_string()
+                } else {
+                    DEFAULT_RELEASE_BASE_URL.to_string()
+                }
+            });
+            cmd_update(&url, &db_path, cli.json)
+        }
         Some(Commands::Build {
             from_source,
             cache_dir,

@@ -16,6 +16,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+RELEASE_TAG="${RELEASE_TAG:-data-latest}"
 BASE_YEARS="${BASE_YEARS:-2024,2025,2026}"
 IGF_YEARS="${IGF_YEARS:-2020,2021,2022,2023,2024,2025}"
 CACHE_DIR="${CACHE_DIR:-./cache/release}"
@@ -58,7 +59,7 @@ OLD_SHA=""
 TMP_OLD="$(mktemp)"
 trap 'rm -f "$TMP_OLD"' EXIT
 
-if gh release download data-latest -p manifest.json -O "$TMP_OLD" --clobber 2>/dev/null; then
+if gh release download "$RELEASE_TAG" -p manifest.json -O "$TMP_OLD" --clobber 2>/dev/null; then
   OLD_SHA="$(jq -r '.sqlite_sha256 // ""' "$TMP_OLD")"
 fi
 
@@ -66,7 +67,7 @@ echo "==> Novo SHA-256:     $NEW_SHA"
 echo "==> Anterior SHA-256: ${OLD_SHA:-<nenhum>}"
 
 if [ "$FORCE_UPLOAD" != "true" ] && [ "$NEW_SHA" = "$OLD_SHA" ]; then
-  echo "==> Sem alterações nos dados — Release data-latest já está atualizada."
+  echo "==> Sem alterações nos dados — Release $RELEASE_TAG já está atualizada."
   exit 0
 fi
 
@@ -90,15 +91,15 @@ Para descarregar localmente:
 nifrs update
 \`\`\`"
 
-if gh release view data-latest >/dev/null 2>&1; then
-  echo "==> A atualizar Release data-latest..."
-  gh release upload data-latest "$BUNDLE" "$MANIFEST" --clobber
-  gh release edit data-latest --notes "$NOTES"
+if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+  echo "==> A atualizar Release $RELEASE_TAG..."
+  gh release upload "$RELEASE_TAG" "$BUNDLE" "$MANIFEST" --clobber
+  gh release edit "$RELEASE_TAG" --notes "$NOTES"
 else
-  echo "==> A criar Release data-latest..."
-  gh release create data-latest "$BUNDLE" "$MANIFEST" \
-    --title "Dados Abertos Portugal (Snapshot Mais Recente)" \
+  echo "==> A criar Release $RELEASE_TAG..."
+  gh release create "$RELEASE_TAG" "$BUNDLE" "$MANIFEST" \
+    --title "Dados Abertos Portugal ($RELEASE_TAG)" \
     --notes "$NOTES"
 fi
 
-echo "==> Release data-latest publicada com sucesso!"
+echo "==> Release $RELEASE_TAG publicada com sucesso!"

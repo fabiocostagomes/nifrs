@@ -12,6 +12,8 @@ use crate::schema::SCHEMA_VERSION;
 
 pub const DEFAULT_RELEASE_BASE_URL: &str =
     "https://github.com/fabiocostagomes/nifrs/releases/download/data-latest";
+pub const FULL_RELEASE_BASE_URL: &str =
+    "https://github.com/fabiocostagomes/nifrs/releases/download/data-full";
 pub const BUNDLE_FILENAME: &str = "nifrs.sqlite.zst";
 pub const MANIFEST_FILENAME: &str = "manifest.json";
 
