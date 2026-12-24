@@ -73,13 +73,14 @@ O mesmo binário expõe um servidor **Model Context Protocol** para assistentes 
 }
 ```
 
-### 4. API HTTP local / *self-hosted* (`axum`)
+### 4. API HTTP local / *self-hosted* + Interface Web offline (`axum`)
 
 ```bash
 nifrs serve --host 127.0.0.1 --port 8080
 ```
 
-Endpoints JSON (com CORS ativo):
+Endpoints (com CORS ativo):
+- `GET /ui` — interface web interativa offline (também disponível em demo no [GitHub Pages](https://fabiocostagomes.github.io/nifrs/))
 - `GET /health`
 - `GET /api/v1/status`
 - `GET /api/v1/entities/{nif}?limit=15`

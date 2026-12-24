@@ -3,10 +3,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::http::{StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+
+const WEB_UI_HTML: &str = include_str!("../../../site/index.html");
+const WEB_DEMO_JS: &str = include_str!("../../../site/demo-data.js");
 use nifrs_core::error::NifrsError;
 use nifrs_core::query::Database;
 use serde::Deserialize;
@@ -70,6 +73,8 @@ pub fn build_router(db_path: PathBuf) -> Router {
 
     Router::new()
         .route("/", get(index))
+        .route("/ui", get(web_ui))
+        .route("/demo-data.js", get(web_demo_js))
         .route("/health", get(health))
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
@@ -103,6 +108,7 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
             status.sources.len()
         );
         eprintln!("Endpoints:");
+        eprintln!("  GET http://{addr}/ui  (interface web offline)");
         eprintln!("  GET http://{addr}/health");
         eprintln!("  GET http://{addr}/api/v1/status");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}?limit=15");
@@ -122,12 +128,27 @@ async fn shutdown_signal() {
     eprintln!("\nA encerrar servidor nifrs...");
 }
 
+async fn web_ui() -> impl IntoResponse {
+    Html(WEB_UI_HTML)
+}
+
+async fn web_demo_js() -> impl IntoResponse {
+    (
+        [(
+            header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        WEB_DEMO_JS,
+    )
+}
+
 async fn index() -> impl IntoResponse {
     Json(json!({
         "name": "nifrs",
         "version": nifrs_core::VERSION,
         "description": "API local de dados abertos oficiais de Portugal (dados.gov.pt) para pessoas coletivas e entidades públicas",
         "endpoints": [
+            "/ui",
             "/health",
             "/api/v1/status",
             "/api/v1/entities/{nif}?limit=15",

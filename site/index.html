@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>nifrs — Dados Abertos Oficiais de Portugal por NIF</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #38bdf8;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --magenta: #d2a8ff;
+      --red: #f85149;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      padding: 1rem 1.5rem;
+    }
+    .header-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand { display: flex; align-items: baseline; gap: 0.75rem; }
+    .brand h1 { margin: 0; font-size: 1.4rem; color: var(--accent); letter-spacing: -0.02em; }
+    .brand span { color: var(--muted); font-size: 0.9rem; }
+    .conn-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      font-size: 0.85rem;
+    }
+    .pill {
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.78rem;
+      border: 1px solid var(--border);
+    }
+    .pill.live { background: rgba(63, 185, 80, 0.15); color: var(--green); border-color: rgba(63, 185, 80, 0.4); }
+    .pill.demo { background: rgba(210, 153, 34, 0.15); color: var(--yellow); border-color: rgba(210, 153, 34, 0.4); }
+    .conn-bar input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.3rem 0.55rem;
+      font-size: 0.82rem;
+      width: 210px;
+    }
+    button {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.84rem;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      color: #08121a;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    main {
+      max-width: 1200px;
+      margin: 1.25rem auto 2.5rem;
+      padding: 0 1.25rem;
+    }
+    .search-box {
+      display: flex;
+      gap: 0.6rem;
+      margin-bottom: 1rem;
+    }
+    .search-box input {
+      flex: 1;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.75rem 1rem;
+      font-size: 1rem;
+    }
+    .search-box input:focus { outline: none; border-color: var(--accent); }
+    .quick-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 1.25rem;
+      align-items: center;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.25rem 0.7rem;
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 1rem;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem;
+    }
+    .results-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      max-height: 70vh;
+      overflow-y: auto;
+    }
+    .results-list li {
+      padding: 0.65rem 0.75rem;
+      border-radius: 8px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      margin-bottom: 0.35rem;
+    }
+    .results-list li:hover { background: var(--surface-2); }
+    .results-list li.active {
+      background: var(--surface-2);
+      border-color: var(--accent);
+    }
+    .nif-tag { color: var(--yellow); font-family: ui-monospace, monospace; font-weight: 700; font-size: 0.88rem; }
+    .meta-sub { color: var(--muted); font-size: 0.78rem; margin-top: 0.15rem; }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.65rem;
+      margin-bottom: 1rem;
+    }
+    .tab {
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+    }
+    .tab.active {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.4);
+      font-weight: 600;
+    }
+    .entity-title { margin: 0 0 0.35rem; font-size: 1.25rem; }
+    .badges { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.75rem; font-size: 0.8rem; }
+    .badge {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 0.18rem 0.55rem;
+      border-radius: 6px;
+    }
+    .badge.green { color: var(--green); border-color: rgba(63, 185, 80, 0.4); }
+    .badge.magenta { color: var(--magenta); border-color: rgba(210, 168, 255, 0.4); }
+    .badge.cyan { color: var(--accent); border-color: rgba(56, 189, 248, 0.4); }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 0.75rem;
+      margin: 0.75rem 0 1rem;
+    }
+    .kpi {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+    }
+    .kpi h4 { margin: 0 0 0.3rem; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 1.05rem; font-weight: 700; color: var(--green); }
+    .kpi .sub { font-size: 0.8rem; color: var(--muted); margin-top: 0.2rem; }
+    .item {
+      border-top: 1px solid var(--border);
+      padding: 0.7rem 0;
+    }
+    .item:first-child { border-top: none; }
+    .item-head { font-weight: 600; font-size: 0.92rem; }
+    .item-sub { color: var(--muted); font-size: 0.82rem; margin-top: 0.25rem; }
+    .error-box {
+      background: rgba(248, 81, 73, 0.12);
+      border: 1px solid rgba(248, 81, 73, 0.45);
+      color: #ff9b95;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+    }
+    .install-box {
+      margin-top: 1.5rem;
+      font-size: 0.88rem;
+    }
+    pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      overflow-x: auto;
+      font-size: 0.82rem;
+      color: #c9d1d9;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer {
+      max-width: 1200px;
+      margin: 1.5rem auto;
+      padding: 0 1.25rem;
+      color: var(--muted);
+      font-size: 0.8rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <h1>nifrs</h1>
+        <span>Dados Abertos Oficiais de Portugal por NIF (dados.gov.pt)</span>
+      </div>
+      <div class="conn-bar">
+        <span id="mode-pill" class="pill demo">A detetar API…</span>
+        <input id="api-url" type="text" value="http://127.0.0.1:8080" aria-label="URL da API nifrs serve" />
+        <button id="btn-connect" type="button">Ligar API</button>
+        <a href="https://github.com/fabiocostagomes/nifrs" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="search-box">
+      <input id="search-input" type="search" placeholder="Pesquisar por NIF (9 dígitos) ou nome de empresa/entidade pública…" autocomplete="off" />
+      <button id="btn-search" class="primary" type="button">Pesquisar</button>
+    </div>
+
+    <div class="quick-chips">
+      <span>Exemplos reais:</span>
+      <button class="chip" data-q="500391670">500391670 · Água do Fastio</button>
+      <button class="chip" data-q="516010085">516010085 · BAC3GEL (Startup)</button>
+      <button class="chip" data-q="504615947">504615947 · MEO</button>
+      <button class="chip" data-q="501373357">501373357 · IAPMEI</button>
+    </div>
+
+    <div id="error-box" class="error-box" style="display:none"></div>
+
+    <div class="grid">
+      <section class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem">
+          <strong id="results-title">Entidades</strong>
+          <span id="db-count" class="meta-sub"></span>
+        </div>
+        <ul id="results-list" class="results-list"></ul>
+      </section>
+
+      <section class="card">
+        <div class="tabs" id="tabs"></div>
+        <div id="detail-content">
+          <p class="meta-sub">Seleciona uma entidade à esquerda ou pesquisa por NIF/nome.</p>
+        </div>
+      </section>
+    </div>
+
+    <section class="card install-box">
+      <strong>Usar localmente com todas as 254.700+ entidades (100% gratuito e offline)</strong>
+      <p class="meta-sub" style="margin:0.35rem 0 0.6rem">
+        O <code>nifrs</code> corre integralmente na tua máquina (CLI, TUI <code>ratatui</code>, servidor MCP para agentes de IA e API HTTP <code>nifrs serve</code>). Descarrega o binário em <a href="https://github.com/fabiocostagomes/nifrs/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>:
+      </p>
+      <pre>nifrs update                  # descarrega snapshot oficial (187 MB comprimido) ou --full (BASE 2012-2026)
+nifrs tui                     # abre a interface terminal interativa
+nifrs serve                   # arranca API + esta interface web offline em http://127.0.0.1:8080/ui
+nifrs mcp                     # servidor MCP (stdio) para Claude / Cursor / agentes de IA</pre>
+    </section>
+  </main>
+
+  <footer>
+    <span>Fontes oficiais: dados.gov.pt (AD&amp;C, Recuperar Portugal, IMPIC, IGF, Startup Portugal) · Privacidade RGPD: apenas pessoas coletivas e entidades públicas.</span>
+    <span>Código: MIT OR Apache-2.0</span>
+  </footer>
+
+  <script src="demo-data.js"></script>
+  <script>
+    const TABS = [
+      ["resumo", "Resumo"],
+      ["prr", "PRR"],
+      ["pt2030", "PT2030"],
+      ["pt2020", "PT2020 / MAR2020"],
+      ["base", "Portal BASE"],
+      ["igf", "Subvenções IGF"],
+      ["fontes", "Fontes & Licenças"],
+    ];
+
+    const state = {
+      live: false,
+      apiBase: location.pathname.startsWith("/ui") ? "" : "http://127.0.0.1:8080",
+      hits: [],
+      selectedNif: null,
+      profile: null,
+      status: null,
+      tab: "resumo",
+      baseRole: "adjudicatario",
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const eur = (v) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR" }).format(v || 0);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+    function showError(msg) {
+      const el = $("error-box");
+      if (!msg) { el.style.display = "none"; return; }
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    async function probeApi(base) {
+      try {
+        const res = await fetch(`${base}/api/v1/status`, { signal: AbortSignal.timeout(2500) });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const st = await res.json();
+        state.live = true;
+        state.apiBase = base;
+        state.status = st;
+        $("mode-pill").textContent = `Live API (${st.total_entities.toLocaleString("pt-PT")} entidades)`;
+        $("mode-pill").className = "pill live";
+        $("db-count").textContent = `${st.sources.length} fontes`;
+        return true;
+      } catch {
+        state.live = false;
+        state.status = window.NIFRS_DEMO ? window.NIFRS_DEMO.status : null;
+        $("mode-pill").textContent = "Modo Demo (4 entidades reais)";
+        $("mode-pill").className = "pill demo";
+        $("db-count").textContent = "Demo offline";
+        return false;
+      }
+    }
+
+    async function doSearch(raw) {
+      showError(null);
+      const q = (raw || "").trim();
+      if (!q) {
+        if (!state.live && window.NIFRS_DEMO) {
+          loadDemoList();
+        }
+        return;
+      }
+
+      if (state.live) {
+        try {
+          // Se forem 9 dígitos, tenta lookup direto para mostrar erro RGPD claro se aplicável
+          if (/^\d{9}$/.test(q)) {
+            const r = await fetch(`${state.apiBase}/api/v1/entities/${encodeURIComponent(q)}?limit=30`);
+            const data = await r.json();
+            if (!r.ok) {
+              showError(data.error || `HTTP ${r.status}`);
+              return;
+            }
+            state.hits = [{ nif: data.nif, nome_principal: data.nome_principal, sede: data.sede, cae: data.cae, is_startup: !!data.startup }];
+            state.selectedNif = data.nif;
+            state.profile = data;
+            autoBaseRole(data);
+            renderResults();
+            renderDetail();
+            return;
+          }
+          const r = await fetch(`${state.apiBase}/api/v1/search?q=${encodeURIComponent(q)}&limit=30`);
+          const hits = await r.json();
+          if (!r.ok) { showError(hits.error || `HTTP ${r.status}`); return; }
+          state.hits = hits;
+          renderResults();
+          if (hits.length > 0) await selectNif(hits[0].nif);
+        } catch (e) {
+          showError("Erro ao contactar API local: " + e.message);
+        }
+      } else if (window.NIFRS_DEMO) {
+        const ql = q.toLowerCase();
+        const all = Object.values(window.NIFRS_DEMO.profiles);
+        const matched = all.filter((p) =>
+          p.nif.includes(ql) || p.nome_principal.toLowerCase().includes(ql)
+        );
+        state.hits = matched.map((p) => ({
+          nif: p.nif, nome_principal: p.nome_principal, sede: p.sede, cae: p.cae, is_startup: !!p.startup
+        }));
+        renderResults();
+        if (matched.length > 0) {
+          state.selectedNif = matched[0].nif;
+          state.profile = matched[0];
+          autoBaseRole(matched[0]);
+          renderDetail();
+        } else {
+          showError("No Modo Demo existem apenas 4 entidades de exemplo. Arranca `nifrs serve` localmente para pesquisar todas as 254.700+ entidades!");
+        }
+      }
+    }
+
+    function autoBaseRole(p) {
+      if (p.portal_base.como_adjudicatario.total_no_periodo === 0 && p.portal_base.como_adjudicante.total_no_periodo > 0) {
+        state.baseRole = "adjudicante";
+      } else {
+        state.baseRole = "adjudicatario";
+      }
+    }
+
+    async function selectNif(nif) {
+      showError(null);
+      state.selectedNif = nif;
+      renderResults();
+      if (state.live) {
+        try {
+          const r = await fetch(`${state.apiBase}/api/v1/entities/${encodeURIComponent(nif)}?limit=30`);
+          const data = await r.json();
+          if (!r.ok) { showError(data.error || `HTTP ${r.status}`); return; }
+          state.profile = data;
+          autoBaseRole(data);
+          renderDetail();
+        } catch (e) {
+          showError("Erro ao carregar entidade: " + e.message);
+        }
+      } else if (window.NIFRS_DEMO && window.NIFRS_DEMO.profiles[nif]) {
+        state.profile = window.NIFRS_DEMO.profiles[nif];
+        autoBaseRole(state.profile);
+        renderDetail();
+      }
+    }
+
+    function renderResults() {
+      $("results-title").textContent = `Resultados (${state.hits.length})`;
+      const ul = $("results-list");
+      ul.innerHTML = "";
+      if (state.hits.length === 0) {
+        ul.innerHTML = `<li class="meta-sub" style="cursor:default">Sem resultados.</li>`;
+        return;
+      }
+      for (const h of state.hits) {
+        const li = document.createElement("li");
+        if (h.nif === state.selectedNif) li.className = "active";
+        li.innerHTML = `
+          <div><span class="nif-tag">${esc(h.nif)}</span> ${h.is_startup ? '<span class="badge green">Startup</span>' : ""}</div>
+          <div>${esc(h.nome_principal)}</div>
+          <div class="meta-sub">${[h.sede, h.cae ? "CAE " + h.cae : null].filter(Boolean).map(esc).join(" · ")}</div>
+        `;
+        li.onclick = () => selectNif(h.nif);
+        ul.appendChild(li);
+      }
+    }
+
+    function renderTabs() {
+      const box = $("tabs");
+      box.innerHTML = "";
+      for (const [id, label] of TABS) {
+        const b = document.createElement("button");
+        b.className = "tab" + (state.tab === id ? " active" : "");
+        b.textContent = label;
+        b.onclick = () => { state.tab = id; renderTabs(); renderDetail(); };
+        box.appendChild(b);
+      }
+    }
+
+    function renderDetail() {
+      const root = $("detail-content");
+      if (state.tab === "fontes") {
+        const st = state.status;
+        if (!st) { root.innerHTML = "<p class='meta-sub'>Sem metadados disponíveis.</p>"; return; }
+        root.innerHTML = `
+          <h2 class="entity-title">Proveniência e Licenças (dados.gov.pt)</h2>
+          <p class="meta-sub">${st.total_entities.toLocaleString("pt-PT")} entidades · ${st.sources.length} recursos · gerado em ${esc(st.built_at || "-")}</p>
+          ${st.sources.map((s) => `
+            <div class="item">
+              <div class="item-head">${esc(s.fonte)} <span class="badge cyan">${esc(s.license)}</span></div>
+              <div class="item-sub">${esc(s.entidade_oficial)} · mantidas: ${s.rows_kept.toLocaleString("pt-PT")} · filtradas RGPD: ${s.rows_filtered_rgpd.toLocaleString("pt-PT")} · órfãos: ${s.orphans}</div>
+            </div>
+          `).join("")}
+        `;
+        return;
+      }
+
+      const p = state.profile;
+      if (!p) {
+        root.innerHTML = `<p class="meta-sub">Seleciona uma entidade à esquerda para consultar todas as fontes oficiais.</p>`;
+        return;
+      }
+
+      const header = `
+        <div style="display:flex;justify-content:space-between;align-items:start;gap:0.75rem;flex-wrap:wrap">
+          <h2 class="entity-title">${esc(p.nome_principal)}</h2>
+          <button id="btn-dl-json" type="button">Exportar JSON</button>
+        </div>
+        <div class="badges">
+          <span class="badge"><span class="nif-tag">NIF ${esc(p.nif)}</span></span>
+          <span class="badge cyan">${esc(p.kind.replace(/_/g, " "))}</span>
+          ${p.cae ? `<span class="badge">CAE ${esc(p.cae)}</span>` : ""}
+          ${p.sede ? `<span class="badge">Sede: ${esc(p.sede)}</span>` : ""}
+          ${p.pme !== null ? `<span class="badge ${p.pme ? "green" : ""}">PME: ${p.pme ? "Sim" : "Não"}</span>` : ""}
+          ${p.startup ? `<span class="badge green">★ ${esc(p.startup.estatuto)}</span>` : ""}
+        </div>
+      `;
+
+      let body = "";
+      if (state.tab === "resumo") {
+        const prrSummary = p.prr.totais_por_papel.length
+          ? p.prr.totais_por_papel.map((r) => `<div><strong>${esc(r.papel)}:</strong> ${r.num_projetos} proj. (${eur(r.valor_contratado)})</div>`).join("")
+          : "<span class='meta-sub'>Sem registos</span>";
+        const bh = p.portal_base.resumo_historico;
+        body = `
+          <div class="kpi-grid">
+            <div class="kpi"><h4>PRR</h4><div class="sub">${prrSummary}</div></div>
+            <div class="kpi"><h4>PT2030</h4><div class="val">${eur(p.pt2030.entidade_fundo_aprovado_total)}</div><div class="sub">${p.pt2030.total_operacoes} operações · pago ${eur(p.pt2030.entidade_fundo_pago_total)}</div></div>
+            <div class="kpi"><h4>PT2020 / MAR2020</h4><div class="val">${eur(p.pt2020.apoio_aprovado_proporcional_estimado)}</div><div class="sub">${p.pt2020.total_operacoes} operações (quota estimada)</div></div>
+            <div class="kpi"><h4>Portal BASE (Histórico)</h4><div class="val">${bh ? bh.num_contratos.toLocaleString("pt-PT") + " contratos" : "0"}</div><div class="sub">${bh ? `Adj: ${eur(bh.tot_valor_adjudicatario)} · Adju: ${eur(bh.tot_valor_adjudicante)}` : "Sem registos"}</div></div>
+            <div class="kpi"><h4>Subvenções IGF</h4><div class="val">${eur(p.subvencoes.valor_total_recebido)}</div><div class="sub">Recebidas: ${p.subvencoes.total_recebidas} · Concedidas: ${p.subvencoes.total_concedidas}</div></div>
+          </div>
+          ${p.nomes_alternativos.length ? `<p class="meta-sub"><strong>Outros nomes:</strong> ${p.nomes_alternativos.map(esc).join(" ; ")}</p>` : ""}
+        `;
+      } else if (state.tab === "prr") {
+        body = p.prr.projetos.length ? p.prr.projetos.map((x) => {
+          const cons = x.projeto_valor_aprovado_total > 0 && x.entidade_valor_contratado > 0 && x.projeto_valor_aprovado_total > x.entidade_valor_contratado * 1.01;
+          return `
+            <div class="item">
+              <div class="item-head">
+                <span class="nif-tag">${esc(x.cd_projeto)}</span>
+                <span class="badge cyan">${esc(x.papel_entidade)}</span>
+                ${cons ? '<span class="badge magenta">CONSÓRCIO / PARCIAL</span>' : ""}
+                ${esc(x.ds_projeto)}
+              </div>
+              <div class="item-sub">Entidade contratado: <strong>${eur(x.entidade_valor_contratado)}</strong> (pago ${eur(x.entidade_valor_pago)}) · Projeto total: ${eur(x.projeto_valor_aprovado_total)}</div>
+            </div>`;
+        }).join("") : "<p class='meta-sub'>Sem projetos PRR.</p>";
+      } else if (state.tab === "pt2030") {
+        body = p.pt2030.operacoes.length ? p.pt2030.operacoes.map((op) => {
+          const cons = (op.percentagem ?? 100) < 99.9;
+          return `
+            <div class="item">
+              <div class="item-head">
+                <span class="nif-tag">${esc(op.codigo_operacao)}</span>
+                <span class="badge cyan">${esc(op.papel)} · ${(op.percentagem ?? 100).toFixed(0)}%</span>
+                ${cons ? '<span class="badge magenta">CONSÓRCIO</span>' : ""}
+                ${esc(op.nome)}
+              </div>
+              <div class="item-sub">Fundo entidade: <strong>${eur(op.entidade_fundo_aprovado)}</strong> (pago ${eur(op.entidade_fundo_pago)}) · Operação total: ${eur(op.operacao_fundo_aprovado_total)} · ${esc(op.estado)}</div>
+            </div>`;
+        }).join("") : "<p class='meta-sub'>Sem operações PT2030.</p>";
+      } else if (state.tab === "pt2020") {
+        body = p.pt2020.operacoes.length ? p.pt2020.operacoes.map((op) => `
+          <div class="item">
+            <div class="item-head">
+              <span class="nif-tag">[${esc(op.programa_fonte)}] ${esc(op.codigo_operacao)}</span>
+              <span class="badge cyan">${(op.percentagem ?? 100).toFixed(0)}%</span>
+              ${esc(op.designacao)}
+            </div>
+            <div class="item-sub">Apoio operação: <strong>${eur(op.operacao_apoio_aprovado)}</strong> · ${esc(op.fundo_sigla)} · ${esc(op.estado)}</div>
+          </div>
+        `).join("") : "<p class='meta-sub'>Sem operações PT2020/MAR2020.</p>";
+      } else if (state.tab === "base") {
+        const bucket = state.baseRole === "adjudicatario" ? p.portal_base.como_adjudicatario : p.portal_base.como_adjudicante;
+        body = `
+          <div style="display:flex;gap:0.5rem;margin-bottom:0.8rem">
+            <button type="button" id="role-adj" class="${state.baseRole === "adjudicatario" ? "primary" : ""}">Adjudicatário (${p.portal_base.como_adjudicatario.total_no_periodo})</button>
+            <button type="button" id="role-adju" class="${state.baseRole === "adjudicante" ? "primary" : ""}">Adjudicante (${p.portal_base.como_adjudicante.total_no_periodo})</button>
+          </div>
+          ${bucket.contratos.length ? bucket.contratos.map((c) => `
+            <div class="item">
+              <div class="item-head">
+                <span class="nif-tag">#${esc(c.id_contrato)}</span> (${esc(c.data_celebracao || "-")})
+                <strong>${eur(c.preco_contratual)}</strong>
+                ${c.prr_linked ? '<span class="badge cyan">PRR</span>' : ""}
+                ${c.num_adjudicatarios > 1 ? `<span class="badge magenta">CONSÓRCIO (${c.num_adjudicatarios})</span>` : ""}
+                ${esc(c.objeto)}
+              </div>
+              <div class="item-sub">${esc(c.tipo_procedimento)} · CPV: ${esc(c.cpv || "-")}</div>
+            </div>
+          `).join("") : "<p class='meta-sub'>Sem contratos detalhados neste papel.</p>"}
+        `;
+      } else if (state.tab === "igf") {
+        body = p.subvencoes.recebidas.length ? p.subvencoes.recebidas.map((s) => `
+          <div class="item">
+            <div class="item-head">
+              <span class="nif-tag">[${s.ano} · ${esc(s.tipo)}]</span>
+              <strong>${eur(s.valor)}</strong> — de ${esc(s.contraparte_nome)} (${esc(s.data_decisao || "-")})
+            </div>
+            <div class="item-sub">${esc(s.finalidade || "-")}</div>
+          </div>
+        `).join("") : "<p class='meta-sub'>Sem subvenções recebidas registadas na IGF.</p>";
+      }
+
+      root.innerHTML = header + body;
+      const dl = $("btn-dl-json");
+      if (dl) {
+        dl.onclick = () => {
+          const blob = new Blob([JSON.stringify(p, null, 2)], { type: "application/json" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = `nifrs-${p.nif}.json`;
+          a.click();
+        };
+      }
+      if ($("role-adj")) $("role-adj").onclick = () => { state.baseRole = "adjudicatario"; renderDetail(); };
+      if ($("role-adju")) $("role-adju").onclick = () => { state.baseRole = "adjudicante"; renderDetail(); };
+    }
+
+    function loadDemoList() {
+      if (!window.NIFRS_DEMO) return;
+      const all = Object.values(window.NIFRS_DEMO.profiles);
+      state.hits = all.map((p) => ({
+        nif: p.nif, nome_principal: p.nome_principal, sede: p.sede, cae: p.cae, is_startup: !!p.startup
+      }));
+      state.selectedNif = all[0].nif;
+      state.profile = all[0];
+      autoBaseRole(all[0]);
+      renderResults();
+      renderDetail();
+    }
+
+    $("btn-search").onclick = () => doSearch($("search-input").value);
+    $("search-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") doSearch($("search-input").value);
+    });
+    $("btn-connect").onclick = async () => {
+      const base = $("api-url").value.trim().replace(/\/+$/, "");
+      const ok = await probeApi(base);
+      if (!ok) showError(`Não foi possível ligar a ${base}. Confirma que \`nifrs serve\` está a correr.`);
+      else showError(null);
+    };
+    document.querySelectorAll(".chip").forEach((b) => {
+      b.onclick = () => {
+        $("search-input").value = b.dataset.q;
+        doSearch(b.dataset.q);
+      };
+    });
+
+    (async () => {
+      renderTabs();
+      if (location.pathname.startsWith("/ui")) {
+        $("api-url").value = location.origin;
+      }
+      const ok = await probeApi(state.apiBase);
+      if (!ok) {
+        loadDemoList();
+      } else {
+        await doSearch("500391670");
+      }
+    })();
+  </script>
+</body>
+</html>

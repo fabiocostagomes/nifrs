@@ -80,5 +80,6 @@
 - [x] API HTTP local / *self-hosted*: `nifrs serve` (com `axum` + CORS: `/health`, `/api/v1/status`, `/api/v1/entities/{nif}`, `/api/v1/search`)
 - [x] Cross-compilation e publicação automática de binários pré-compilados nas GitHub Releases (Linux `x86_64`/`aarch64`, macOS Apple Silicon/Intel) em `.github/workflows/release.yml`
 - [ ] Publicação no `crates.io` (`cargo install nifrs-cli`) e/ou PKGBUILD para Arch/AUR
-- [ ] Explorar novas fontes oficiais no `dados.gov.pt` (ex.: incentivos regionais, apoios agrícolas IFAP, entidades públicas)
-- [ ] (Opcional) Página estática 100% *client-side* no GitHub Pages com SQLite-WASM para utilizadores não-técnicos
+- [x] Explorar novas fontes oficiais no `dados.gov.pt` — catálogo e avaliação documentados em [docs/novas-fontes.md](./docs/novas-fontes.md) (Modificações Contratuais e Anúncios do Portal BASE identificados como próximos candidatos fortes; IFAP apenas tem camadas WMS/WFS sem NIF tabular)
+- [x] Página web estática gratuita no GitHub Pages (`site/index.html` + `.github/workflows/pages.yml` com modo demo + ligação direta a `nifrs serve`) e interface web offline embutida em `nifrs serve` (`GET /ui`)
+- [x] Timer `systemd --user` semanal (`contrib/systemd/` + `scripts/install-systemd-timer.sh`) para manter `data-latest` atualizado automaticamente a custo 0,00 €
