@@ -25,7 +25,7 @@
   - [x] Portal BASE (`entidades.json` com totais históricos + `contratos2024..2026.zip` em JSON *streaming*)
   - [x] Subvenções & Doações IGF (`2020–2025.ods` com cabeçalho de 2 linhas após notas)
   - [x] Estatuto Startup Portugal (`.json`, 688 registos)
-- [ ] Validar se o `dados.gov.pt` responde normalmente a partir dos runners do GitHub Actions (`ubuntu-latest`) — pronto para testar com `workflow_dispatch` em `.github/workflows/data-sync.yml`
+- [x] Validar se o `dados.gov.pt` responde normalmente a partir dos runners do GitHub Actions (`ubuntu-latest`) — **validado (run `51594096697`)**: a firewall do `dados.gov.pt` descarta ligações dos datacenters Azure usados pelos runners públicos da GitHub; o mesmo binário funciona sem falhas a partir de Portugal → publicação movida para `./scripts/publish-snapshot.sh` (ou runner `self-hosted` em PT/UE) mantendo custo 0,00 € e GitHub Releases (`data-latest`)
 - [x] Medir tamanho em disco e RAM do SQLite (e `.sqlite.zst`) — medido em MacBook Pro 2014 i5: `697.4 MB` SQLite → `116.0 MB` `.sqlite.zst` em `1m35s` (233.477 entidades, 2.038.527 registos, 603.382 filtrados RGPD, 0 órfãos)
 
 ---

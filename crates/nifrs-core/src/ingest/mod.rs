@@ -204,12 +204,25 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
             return Ok(());
         }
         let dest = opts.cache_dir.join(&meta.local_filename);
-        eprintln!(
-            "==> A descarregar [{}] -> {}",
-            meta.fonte_key,
-            dest.display()
-        );
-        let sha256 = client.download_file(&meta.resource_url, &dest)?;
+        let cache_hit = meta
+            .filesize
+            .and_then(|sz| fs::metadata(&dest).ok().map(|m| m.len() == sz))
+            .unwrap_or(false);
+        let sha256 = if cache_hit {
+            eprintln!(
+                "==> Cache válido [{}] -> {}",
+                meta.fonte_key,
+                dest.display()
+            );
+            sha256_file(&dest)?
+        } else {
+            eprintln!(
+                "==> A descarregar [{}] -> {}",
+                meta.fonte_key,
+                dest.display()
+            );
+            client.download_file(&meta.resource_url, &dest)?
+        };
         out.push(PlannedFile {
             job,
             meta,
@@ -417,6 +430,7 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
                 resource_url: format!("https://dados.gov.pt/pt/datasets/{slug}/"),
                 license: license.to_string(),
                 last_modified: None,
+                filesize: None,
                 local_filename: filename.to_string(),
             },
             path,

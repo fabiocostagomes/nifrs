@@ -42,6 +42,7 @@ pub struct ResolvedResource {
     pub resource_url: String,
     pub license: String,
     pub last_modified: Option<String>,
+    pub filesize: Option<u64>,
     pub local_filename: String,
 }
 
@@ -82,11 +83,12 @@ pub fn pick_resource<'a>(
             };
             let name_ok = match &pat_lower {
                 Some(p) => {
+                    let filename = r.url.rsplit('/').next().unwrap_or(&r.url).to_lowercase();
                     r.title
                         .as_deref()
                         .map(|t| t.to_lowercase().contains(p))
                         .unwrap_or(false)
-                        || r.url.to_lowercase().contains(p)
+                        || filename.contains(p)
                 }
                 None => true,
             };
@@ -131,6 +133,7 @@ pub fn build_resolved(
             .last_modified
             .clone()
             .or_else(|| ds.last_modified.clone()),
+        filesize: res.filesize,
         local_filename: local_filename.to_string(),
     }
 }

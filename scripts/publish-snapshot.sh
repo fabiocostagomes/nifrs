@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Constrói o snapshot completo do nifrs a partir do dados.gov.pt (com cache incremental)
+# e publica/atualiza a GitHub Release `data-latest` apenas se o SHA-256 mudar.
+#
+# Variáveis opcionais:
+#   BASE_YEARS="2024,2025,2026"
+#   IGF_YEARS="2020,2021,2022,2023,2024,2025"
+#   CACHE_DIR="./cache/release"
+#   OUT_DB="./data/nifrs.sqlite"
+#   BUNDLE_DIR="./data/bundle"
+#   ONLY_EXPLICIT="false"
+#   FORCE_UPLOAD="false"
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+BASE_YEARS="${BASE_YEARS:-2024,2025,2026}"
+IGF_YEARS="${IGF_YEARS:-2020,2021,2022,2023,2024,2025}"
+CACHE_DIR="${CACHE_DIR:-./cache/release}"
+OUT_DB="${OUT_DB:-./data/nifrs.sqlite}"
+BUNDLE_DIR="${BUNDLE_DIR:-./data/bundle}"
+ONLY_EXPLICIT="${ONLY_EXPLICIT:-false}"
+FORCE_UPLOAD="${FORCE_UPLOAD:-false}"
+
+echo "==> A compilar nifrs (--release)..."
+cargo build --release --bin nifrs
+
+EXTRA_ARGS=()
+if [ "$ONLY_EXPLICIT" = "true" ]; then
+  EXTRA_ARGS+=(--only-explicit-licenses)
+fi
+
+echo "==> A construir base de dados SQLite e bundle zstd..."
+./target/release/nifrs build \
+  --from-source \
+  --cache-dir "$CACHE_DIR" \
+  --output "$OUT_DB" \
+  --bundle-dir "$BUNDLE_DIR" \
+  --base-years "$BASE_YEARS" \
+  --igf-years "$IGF_YEARS" \
+  "${EXTRA_ARGS[@]}"
+
+MANIFEST="$BUNDLE_DIR/manifest.json"
+BUNDLE="$BUNDLE_DIR/nifrs.sqlite.zst"
+
+NEW_SHA="$(jq -r '.sqlite_sha256' "$MANIFEST")"
+OLD_SHA=""
+TMP_OLD="$(mktemp)"
+trap 'rm -f "$TMP_OLD"' EXIT
+
+if gh release download data-latest -p manifest.json -O "$TMP_OLD" --clobber 2>/dev/null; then
+  OLD_SHA="$(jq -r '.sqlite_sha256 // ""' "$TMP_OLD")"
+fi
+
+echo "==> Novo SHA-256:     $NEW_SHA"
+echo "==> Anterior SHA-256: ${OLD_SHA:-<nenhum>}"
+
+if [ "$FORCE_UPLOAD" != "true" ] && [ "$NEW_SHA" = "$OLD_SHA" ]; then
+  echo "==> Sem alterações nos dados — Release data-latest já está atualizada."
+  exit 0
+fi
+
+BUILT_AT="$(jq -r '.built_at' "$MANIFEST")"
+ENTITIES="$(jq -r '.total_entities' "$MANIFEST")"
+ZST_MB="$(awk -v b="$(jq -r '.zst_size_bytes' "$MANIFEST")" 'BEGIN { printf "%.1f MB", b / 1048576 }')"
+SQLITE_MB="$(awk -v b="$(jq -r '.sqlite_size_bytes' "$MANIFEST")" 'BEGIN { printf "%.1f MB", b / 1048576 }')"
+
+NOTES="Snapshot gerado a partir de dados abertos oficiais do [dados.gov.pt](https://dados.gov.pt).
+
+- **Gerado em:** \`$BUILT_AT\`
+- **Entidades coletivas e públicas:** \`$ENTITIES\`
+- **Tamanho SQLite:** \`$SQLITE_MB\` → **Comprimido (\`nifrs.sqlite.zst\`):** \`$ZST_MB\`
+- **Portal BASE (detalhe):** \`$BASE_YEARS\` (+ totais históricos acumulados de sempre via \`entidades.json\`)
+- **Subvenções & Doações (IGF):** \`$IGF_YEARS\`
+- **Fontes oficiais:** AD&C (PT2030, PT2020/MAR2020), Recuperar Portugal (PRR), IMPIC (Portal BASE), IGF (Subvenções & Doações) e Startup Portugal.
+- **Privacidade / RGPD:** NIFs de pessoas singulares excluídos automaticamente.
+
+Para descarregar localmente:
+\`\`\`bash
+nifrs update
+\`\`\`"
+
+if gh release view data-latest >/dev/null 2>&1; then
+  echo "==> A atualizar Release data-latest..."
+  gh release upload data-latest "$BUNDLE" "$MANIFEST" --clobber
+  gh release edit data-latest --notes "$NOTES"
+else
+  echo "==> A criar Release data-latest..."
+  gh release create data-latest "$BUNDLE" "$MANIFEST" \
+    --title "Dados Abertos Portugal (Snapshot Mais Recente)" \
+    --notes "$NOTES"
+fi
+
+echo "==> Release data-latest publicada com sucesso!"
