@@ -419,3 +419,230 @@ pub fn ingest_base_contratos_zip(
     tx.commit()?;
     Ok(stats)
 }
+
+#[derive(Debug, Deserialize)]
+struct BaseModificacaoRaw {
+    idcontrato: Option<serde_json::Value>,
+    #[serde(rename = "Ano")]
+    ano: Option<serde_json::Value>,
+    #[serde(rename = "modifContratoData")]
+    modif_contrato_data: Option<String>,
+    #[serde(rename = "modifDataPublicacao")]
+    modif_data_publicacao: Option<String>,
+    #[serde(rename = "modifContratoTipoAto")]
+    modif_contrato_tipo_ato: Option<String>,
+    #[serde(rename = "modifContratoFundamento")]
+    modif_contrato_fundamento: Option<String>,
+    #[serde(rename = "modifContratoPrecoAlterado")]
+    modif_contrato_preco_alterado: Option<serde_json::Value>,
+    #[serde(rename = "modifPrazoExecucao")]
+    modif_prazo_execucao: Option<serde_json::Value>,
+}
+
+/// Normaliza datas no formato `"dd/mm/yyyy HH:MM:SS"` ou `"yyyy-mm-dd..."` para `"YYYY-MM-DD"`.
+fn normalize_base_date(raw: Option<&str>) -> Option<String> {
+    let s = raw?.trim();
+    if s.is_empty() || s == "-" {
+        return None;
+    }
+    let date_part = s.split_whitespace().next().unwrap_or(s);
+    if date_part.len() == 10 && date_part.as_bytes()[2] == b'/' && date_part.as_bytes()[5] == b'/' {
+        let d = &date_part[0..2];
+        let m = &date_part[3..5];
+        let y = &date_part[6..10];
+        if d.bytes().all(|b| b.is_ascii_digit())
+            && m.bytes().all(|b| b.is_ascii_digit())
+            && y.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Some(format!("{y}-{m}-{d}"));
+        }
+    }
+    if date_part.is_char_boundary(10)
+        && date_part.len() >= 10
+        && date_part.as_bytes()[4] == b'-'
+        && date_part.as_bytes()[7] == b'-'
+        && date_part[0..4].bytes().all(|b| b.is_ascii_digit())
+        && date_part[5..7].bytes().all(|b| b.is_ascii_digit())
+        && date_part[8..10].bytes().all(|b| b.is_ascii_digit())
+    {
+        return Some(date_part[..10].to_string());
+    }
+    Some(date_part.to_string())
+}
+
+/// Faz ingestão em streaming de `modcontrats<ANO>.json` (Modificações Contratuais do Portal BASE).
+///
+/// Liga apenas a contratos já presentes em `base_contratos`, preservando integralmente o filtro RGPD
+/// aplicado na ingestão de contratos (contratos de pessoas singulares excluídos não recebem modificações).
+pub fn ingest_base_modificacoes_json(
+    conn: &mut Connection,
+    json_path: &Path,
+    fallback_year: u16,
+) -> Result<IngestStats> {
+    let file = File::open(json_path)?;
+    let reader = BufReader::with_capacity(256 * 1024, file);
+    let mut de = serde_json::Deserializer::from_reader(reader);
+
+    let mut stats = IngestStats::default();
+    let tx = conn.transaction()?;
+    {
+        let mut stmt_exists =
+            tx.prepare("SELECT 1 FROM base_contratos WHERE id_contrato = ?1 LIMIT 1")?;
+        let mut stmt_mod = tx.prepare(
+            r#"
+            INSERT INTO base_modificacoes (
+                id_contrato, ano, data_modificacao, data_publicacao,
+                tipo_ato, fundamento, preco_alterado, prazo_alterado
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "#,
+        )?;
+
+        struct ModificacoesVisitor<'a, 'b> {
+            stmt_exists: &'a mut Statement<'b>,
+            stmt_mod: &'a mut Statement<'b>,
+            fallback_year: u16,
+            stats: &'a mut IngestStats,
+            db_err: &'a mut Option<NifrsError>,
+        }
+
+        impl<'de> Visitor<'de> for ModificacoesVisitor<'_, '_> {
+            type Value = ();
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("array JSON de modificações contratuais do Portal BASE")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<(), A::Error> {
+                while let Some(m) = seq.next_element::<BaseModificacaoRaw>()? {
+                    self.stats.rows_total += 1;
+                    let Some(id_contrato) = value_to_string(&m.idcontrato) else {
+                        continue;
+                    };
+
+                    let exists_res = self
+                        .stmt_exists
+                        .exists([&id_contrato])
+                        .map_err(NifrsError::from);
+                    let exists = match exists_res {
+                        Ok(v) => v,
+                        Err(e) => {
+                            *self.db_err = Some(e);
+                            return Ok(());
+                        }
+                    };
+                    if !exists {
+                        continue;
+                    }
+
+                    let ano = value_to_i64(&m.ano).unwrap_or(self.fallback_year as i64);
+                    let data_mod = normalize_base_date(m.modif_contrato_data.as_deref());
+                    let data_pub = normalize_base_date(m.modif_data_publicacao.as_deref());
+                    let tipo_ato = m
+                        .modif_contrato_tipo_ato
+                        .as_deref()
+                        .map(clean_entity_name)
+                        .filter(|s| !s.is_empty());
+                    let fundamento = m
+                        .modif_contrato_fundamento
+                        .as_deref()
+                        .map(clean_entity_name)
+                        .filter(|s| !s.is_empty());
+                    let preco_alterado = value_to_f64(&m.modif_contrato_preco_alterado);
+                    let prazo_alterado = value_to_i64(&m.modif_prazo_execucao);
+
+                    if let Err(e) = self.stmt_mod.execute(params![
+                        &id_contrato,
+                        ano,
+                        data_mod,
+                        data_pub,
+                        tipo_ato,
+                        fundamento,
+                        preco_alterado,
+                        prazo_alterado,
+                    ]) {
+                        *self.db_err = Some(NifrsError::from(e));
+                        return Ok(());
+                    }
+                    self.stats.rows_kept += 1;
+                }
+                Ok(())
+            }
+        }
+
+        let mut db_err = None;
+        let visitor = ModificacoesVisitor {
+            stmt_exists: &mut stmt_exists,
+            stmt_mod: &mut stmt_mod,
+            fallback_year,
+            stats: &mut stats,
+            db_err: &mut db_err,
+        };
+        de.deserialize_seq(visitor)?;
+        if let Some(err) = db_err {
+            return Err(err);
+        }
+    }
+    tx.commit()?;
+    Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schema::init_schema;
+
+    #[test]
+    fn normalizes_portuguese_base_dates() {
+        assert_eq!(
+            normalize_base_date(Some("21/05/2026 00:00:00")),
+            Some("2026-05-21".into())
+        );
+        assert_eq!(
+            normalize_base_date(Some("2026-05-21T10:00:00Z")),
+            Some("2026-05-21".into())
+        );
+        assert_eq!(
+            normalize_base_date(Some("2026-05-2é")),
+            Some("2026-05-2é".into())
+        );
+        assert_eq!(normalize_base_date(Some("")), None);
+    }
+
+    #[test]
+    fn ingests_base_modificacoes_linked_only_to_existing_contracts() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO base_contratos (id_contrato, ano, objeto, preco_contratual, prazo_execucao) VALUES ('12404873', 2026, 'Fornecimento', 1000.0, 365)",
+            [],
+        )
+        .unwrap();
+
+        let tmp = std::env::temp_dir().join("nifrs_test_base_mod.json");
+        std::fs::write(
+            &tmp,
+            r#"[
+              {"idcontrato":"12404873","Ano":2026,"modifContratoData":"21/05/2026 00:00:00","modifDataPublicacao":"22/05/2026 00:00:00","modifContratoTipoAto":"Acordo entre as partes","modifContratoFundamento":"Alteração anormal","modifContratoPrecoAlterado":1500.0,"modifPrazoExecucao":"400"},
+              {"idcontrato":"99999999","Ano":2026,"modifContratoData":"21/05/2026 00:00:00","modifContratoPrecoAlterado":200.0,"modifPrazoExecucao":"30"}
+            ]"#,
+        )
+        .unwrap();
+
+        let stats = ingest_base_modificacoes_json(&mut conn, &tmp, 2026).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+
+        assert_eq!(stats.rows_total, 2);
+        assert_eq!(stats.rows_kept, 1);
+
+        let (dt, preco, prazo): (String, f64, i64) = conn
+            .query_row(
+                "SELECT data_modificacao, preco_alterado, prazo_alterado FROM base_modificacoes WHERE id_contrato = '12404873'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(dt, "2026-05-21");
+        assert!((preco - 1500.0).abs() < 1e-6);
+        assert_eq!(prazo, 400);
+    }
+}

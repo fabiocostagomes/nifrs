@@ -12,7 +12,7 @@ use nifrs_core::bundle::{
 };
 use nifrs_core::ingest::{BuildOptions, build_database};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
-use nifrs_core::query::Database;
+use nifrs_core::query::{Database, RankingFilter, RankingSource};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -56,6 +56,35 @@ enum Commands {
         /// Termo de pesquisa
         query: String,
         /// Número máximo de resultados
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Rankings agregados por fonte oficial (bf, base, base-mod, prr, pt2030, pt2020, igf)
+    Top {
+        /// Fonte a agregar: bf | base | base-mod | prr | pt2030 | pt2020 | igf
+        fonte: String,
+        /// Filtrar por ano (aplicável a bf, base, base-mod, igf)
+        #[arg(long)]
+        ano: Option<i64>,
+        /// Filtrar por imposto em Benefícios Fiscais (IRC, IEC, ISV, IMT, IS, IUC, IVA, IMI)
+        #[arg(long)]
+        imposto: Option<String>,
+        /// Filtrar por papel (ex.: adjudicatario/adjudicante no BASE, recebidas/concedidas na IGF)
+        #[arg(long)]
+        papel: Option<String>,
+        /// Filtrar por sede/município (contém, insensível a maiúsculas)
+        #[arg(long)]
+        sede: Option<String>,
+        /// Filtrar por prefixo de CAE (ex.: 620)
+        #[arg(long)]
+        cae: Option<String>,
+        /// Filtrar por estatuto PME (`true` ou `false`)
+        #[arg(long)]
+        pme: Option<bool>,
+        /// Incluir apenas empresas com Estatuto Startup Portugal
+        #[arg(long)]
+        startup: bool,
+        /// Número máximo de entidades no ranking (predefinido: 20, máximo: 200)
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
@@ -122,6 +151,19 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Some(Commands::Lookup { nif, limit }) => cmd_lookup(&db_path, &nif, limit, cli.json),
         Some(Commands::Search { query, limit }) => cmd_search(&db_path, &query, limit, cli.json),
+        Some(Commands::Top {
+            fonte,
+            ano,
+            imposto,
+            papel,
+            sede,
+            cae,
+            pme,
+            startup,
+            limit,
+        }) => cmd_top(
+            &db_path, &fonte, ano, imposto, papel, sede, cae, pme, startup, limit, cli.json,
+        ),
         Some(Commands::Status) => cmd_status(&db_path, cli.json),
         Some(Commands::Update { full, release_url }) => {
             let url = release_url.unwrap_or_else(|| {
@@ -163,7 +205,7 @@ fn main() -> ExitCode {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json)
             } else {
                 eprintln!(
-                    "Uso: nifrs <NIF> | nifrs tui [pesquisa] | nifrs search <nome> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
+                    "Uso: nifrs <NIF> | nifrs tui [pesquisa] | nifrs search <nome> | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
                 );
                 eprintln!("Executa `nifrs --help` para ver todas as opções.");
                 Ok(())
@@ -219,6 +261,45 @@ fn cmd_search(
         println!("{}", serde_json::to_string_pretty(&hits)?);
     } else {
         format::print_search_hits(&hits);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_top(
+    db_path: &Path,
+    fonte: &str,
+    ano: Option<i64>,
+    imposto: Option<String>,
+    papel: Option<String>,
+    sede: Option<String>,
+    cae: Option<String>,
+    pme: Option<bool>,
+    only_startup: bool,
+    limit: usize,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let source = RankingSource::parse(fonte).ok_or_else(|| {
+        nifrs_core::error::NifrsError::Other(format!(
+            "Fonte desconhecida '{fonte}'. Valores válidos: bf, base, base-mod, prr, pt2030, pt2020, igf"
+        ))
+    })?;
+    let db = Database::open_readonly(db_path)?;
+    let res = db.top_entities(&RankingFilter {
+        source,
+        ano,
+        imposto,
+        papel,
+        sede,
+        cae,
+        pme,
+        only_startup,
+        limit,
+    })?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&res)?);
+    } else {
+        format::print_ranking(&res);
     }
     Ok(())
 }

@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
-use nifrs_core::query::Database;
+use nifrs_core::query::{Database, RankingFilter, RankingSource};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -86,7 +86,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                 "tools": [
                     {
                         "name": "lookup_nif",
-                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Portal BASE, Subvenções IGF, Benefícios Fiscais AT e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
+                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Portal BASE + Modificações Contratuais, Subvenções IGF, Benefícios Fiscais AT e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -128,6 +128,53 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         "inputSchema": {
                             "type": "object",
                             "properties": {}
+                        }
+                    },
+                    {
+                        "name": "top_entities",
+                        "description": "Devolve rankings agregados de entidades coletivas e públicas por fonte oficial (bf, base, base-mod, prr, pt2030, pt2020, igf), com filtros opcionais por ano, imposto, papel, sede, CAE, PME e estatuto Startup.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "fonte": {
+                                    "type": "string",
+                                    "description": "Fonte a agregar: 'bf', 'base', 'base-mod' (derrapagens), 'prr', 'pt2030', 'pt2020' ou 'igf'."
+                                },
+                                "ano": {
+                                    "type": "integer",
+                                    "description": "Ano opcional (para bf, base, base-mod, igf)."
+                                },
+                                "imposto": {
+                                    "type": "string",
+                                    "description": "Imposto opcional para 'bf' (IRC, IEC, ISV, IMT, IS, IUC, IVA, IMI)."
+                                },
+                                "papel": {
+                                    "type": "string",
+                                    "description": "Papel opcional (ex.: 'adjudicatario'/'adjudicante' em base/base-mod, 'recebidas'/'concedidas' em igf)."
+                                },
+                                "sede": {
+                                    "type": "string",
+                                    "description": "Filtro opcional por sede/município (contém)."
+                                },
+                                "cae": {
+                                    "type": "string",
+                                    "description": "Filtro opcional por prefixo de código CAE."
+                                },
+                                "pme": {
+                                    "type": "boolean",
+                                    "description": "Filtrar por estatuto PME (true/false)."
+                                },
+                                "startup": {
+                                    "type": "boolean",
+                                    "description": "Se true, inclui apenas empresas com Estatuto Startup Portugal."
+                                },
+                                "limit": {
+                                    "type": "integer",
+                                    "description": "Número máximo de entidades no ranking (predefinido: 20, máximo: 200).",
+                                    "default": 20
+                                }
+                            },
+                            "required": ["fonte"]
                         }
                     }
                 ]
@@ -212,6 +259,88 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             let st = db.sources_status().map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&st).map_err(|e| e.to_string())
         }
+        "top_entities" => {
+            let fonte_raw = args
+                .get("fonte")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "Parâmetro obrigatório em falta ou inválido: 'fonte'".to_string())?;
+            let source = RankingSource::parse(fonte_raw).ok_or_else(|| {
+                format!(
+                    "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, prr, pt2030, pt2020, igf"
+                )
+            })?;
+            let filter = RankingFilter {
+                source,
+                ano: optional_i64(args, "ano")?,
+                imposto: optional_str(args, "imposto")?,
+                papel: optional_str(args, "papel")?,
+                sede: optional_str(args, "sede")?,
+                cae: optional_str(args, "cae")?,
+                pme: optional_bool(args, "pme")?,
+                only_startup: optional_bool(args, "startup")?.unwrap_or(false),
+                limit: optional_u64(args, "limit")?.unwrap_or(20).clamp(1, 200) as usize,
+            };
+            let res = db.top_entities(&filter).map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+        }
         _ => Err(format!("Ferramenta MCP desconhecida: {name}")),
+    }
+}
+
+fn optional_i64(args: &Value, key: &str) -> Result<Option<i64>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| format!("Parâmetro '{key}' deve ser um número inteiro")),
+    }
+}
+
+fn optional_u64(args: &Value, key: &str) -> Result<Option<u64>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| format!("Parâmetro '{key}' deve ser um inteiro positivo")),
+    }
+}
+
+fn optional_str(args: &Value, key: &str) -> Result<Option<String>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_str()
+            .map(|s| Some(s.to_string()))
+            .ok_or_else(|| format!("Parâmetro '{key}' deve ser uma string")),
+    }
+}
+
+fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| format!("Parâmetro '{key}' deve ser booleano (true/false)")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_invalid_mcp_filter_types() {
+        let bad = json!({ "ano": "2025", "pme": "true", "limit": -5 });
+        assert!(optional_i64(&bad, "ano").is_err());
+        assert!(optional_bool(&bad, "pme").is_err());
+        assert!(optional_u64(&bad, "limit").is_err());
+
+        let good = json!({ "ano": 2025, "pme": true, "limit": 10 });
+        assert_eq!(optional_i64(&good, "ano").unwrap(), Some(2025));
+        assert_eq!(optional_bool(&good, "pme").unwrap(), Some(true));
+        assert_eq!(optional_u64(&good, "limit").unwrap(), Some(10));
     }
 }

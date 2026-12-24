@@ -158,6 +158,35 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         );
     }
 
+    for m in &profile.portal_base.modificacoes.registos {
+        let base_desc = m
+            .fundamento
+            .as_deref()
+            .or(m.objeto.as_deref())
+            .unwrap_or("");
+        let desc = match m.delta_prazo_dias {
+            Some(days) if !base_desc.is_empty() => format!("[{days:+}d prazo] {base_desc}"),
+            Some(days) => format!("[{days:+}d prazo]"),
+            None => base_desc.to_string(),
+        };
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "Portal BASE Modificação",
+                &m.id_contrato,
+                &m.papel,
+                &opt_f64(m.delta_preco_pct),
+                &opt_f64(m.delta_preco),
+                &opt_f64(m.preco_alterado),
+                m.data_modificacao.as_deref().unwrap_or(""),
+                m.tipo_ato.as_deref().unwrap_or(""),
+                &desc,
+            ],
+        );
+    }
+
     for s in &profile.subvencoes.recebidas {
         push_csv_row(
             &mut out,

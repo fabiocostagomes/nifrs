@@ -1,4 +1,4 @@
-use nifrs_core::query::{DatabaseStatus, EntityProfile, SearchHit};
+use nifrs_core::query::{DatabaseStatus, EntityProfile, RankingResult, SearchHit};
 
 /// Formata valores em euros ao estilo legível português (ex.: `1 234 567,89 €`).
 pub fn fmt_eur(v: f64) -> String {
@@ -186,14 +186,16 @@ pub fn print_profile(p: &EntityProfile) {
                 } else {
                     String::new()
                 };
+                let mod_tag = format_contract_mod_tag(c.delta_preco_pct, c.delta_prazo_dias);
                 println!(
-                    "    - #{} ({}) {} | {}{}{}",
+                    "    - #{} ({}) {} | {}{}{}{}",
                     c.id_contrato,
                     c.data_celebracao.as_deref().unwrap_or("-"),
                     fmt_eur(c.preco_contratual.unwrap_or(0.0)),
-                    truncate(c.objeto.as_deref().unwrap_or("-"), 58),
+                    truncate(c.objeto.as_deref().unwrap_or("-"), 56),
                     prr_tag,
                     cons_tag,
+                    mod_tag,
                 );
             }
         }
@@ -208,12 +210,55 @@ pub fn print_profile(p: &EntityProfile) {
                 ),
             );
             for c in &p.portal_base.como_adjudicante.contratos {
+                let mod_tag = format_contract_mod_tag(c.delta_preco_pct, c.delta_prazo_dias);
                 println!(
-                    "    - #{} ({}) {} | {}",
+                    "    - #{} ({}) {} | {}{}",
                     c.id_contrato,
                     c.data_celebracao.as_deref().unwrap_or("-"),
                     fmt_eur(c.preco_contratual.unwrap_or(0.0)),
-                    truncate(c.objeto.as_deref().unwrap_or("-"), 62),
+                    truncate(c.objeto.as_deref().unwrap_or("-"), 60),
+                    mod_tag,
+                );
+            }
+        }
+        if p.portal_base.modificacoes.total_modificacoes > 0 {
+            let m = &p.portal_base.modificacoes;
+            println!(
+                "  Modificações contratuais: {} ({} contratos) | desvio preço líquido: {} | desvio prazo: {:+} dias",
+                m.total_modificacoes,
+                m.total_contratos_modificados,
+                fmt_eur(m.delta_preco_total),
+                m.delta_prazo_dias_total,
+            );
+            for item in &m.registos {
+                let delta_p = item
+                    .delta_preco
+                    .map(|d| {
+                        let pct = item
+                            .delta_preco_pct
+                            .map(|p| format!(" ({p:+.1}%)"))
+                            .unwrap_or_default();
+                        format!(" preço {}{}", fmt_eur(d), pct)
+                    })
+                    .unwrap_or_default();
+                let delta_d = item
+                    .delta_prazo_dias
+                    .map(|d| format!(" prazo {d:+}d"))
+                    .unwrap_or_default();
+                println!(
+                    "    - #{} ({}, {}){}{} | {}",
+                    item.id_contrato,
+                    item.data_modificacao.as_deref().unwrap_or("-"),
+                    item.papel,
+                    delta_p,
+                    delta_d,
+                    truncate(
+                        item.fundamento
+                            .as_deref()
+                            .or(item.objeto.as_deref())
+                            .unwrap_or("-"),
+                        55
+                    ),
                 );
             }
         }
@@ -361,5 +406,55 @@ pub fn print_status(st: &DatabaseStatus) {
             "  - {:<24} | {:<12} | mantidas: {:>7} | rgpd: {:>6} | órfãos: {:>4} | {}",
             s.fonte, s.license, s.rows_kept, s.rows_filtered_rgpd, s.orphans, s.entidade_oficial
         );
+    }
+}
+
+pub fn print_ranking(res: &RankingResult) {
+    println!("Ranking [{}] — {}", res.fonte, res.metrica);
+    if res.entries.is_empty() {
+        println!("Nenhuma entidade encontrada para os filtros indicados.");
+        return;
+    }
+    println!("================================================================================");
+    for e in &res.entries {
+        let mut tags = Vec::new();
+        if e.is_startup {
+            tags.push("Startup".to_string());
+        }
+        if let Some(sede) = &e.sede {
+            tags.push(sede.clone());
+        }
+        if let Some(cae) = &e.cae {
+            tags.push(format!("CAE {cae}"));
+        }
+        let meta = if tags.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", tags.join(", "))
+        };
+        println!(
+            "{:>3}. {}  {:>18}  ({:>4} reg.)  {}{}",
+            e.rank,
+            e.nif,
+            fmt_eur(e.valor_principal),
+            e.registos,
+            truncate(&e.nome_principal, 48),
+            meta
+        );
+    }
+}
+
+fn format_contract_mod_tag(delta_pct: Option<f64>, delta_days: Option<i64>) -> String {
+    let mut parts = Vec::new();
+    if let Some(pct) = delta_pct {
+        parts.push(format!("{pct:+.1}% preço"));
+    }
+    if let Some(days) = delta_days {
+        parts.push(format!("{days:+}d prazo"));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" [MOD: {}]", parts.join(", "))
     }
 }

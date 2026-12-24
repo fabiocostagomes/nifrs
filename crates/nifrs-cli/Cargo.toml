@@ -5,7 +5,11 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "CLI e servidor MCP para consultar dados abertos portugueses por NIF"
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+description = "CLI, TUI, API HTTP e servidor MCP para consultar dados abertos oficiais de Portugal por NIF"
 
 [[bin]]
 name = "nifrs"
@@ -18,7 +22,7 @@ workspace = true
 axum.workspace = true
 clap.workspace = true
 crossterm.workspace = true
-nifrs-core = { path = "../nifrs-core" }
+nifrs-core = { version = "0.4.0", path = "../nifrs-core" }
 ratatui.workspace = true
 serde.workspace = true
 serde_json.workspace = true

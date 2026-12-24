@@ -29,6 +29,7 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 | **PT2030** | AD&C | Operações e entidades com valores individuais por beneficiário em consórcios |
 | **PT2020 + MAR2020** | AD&C | Operações aprovadas e quota proporcional por beneficiário |
 | **Portal BASE** | IMPIC | Totais históricos acumulados de sempre + contratos detalhados (`2024–2026` no snapshot compacto; **`2012–2026`** em `--full`) como adjudicatário e adjudicante |
+| **Portal BASE — Modificações** | IMPIC | Modificações contratuais (`2024–2026` em `data-latest`; **`2012–2026`** em `--full`), derrapagens líquidas de preço e prazo e adendas ligadas por `id_contrato` (`other-pd`) |
 | **Subvenções & Doações** | IGF | Registos anuais de subvenções recebidas e concedidas (`2020–2025`) |
 | **Benefícios Fiscais** | Autoridade Tributária (AT) | Benefícios fiscais declarados ao abrigo do Art.º 15.º-A do EBF (`2019–2025` por omissão; suporta `2015–2025`), discriminados nos 8 impostos (`IRC`, `IEC`, `ISV`, `IMT`, `IS`, `IUC`, `IVA`, `IMI`), `RETGS` e correção Art.º 92.º CIRC (`cc-by`) |
 | **Estatuto Startup** | Startup Portugal / ARTE | Empresas reconhecidas com estatuto de Startup/Scaleup (Lei n.º 21/2023) |
@@ -39,10 +40,10 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 Descarrega o `.tar.gz` da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), coloca `nifrs` no teu `PATH` (ex.: `~/.local/bin/nifrs`) e obtém os dados:
 
 ```bash
-# Snapshot compacto (~219 MB comprimido · BASE 2024–2026 + AT Benefícios Fiscais 2019–2025)
+# Snapshot compacto (~219 MB comprimido · BASE 2024–2026 + Modificações + AT Benefícios Fiscais 2019–2025)
 nifrs update
 
-# Snapshot completo (~359 MB comprimido · todos os 15 anos do Portal BASE 2012–2026)
+# Snapshot completo (~391 MB comprimido · 15 anos Portal BASE + Modificações 2012–2026 + AT Benefícios Fiscais 2015–2025)
 nifrs update --full
 ```
 
@@ -72,13 +73,18 @@ nifrs 500391670 --json
 # Pesquisa full-text por nome (tolerante a acentos)
 nifrs search "agua fastio"
 
+# Rankings agregados por fonte oficial com filtros
+nifrs top bf --ano 2025 --imposto IRC --limit 15
+nifrs top base-mod --ano 2026 --limit 15
+nifrs top prr --sede Lisboa --pme true --limit 10
+
 # Proveniência, datas de atualização, licenças e integridade local
 nifrs status
 ```
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as ferramentas `lookup_nif`, `search_entities` e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as ferramentas `lookup_nif`, `search_entities`, `top_entities` e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -103,6 +109,7 @@ Escuta **apenas em `127.0.0.1`** (local na tua máquina):
 - `GET /api/v1/status`
 - `GET /api/v1/entities/{nif}?limit=15`
 - `GET /api/v1/search?q={termo}&limit=20`
+- `GET /api/v1/rankings?fonte=bf&ano=2025&imposto=IRC&limit=20`
 
 ## Privacidade e RGPD
 
@@ -110,9 +117,11 @@ Por desenho, o `nifrs` destina-se exclusivamente a **pessoas coletivas e entidad
 
 ## Documentação e Roadmap
 
+- [CHANGELOG.md](./CHANGELOG.md) — histórico de alterações por versão
 - [ROADMAP.md](./ROADMAP.md) — estado das versões e checklist do produto
 - [docs/phase0-fontes.md](./docs/phase0-fontes.md) — catálogo técnico, licenças e peculiaridades reais dos datasets
 - [docs/novas-fontes.md](./docs/novas-fontes.md) — avaliação de fontes futuras no `dados.gov.pt`
+- [contrib/aur/PKGBUILD](./contrib/aur/PKGBUILD) & [contrib/homebrew/nifrs.rb](./contrib/homebrew/nifrs.rb) — receitas de empacotamento Arch/AUR e Homebrew
 
 ## Licenças
 
