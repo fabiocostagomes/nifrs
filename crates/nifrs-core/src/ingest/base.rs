@@ -457,7 +457,14 @@ fn normalize_base_date(raw: Option<&str>) -> Option<String> {
             return Some(format!("{y}-{m}-{d}"));
         }
     }
-    if date_part.len() >= 10 && date_part.as_bytes()[4] == b'-' {
+    if date_part.is_char_boundary(10)
+        && date_part.len() >= 10
+        && date_part.as_bytes()[4] == b'-'
+        && date_part.as_bytes()[7] == b'-'
+        && date_part[0..4].bytes().all(|b| b.is_ascii_digit())
+        && date_part[5..7].bytes().all(|b| b.is_ascii_digit())
+        && date_part[8..10].bytes().all(|b| b.is_ascii_digit())
+    {
         return Some(date_part[..10].to_string());
     }
     Some(date_part.to_string())
@@ -593,6 +600,10 @@ mod tests {
         assert_eq!(
             normalize_base_date(Some("2026-05-21T10:00:00Z")),
             Some("2026-05-21".into())
+        );
+        assert_eq!(
+            normalize_base_date(Some("2026-05-2é")),
+            Some("2026-05-2é".into())
         );
         assert_eq!(normalize_base_date(Some("")), None);
     }

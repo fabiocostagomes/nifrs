@@ -804,7 +804,6 @@ fn build_base_lines(p: &EntityProfile, role: BaseRoleFilter) -> Vec<Line<'static
             "Sem contratos detalhados 2024–2026 neste papel. Prima 'a' para alternar o papel.",
             Style::default().fg(Color::DarkGray),
         )));
-        return lines;
     }
 
     for c in &bucket.contratos {

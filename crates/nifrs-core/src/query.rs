@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,7 @@ impl Database {
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        register_sql_helpers(&conn)?;
         Ok(Self {
             conn,
             path: path.display().to_string(),
@@ -866,10 +868,10 @@ impl Database {
         {
             params_vec.push(rusqlite::types::Value::Text(format!(
                 "%{}%",
-                sede.to_lowercase()
+                fold_pt_text(sede)
             )));
             ent_conds.push(format!(
-                "LOWER(COALESCE(e.sede, '')) LIKE ?{}",
+                "nifrs_fold(COALESCE(e.sede, '')) LIKE ?{}",
                 params_vec.len()
             ));
         }
@@ -937,7 +939,7 @@ impl Database {
                 )
             }
             RankingSource::Base => {
-                let mut conds = ent_conds;
+                let mut inner_conds = Vec::new();
                 let papel = filter
                     .papel
                     .as_deref()
@@ -945,28 +947,34 @@ impl Database {
                     .filter(|s| !s.is_empty())
                     .unwrap_or("adjudicatario");
                 params_vec.push(rusqlite::types::Value::Text(papel.to_lowercase()));
-                conds.push(format!("p.papel = ?{}", params_vec.len()));
+                inner_conds.push(format!("p.papel = ?{}", params_vec.len()));
                 if let Some(ano) = filter.ano {
                     params_vec.push(rusqlite::types::Value::Integer(ano));
-                    conds.push(format!("c.ano = ?{}", params_vec.len()));
+                    inner_conds.push(format!("c.ano = ?{}", params_vec.len()));
                 }
-                let where_clause = join_where(&conds);
+                let inner_where = join_where(&inner_conds);
+                let outer_where = join_where(&ent_conds);
                 params_vec.push(rusqlite::types::Value::Integer(limit as i64));
                 let lim_idx = params_vec.len();
                 (
                     format!(
                         r#"
+                        WITH distinct_contracts AS (
+                            SELECT DISTINCT p.nif, c.id_contrato, c.preco_contratual
+                            FROM base_contrato_partes p
+                            JOIN base_contratos c ON c.id_contrato = p.id_contrato
+                            {inner_where}
+                        )
                         SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
                                EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
-                               COUNT(DISTINCT c.id_contrato),
-                               COALESCE(SUM(c.preco_contratual), 0.0),
+                               COUNT(*),
+                               COALESCE(SUM(dc.preco_contratual), 0.0),
                                NULL
-                        FROM base_contrato_partes p
-                        JOIN base_contratos c ON c.id_contrato = p.id_contrato
-                        JOIN entidades e ON e.nif = p.nif
-                        {where_clause}
+                        FROM distinct_contracts dc
+                        JOIN entidades e ON e.nif = dc.nif
+                        {outer_where}
                         GROUP BY e.nif
-                        ORDER BY COALESCE(SUM(c.preco_contratual), 0.0) DESC
+                        ORDER BY COALESCE(SUM(dc.preco_contratual), 0.0) DESC
                         LIMIT ?{lim_idx}
                         "#
                     ),
@@ -1216,6 +1224,37 @@ fn join_where(conds: &[String]) -> String {
     } else {
         format!("WHERE {}", conds.join(" AND "))
     }
+}
+
+/// Regista a função SQLite `nifrs_fold(text)` (lowercase Unicode + remoção de diacríticos PT).
+fn register_sql_helpers(conn: &Connection) -> Result<()> {
+    conn.create_scalar_function(
+        "nifrs_fold",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let raw: String = ctx.get(0)?;
+            Ok(fold_pt_text(&raw))
+        },
+    )?;
+    Ok(())
+}
+
+/// Normaliza texto em português para comparações insensíveis a maiúsculas e acentos (`"Évora"` -> `"evora"`).
+fn fold_pt_text(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            other => other,
+        })
+        .collect()
 }
 
 fn compute_price_delta(initial: Option<f64>, altered: Option<f64>) -> (Option<f64>, Option<f64>) {
@@ -1659,19 +1698,22 @@ mod tests {
     fn computes_modifications_and_rankings_without_double_counting() {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
+        register_sql_helpers(&conn).unwrap();
 
         conn.execute_batch(
             r#"
             INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais)
             VALUES
-                ('501373357', 'pessoa_coletiva', 'EMPRESA ALFA SA', '62010', 'Lisboa', 1, 'Portugal'),
+                ('501373357', 'pessoa_coletiva', 'EMPRESA ALFA SA', '62010', 'Évora', 1, 'Portugal'),
                 ('504615947', 'pessoa_coletiva', 'EMPRESA BETA SA', '61100', 'Porto', 0, 'Portugal');
             INSERT INTO startups (nif, firma, estatuto, file_date)
             VALUES ('501373357', 'EMPRESA ALFA SA', 'StartUp', '2025-01-01');
             INSERT INTO base_contratos (id_contrato, ano, objeto, preco_contratual, prazo_execucao)
             VALUES ('100', 2026, 'Obra A', 100000.0, 100);
             INSERT INTO base_contrato_partes (id_contrato, nif, papel, designacao, pme)
-            VALUES ('100', '501373357', 'adjudicatario', 'EMPRESA ALFA SA', 1);
+            VALUES
+                ('100', '501373357', 'adjudicatario', 'EMPRESA ALFA SA', 1),
+                ('100', '501373357', 'adjudicatario', 'EMPRESA ALFA SA', 1);
             INSERT INTO base_modificacoes (id_contrato, ano, data_modificacao, tipo_ato, fundamento, preco_alterado, prazo_alterado)
             VALUES
                 ('100', 2026, '2026-03-01', 'Acordo', 'Adenda 1', 120000.0, 130),
@@ -1718,14 +1760,14 @@ mod tests {
         assert_eq!(r_all.entries.len(), 2);
         assert_eq!(r_all.entries[0].nif, "504615947");
 
-        // Ranking BF 2025 apenas Startups + PME + Lisboa
+        // Ranking BF 2025 apenas Startups + PME + Évora (testa normalização Unicode/acentos)
         let r_filtered = db
             .top_entities(&RankingFilter {
                 source: RankingSource::Bf,
                 ano: Some(2025),
                 imposto: Some("IRC".into()),
                 papel: None,
-                sede: Some("lisboa".into()),
+                sede: Some("evora".into()),
                 cae: Some("620".into()),
                 pme: Some(true),
                 only_startup: true,
@@ -1734,6 +1776,23 @@ mod tests {
             .unwrap();
         assert_eq!(r_filtered.entries.len(), 1);
         assert_eq!(r_filtered.entries[0].nif, "501373357");
+
+        // Ranking BASE deduplica contratos repetidos em base_contrato_partes (100k, não 200k)
+        let r_base = db
+            .top_entities(&RankingFilter {
+                source: RankingSource::Base,
+                ano: Some(2026),
+                imposto: None,
+                papel: Some("adjudicatario".into()),
+                sede: None,
+                cae: None,
+                pme: None,
+                only_startup: false,
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(r_base.entries.len(), 1);
+        assert!((r_base.entries[0].valor_principal - 100000.0).abs() < 1e-6);
 
         // Ranking derrapagens BASE
         let r_mod = db

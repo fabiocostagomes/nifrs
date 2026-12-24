@@ -395,21 +395,20 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
     }
 
     // 5b. Portal BASE — Modificações Contratuais (IMPIC)
-    if let Ok(ds_mod) = fetch_dataset(&client, slugs::BASE_MODIFICACOES) {
-        for year in dedup_years(&opts.base_years) {
-            let pat = format!("modcontrats{year}");
-            if let Ok(r) = pick_resource(&ds_mod, Some("json"), Some(&pat)) {
-                push_res(
-                    SourceJob::BaseModificacoes(year),
-                    build_resolved(
-                        &format!("base_modificacoes_{year}"),
-                        "IMPIC",
-                        &ds_mod,
-                        r,
-                        &format!("base_modificacoes{year}.json"),
-                    ),
-                )?;
-            }
+    let ds_mod = fetch_dataset(&client, slugs::BASE_MODIFICACOES)?;
+    for year in dedup_years(&opts.base_years) {
+        let pat = format!("modcontrats{year}");
+        if let Ok(r) = pick_resource(&ds_mod, Some("json"), Some(&pat)) {
+            push_res(
+                SourceJob::BaseModificacoes(year),
+                build_resolved(
+                    &format!("base_modificacoes_{year}"),
+                    "IMPIC",
+                    &ds_mod,
+                    r,
+                    &format!("base_modificacoes{year}.json"),
+                ),
+            )?;
         }
     }
 

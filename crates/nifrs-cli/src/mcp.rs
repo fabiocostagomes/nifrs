@@ -263,7 +263,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             let fonte_raw = args
                 .get("fonte")
                 .and_then(Value::as_str)
-                .ok_or_else(|| "Parâmetro obrigatório em falta: 'fonte'".to_string())?;
+                .ok_or_else(|| "Parâmetro obrigatório em falta ou inválido: 'fonte'".to_string())?;
             let source = RankingSource::parse(fonte_raw).ok_or_else(|| {
                 format!(
                     "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, prr, pt2030, pt2020, igf"
@@ -271,31 +271,76 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             })?;
             let filter = RankingFilter {
                 source,
-                ano: args.get("ano").and_then(Value::as_i64),
-                imposto: args
-                    .get("imposto")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                papel: args
-                    .get("papel")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                sede: args.get("sede").and_then(Value::as_str).map(str::to_string),
-                cae: args.get("cae").and_then(Value::as_str).map(str::to_string),
-                pme: args.get("pme").and_then(Value::as_bool),
-                only_startup: args
-                    .get("startup")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                limit: args
-                    .get("limit")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(20)
-                    .clamp(1, 200) as usize,
+                ano: optional_i64(args, "ano")?,
+                imposto: optional_str(args, "imposto")?,
+                papel: optional_str(args, "papel")?,
+                sede: optional_str(args, "sede")?,
+                cae: optional_str(args, "cae")?,
+                pme: optional_bool(args, "pme")?,
+                only_startup: optional_bool(args, "startup")?.unwrap_or(false),
+                limit: optional_u64(args, "limit")?.unwrap_or(20).clamp(1, 200) as usize,
             };
             let res = db.top_entities(&filter).map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
         }
         _ => Err(format!("Ferramenta MCP desconhecida: {name}")),
+    }
+}
+
+fn optional_i64(args: &Value, key: &str) -> Result<Option<i64>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| format!("Parâmetro '{key}' deve ser um número inteiro")),
+    }
+}
+
+fn optional_u64(args: &Value, key: &str) -> Result<Option<u64>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| format!("Parâmetro '{key}' deve ser um inteiro positivo")),
+    }
+}
+
+fn optional_str(args: &Value, key: &str) -> Result<Option<String>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_str()
+            .map(|s| Some(s.to_string()))
+            .ok_or_else(|| format!("Parâmetro '{key}' deve ser uma string")),
+    }
+}
+
+fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| format!("Parâmetro '{key}' deve ser booleano (true/false)")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_invalid_mcp_filter_types() {
+        let bad = json!({ "ano": "2025", "pme": "true", "limit": -5 });
+        assert!(optional_i64(&bad, "ano").is_err());
+        assert!(optional_bool(&bad, "pme").is_err());
+        assert!(optional_u64(&bad, "limit").is_err());
+
+        let good = json!({ "ano": 2025, "pme": true, "limit": 10 });
+        assert_eq!(optional_i64(&good, "ano").unwrap(), Some(2025));
+        assert_eq!(optional_bool(&good, "pme").unwrap(), Some(true));
+        assert_eq!(optional_u64(&good, "limit").unwrap(), Some(10));
     }
 }
