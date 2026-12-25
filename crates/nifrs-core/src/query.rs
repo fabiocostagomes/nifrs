@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -85,6 +85,7 @@ impl Database {
         let portal_base = self.load_base(&nif, limit)?;
         let subvencoes = self.load_subvencoes(&nif, limit)?;
         let beneficios_fiscais = self.load_beneficios_fiscais(&nif, limit)?;
+        let analise = self.load_analytics(&nif, 8)?;
         let built_at: Option<String> = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
@@ -108,8 +109,529 @@ impl Database {
             portal_base,
             subvencoes,
             beneficios_fiscais,
+            analise,
             built_at,
         }))
+    }
+
+    /// Calcula sinais analíticos de contratação pública e a rede de parceiros de uma entidade coletiva.
+    pub fn entity_analytics(
+        &self,
+        raw_nif: &str,
+        top_n: usize,
+    ) -> Result<Option<EntityAnalyticsReport>> {
+        let nif = match parse_collective_nif(raw_nif) {
+            NifParseOutcome::Accepted { nif, .. } => nif,
+            NifParseOutcome::FilteredPersonal | NifParseOutcome::InvalidOrNonPt => {
+                return Err(NifrsError::InvalidOrFilteredNif(raw_nif.to_string()));
+            }
+        };
+
+        let header: Option<(String, String, Option<String>, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT kind, nome_principal, sede, cae FROM entidades WHERE nif = ?1",
+                [&nif],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+
+        let Some((kind_str, nome_principal, sede, cae)) = header else {
+            return Ok(None);
+        };
+
+        let top_n = top_n.clamp(1, 50);
+        let analise = self.load_analytics(&nif, top_n)?;
+        Ok(Some(EntityAnalyticsReport {
+            nif,
+            kind: EntityKind::from_db_str(&kind_str),
+            nome_principal,
+            sede,
+            cae,
+            analise,
+        }))
+    }
+
+    fn load_analytics(&self, nif: &str, top_n: usize) -> Result<EntityAnalytics> {
+        let fetch_n = top_n.max(3);
+        let mut top_compradores_base =
+            self.load_base_partners(nif, "adjudicatario", "adjudicante", fetch_n)?;
+        let mut top_fornecedores_base =
+            self.load_base_partners(nif, "adjudicante", "adjudicatario", fetch_n)?;
+        let base_como_adjudicatario = self.load_base_procurement_signals(
+            nif,
+            "adjudicatario",
+            "adjudicante",
+            &top_compradores_base,
+        )?;
+        let base_como_adjudicante = self.load_base_procurement_signals(
+            nif,
+            "adjudicante",
+            "adjudicatario",
+            &top_fornecedores_base,
+        )?;
+        top_compradores_base.truncate(top_n);
+        top_fornecedores_base.truncate(top_n);
+        let top_parceiros_consorcio = self.load_consortium_partners(nif, top_n)?;
+        let top_concedentes_igf = self.load_igf_grantors(nif, top_n)?;
+
+        Ok(EntityAnalytics {
+            base_como_adjudicatario,
+            base_como_adjudicante,
+            top_compradores_base,
+            top_fornecedores_base,
+            top_parceiros_consorcio,
+            top_concedentes_igf,
+        })
+    }
+
+    fn load_base_partners(
+        &self,
+        nif: &str,
+        my_papel: &str,
+        partner_papel: &str,
+        top_n: usize,
+    ) -> Result<Vec<PartnerSummary>> {
+        let role_total_val: f64 = self.conn.query_row(
+            r#"
+            WITH my_contracts AS (
+                SELECT DISTINCT id_contrato
+                FROM base_contrato_partes
+                WHERE nif = ?1 AND papel = ?2
+            )
+            SELECT COALESCE(SUM(c.preco_contratual), 0.0)
+            FROM my_contracts mc
+            JOIN base_contratos c ON c.id_contrato = mc.id_contrato
+            "#,
+            params![nif, my_papel],
+            |r| r.get(0),
+        )?;
+
+        let mut stmt = self.conn.prepare(
+            r#"
+            WITH my_contracts AS (
+                SELECT DISTINCT id_contrato
+                FROM base_contrato_partes
+                WHERE nif = ?1 AND papel = ?2
+            ),
+            pairs AS (
+                SELECT DISTINCT mc.id_contrato, p2.nif AS partner_nif
+                FROM my_contracts mc
+                JOIN base_contrato_partes p2
+                  ON p2.id_contrato = mc.id_contrato
+                 AND p2.papel = ?3
+                 AND p2.nif != ?1
+            )
+            SELECT pairs.partner_nif,
+                   COALESCE(e.nome_principal, pairs.partner_nif),
+                   COUNT(*),
+                   COALESCE(SUM(c.preco_contratual), 0.0)
+            FROM pairs
+            JOIN base_contratos c ON c.id_contrato = pairs.id_contrato
+            LEFT JOIN entidades e ON e.nif = pairs.partner_nif
+            GROUP BY pairs.partner_nif
+            ORDER BY COALESCE(SUM(c.preco_contratual), 0.0) DESC, COUNT(*) DESC
+            LIMIT ?4
+            "#,
+        )?;
+
+        let rows = stmt
+            .query_map(params![nif, my_papel, partner_papel, top_n as i64], |r| {
+                let valor_total: f64 = r.get(3)?;
+                let quota_valor_pct = if role_total_val > 0.005 {
+                    Some(round1(((valor_total / role_total_val) * 100.0).min(100.0)))
+                } else {
+                    None
+                };
+                Ok(PartnerSummary {
+                    nif: r.get(0)?,
+                    nome: r.get(1)?,
+                    contagem: r.get::<_, i64>(2)? as u64,
+                    valor_total,
+                    quota_valor_pct,
+                    fontes: vec!["Portal BASE".to_string()],
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        Ok(rows)
+    }
+
+    fn load_base_procurement_signals(
+        &self,
+        nif: &str,
+        my_papel: &str,
+        partner_papel: &str,
+        top_partners: &[PartnerSummary],
+    ) -> Result<Option<BaseProcurementSignals>> {
+        let has_v4 = self.has_column("base_contratos", "preco_base")?;
+        let has_mod = self.table_exists("base_modificacoes")?;
+
+        let mod_expr = if has_mod {
+            "COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM base_modificacoes m WHERE m.id_contrato = c.id_contrato) THEN 1 ELSE 0 END), 0)"
+        } else {
+            "0"
+        };
+        let v4_exprs = if has_v4 {
+            r#"
+            AVG(CASE WHEN c.preco_base > 0 AND c.preco_contratual IS NOT NULL
+                THEN (c.preco_contratual - c.preco_base) * 100.0 / c.preco_base END),
+            AVG(CASE WHEN c.num_concorrentes IS NOT NULL THEN CAST(c.num_concorrentes AS REAL) END),
+            AVG(CASE WHEN c.num_convidados IS NOT NULL THEN CAST(c.num_convidados AS REAL) END),
+            COALESCE(SUM(CASE WHEN c.ecologico = 1 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN c.tipo_mec IS NOT NULL AND c.tipo_mec != '' THEN 1 ELSE 0 END), 0)
+            "#
+        } else {
+            "NULL, NULL, NULL, 0, 0"
+        };
+
+        let sql = format!(
+            r#"
+            WITH my_contracts AS (
+                SELECT DISTINCT id_contrato
+                FROM base_contrato_partes
+                WHERE nif = ?1 AND papel = ?2
+            )
+            SELECT
+                COUNT(*),
+                COALESCE(SUM(c.preco_contratual), 0.0),
+                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%ajuste direto%' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%ajuste direto%' THEN c.preco_contratual ELSE 0.0 END), 0.0),
+                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%consulta previa%' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%consulta previa%' THEN c.preco_contratual ELSE 0.0 END), 0.0),
+                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%concurso%' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%concurso%' THEN c.preco_contratual ELSE 0.0 END), 0.0),
+                {mod_expr},
+                {v4_exprs}
+            FROM my_contracts mc
+            JOIN base_contratos c ON c.id_contrato = mc.id_contrato
+            "#
+        );
+
+        struct RawSignals {
+            total_contratos: i64,
+            valor_total: f64,
+            ad_count: i64,
+            ad_val: f64,
+            cp_count: i64,
+            cp_val: f64,
+            conc_count: i64,
+            conc_val: f64,
+            mod_count: i64,
+            avg_var_base: Option<f64>,
+            avg_concorrentes: Option<f64>,
+            avg_convidados: Option<f64>,
+            eco_count: i64,
+            mec_count: i64,
+        }
+
+        let raw = self.conn.query_row(&sql, params![nif, my_papel], |r| {
+            Ok(RawSignals {
+                total_contratos: r.get(0)?,
+                valor_total: r.get(1)?,
+                ad_count: r.get(2)?,
+                ad_val: r.get(3)?,
+                cp_count: r.get(4)?,
+                cp_val: r.get(5)?,
+                conc_count: r.get(6)?,
+                conc_val: r.get(7)?,
+                mod_count: r.get(8)?,
+                avg_var_base: r.get(9)?,
+                avg_concorrentes: r.get(10)?,
+                avg_convidados: r.get(11)?,
+                eco_count: r.get(12)?,
+                mec_count: r.get(13)?,
+            })
+        })?;
+
+        if raw.total_contratos == 0 {
+            return Ok(None);
+        }
+
+        let total_f = raw.total_contratos as f64;
+        let pct_count = |n: i64| round1((n as f64 / total_f) * 100.0);
+        let pct_val = |v: f64| {
+            if raw.valor_total > 0.005 {
+                round1(((v / raw.valor_total) * 100.0).min(100.0))
+            } else {
+                0.0
+            }
+        };
+
+        let concentracao_top1_pct = top_partners.first().and_then(|p| p.quota_valor_pct);
+        let concentracao_top3_pct = if raw.valor_total > 0.005 && !top_partners.is_empty() {
+            let top3_nifs: Vec<&str> = top_partners
+                .iter()
+                .take(3)
+                .map(|p| p.nif.as_str())
+                .collect();
+            let placeholders = (0..top3_nifs.len())
+                .map(|idx| format!("?{}", idx + 4))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut pvals: Vec<rusqlite::types::Value> = vec![
+                rusqlite::types::Value::Text(nif.to_string()),
+                rusqlite::types::Value::Text(my_papel.to_string()),
+                rusqlite::types::Value::Text(partner_papel.to_string()),
+            ];
+            for pn in top3_nifs {
+                pvals.push(rusqlite::types::Value::Text(pn.to_string()));
+            }
+            let top3_sql = format!(
+                r#"
+                WITH my_contracts AS (
+                    SELECT DISTINCT id_contrato
+                    FROM base_contrato_partes
+                    WHERE nif = ?1 AND papel = ?2
+                )
+                SELECT COALESCE(SUM(c.preco_contratual), 0.0)
+                FROM my_contracts mc
+                JOIN base_contratos c ON c.id_contrato = mc.id_contrato
+                WHERE EXISTS (
+                    SELECT 1 FROM base_contrato_partes p2
+                    WHERE p2.id_contrato = mc.id_contrato
+                      AND p2.papel = ?3
+                      AND p2.nif IN ({placeholders})
+                )
+                "#
+            );
+            let top3_val: f64 =
+                self.conn
+                    .query_row(&top3_sql, params_from_iter(pvals.iter()), |r| r.get(0))?;
+            Some(round1(((top3_val / raw.valor_total) * 100.0).min(100.0)))
+        } else {
+            None
+        };
+
+        Ok(Some(BaseProcurementSignals {
+            total_contratos: raw.total_contratos as u64,
+            valor_total: raw.valor_total,
+            ajustes_diretos_count: raw.ad_count as u64,
+            ajustes_diretos_pct: pct_count(raw.ad_count),
+            ajustes_diretos_valor_pct: pct_val(raw.ad_val),
+            consultas_previas_count: raw.cp_count as u64,
+            consultas_previas_pct: pct_count(raw.cp_count),
+            consultas_previas_valor_pct: pct_val(raw.cp_val),
+            concursos_count: raw.conc_count as u64,
+            concursos_pct: pct_count(raw.conc_count),
+            concursos_valor_pct: pct_val(raw.conc_val),
+            variacao_media_vs_base_pct: raw.avg_var_base.map(round1),
+            media_concorrentes: raw.avg_concorrentes.map(round1),
+            media_convidados: raw.avg_convidados.map(round1),
+            contratos_modificados_count: raw.mod_count as u64,
+            contratos_modificados_pct: pct_count(raw.mod_count),
+            contratos_ecologicos_count: raw.eco_count as u64,
+            contratos_ecologicos_pct: pct_count(raw.eco_count),
+            contratos_regime_especial_count: raw.mec_count as u64,
+            concentracao_top1_pct,
+            concentracao_top3_pct,
+        }))
+    }
+
+    /// Identifica os principais co-beneficiários recorrentes em consórcios PRR (apenas Beneficiário Final),
+    /// PT2030 e PT2020/MAR2020.
+    fn load_consortium_partners(&self, nif: &str, top_n: usize) -> Result<Vec<PartnerSummary>> {
+        struct Acc {
+            nome: String,
+            contagem: u64,
+            valor_total: f64,
+            fontes: Vec<String>,
+        }
+        let mut map: HashMap<String, Acc> = HashMap::new();
+
+        let mut merge =
+            |partner_nif: String, nome: String, cnt: u64, val: f64, fonte: &'static str| {
+                let entry = map.entry(partner_nif).or_insert_with(|| Acc {
+                    nome: nome.clone(),
+                    contagem: 0,
+                    valor_total: 0.0,
+                    fontes: Vec::new(),
+                });
+                entry.contagem += cnt;
+                entry.valor_total += val;
+                if !entry.fontes.iter().any(|f| f == fonte) {
+                    entry.fontes.push(fonte.to_string());
+                }
+            };
+
+        // 1. PRR (apenas Beneficiário Final para não emparelhar com organismos intermediários)
+        {
+            let mut stmt = self.conn.prepare(
+                r#"
+                WITH shared AS (
+                    SELECT DISTINCT p1.cd_projeto, p2.nif AS partner_nif
+                    FROM prr_entidades p1
+                    JOIN prr_entidades p2
+                      ON p2.cd_projeto = p1.cd_projeto
+                     AND p2.nif != ?1
+                    WHERE p1.nif = ?1
+                      AND p1.papel_entidade = 'Beneficiário Final'
+                      AND p2.papel_entidade = 'Beneficiário Final'
+                )
+                SELECT s.partner_nif,
+                       COALESCE(e.nome_principal, s.partner_nif),
+                       COUNT(*),
+                       COALESCE(SUM(pr.valor_aprovado), 0.0)
+                FROM shared s
+                LEFT JOIN prr_projetos pr ON pr.cd_projeto = s.cd_projeto
+                LEFT JOIN entidades e ON e.nif = s.partner_nif
+                GROUP BY s.partner_nif
+                "#,
+            )?;
+            let rows = stmt
+                .query_map([nif], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)? as u64,
+                        r.get::<_, f64>(3)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            for (pn, nome, cnt, val) in rows {
+                merge(pn, nome, cnt, val, "PRR");
+            }
+        }
+
+        // 2. PT2030
+        {
+            let mut stmt = self.conn.prepare(
+                r#"
+                WITH shared AS (
+                    SELECT DISTINCT p1.codigo_operacao, p2.nif AS partner_nif
+                    FROM pt2030_entidades p1
+                    JOIN pt2030_entidades p2
+                      ON p2.codigo_operacao = p1.codigo_operacao
+                     AND p2.nif != ?1
+                    WHERE p1.nif = ?1
+                )
+                SELECT s.partner_nif,
+                       COALESCE(e.nome_principal, s.partner_nif),
+                       COUNT(*),
+                       COALESCE(SUM(o.fundo_aprovado), 0.0)
+                FROM shared s
+                LEFT JOIN pt2030_operacoes o ON o.codigo_operacao = s.codigo_operacao
+                LEFT JOIN entidades e ON e.nif = s.partner_nif
+                GROUP BY s.partner_nif
+                "#,
+            )?;
+            let rows = stmt
+                .query_map([nif], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)? as u64,
+                        r.get::<_, f64>(3)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            for (pn, nome, cnt, val) in rows {
+                merge(pn, nome, cnt, val, "PT2030");
+            }
+        }
+
+        // 3. PT2020 / MAR2020
+        {
+            let mut stmt = self.conn.prepare(
+                r#"
+                WITH shared AS (
+                    SELECT DISTINCT b1.codigo_operacao, b2.nif AS partner_nif
+                    FROM pt2020_beneficiarios b1
+                    JOIN pt2020_beneficiarios b2
+                      ON b2.codigo_operacao = b1.codigo_operacao
+                     AND b2.nif != ?1
+                    WHERE b1.nif = ?1
+                )
+                SELECT s.partner_nif,
+                       COALESCE(e.nome_principal, s.partner_nif),
+                       COUNT(*),
+                       COALESCE(SUM(o.apoio_aprovado), 0.0)
+                FROM shared s
+                LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = s.codigo_operacao
+                LEFT JOIN entidades e ON e.nif = s.partner_nif
+                GROUP BY s.partner_nif
+                "#,
+            )?;
+            let rows = stmt
+                .query_map([nif], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)? as u64,
+                        r.get::<_, f64>(3)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            for (pn, nome, cnt, val) in rows {
+                merge(pn, nome, cnt, val, "PT2020");
+            }
+        }
+
+        let mut list: Vec<PartnerSummary> = map
+            .into_iter()
+            .map(|(partner_nif, acc)| PartnerSummary {
+                nif: partner_nif,
+                nome: acc.nome,
+                contagem: acc.contagem,
+                valor_total: acc.valor_total,
+                quota_valor_pct: None,
+                fontes: acc.fontes,
+            })
+            .collect();
+        list.sort_by(|a, b| {
+            b.contagem
+                .cmp(&a.contagem)
+                .then_with(|| b.valor_total.total_cmp(&a.valor_total))
+                .then_with(|| a.nif.cmp(&b.nif))
+        });
+        list.truncate(top_n);
+        Ok(list)
+    }
+
+    fn load_igf_grantors(&self, nif: &str, top_n: usize) -> Result<Vec<PartnerSummary>> {
+        let total_rec: f64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(valor), 0.0) FROM subvencoes WHERE nif_beneficiario = ?1",
+            [nif],
+            |r| r.get(0),
+        )?;
+
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT s.nif_concedente,
+                   COALESCE(e.nome_principal, MAX(s.nome_concedente), s.nif_concedente),
+                   COUNT(*),
+                   COALESCE(SUM(s.valor), 0.0)
+            FROM subvencoes s
+            LEFT JOIN entidades e ON e.nif = s.nif_concedente
+            WHERE s.nif_beneficiario = ?1
+              AND s.nif_concedente IS NOT NULL
+              AND s.nif_concedente != ''
+              AND s.nif_concedente != ?1
+            GROUP BY s.nif_concedente
+            ORDER BY COALESCE(SUM(s.valor), 0.0) DESC, COUNT(*) DESC
+            LIMIT ?2
+            "#,
+        )?;
+        let rows = stmt
+            .query_map(params![nif, top_n as i64], |r| {
+                let valor_total: f64 = r.get(3)?;
+                let quota_valor_pct = if total_rec > 0.005 {
+                    Some(round1(((valor_total / total_rec) * 100.0).min(100.0)))
+                } else {
+                    None
+                };
+                Ok(PartnerSummary {
+                    nif: r.get(0)?,
+                    nome: r.get(1)?,
+                    contagem: r.get::<_, i64>(2)? as u64,
+                    valor_total,
+                    quota_valor_pct,
+                    fontes: vec!["IGF".to_string()],
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        Ok(rows)
     }
 
     pub fn search_entities(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
@@ -1848,6 +2370,10 @@ fn fold_pt_text(s: &str) -> String {
         .collect()
 }
 
+fn round1(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
+}
+
 fn compute_price_delta(initial: Option<f64>, altered: Option<f64>) -> (Option<f64>, Option<f64>) {
     match (initial, altered) {
         (Some(ini), Some(fin)) if (fin - ini).abs() >= 0.005 => {
@@ -1928,7 +2454,88 @@ pub struct EntityProfile {
     pub subvencoes: SubvencoesSummary,
     #[serde(default)]
     pub beneficios_fiscais: BeneficiosFiscaisSummary,
+    #[serde(default)]
+    pub analise: EntityAnalytics,
     pub built_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EntityAnalytics {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_como_adjudicatario: Option<BaseProcurementSignals>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_como_adjudicante: Option<BaseProcurementSignals>,
+    #[serde(default)]
+    pub top_compradores_base: Vec<PartnerSummary>,
+    #[serde(default)]
+    pub top_fornecedores_base: Vec<PartnerSummary>,
+    #[serde(default)]
+    pub top_parceiros_consorcio: Vec<PartnerSummary>,
+    #[serde(default)]
+    pub top_concedentes_igf: Vec<PartnerSummary>,
+}
+
+impl EntityAnalytics {
+    pub fn is_empty(&self) -> bool {
+        self.base_como_adjudicatario.is_none()
+            && self.base_como_adjudicante.is_none()
+            && self.top_compradores_base.is_empty()
+            && self.top_fornecedores_base.is_empty()
+            && self.top_parceiros_consorcio.is_empty()
+            && self.top_concedentes_igf.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EntityAnalyticsReport {
+    pub nif: String,
+    pub kind: EntityKind,
+    pub nome_principal: String,
+    pub sede: Option<String>,
+    pub cae: Option<String>,
+    pub analise: EntityAnalytics,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaseProcurementSignals {
+    pub total_contratos: u64,
+    pub valor_total: f64,
+    pub ajustes_diretos_count: u64,
+    pub ajustes_diretos_pct: f64,
+    pub ajustes_diretos_valor_pct: f64,
+    pub consultas_previas_count: u64,
+    pub consultas_previas_pct: f64,
+    pub consultas_previas_valor_pct: f64,
+    pub concursos_count: u64,
+    pub concursos_pct: f64,
+    pub concursos_valor_pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variacao_media_vs_base_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_concorrentes: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_convidados: Option<f64>,
+    pub contratos_modificados_count: u64,
+    pub contratos_modificados_pct: f64,
+    pub contratos_ecologicos_count: u64,
+    pub contratos_ecologicos_pct: f64,
+    pub contratos_regime_especial_count: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concentracao_top1_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concentracao_top3_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PartnerSummary {
+    pub nif: String,
+    pub nome: String,
+    pub contagem: u64,
+    pub valor_total: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_valor_pct: Option<f64>,
+    #[serde(default)]
+    pub fontes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2891,5 +3498,152 @@ mod tests {
         assert_eq!(batch[2].nif, "[NIF-RGPD]");
         assert_eq!(batch[3].status, BatchStatus::Invalid);
         assert_eq!(batch[3].nif, "NIF [NIF-RGPD]");
+    }
+
+    #[test]
+    fn computes_procurement_signals_and_partner_network_accurately() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        register_sql_helpers(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais)
+            VALUES
+                ('501373357', 'pessoa_coletiva', 'FORNECEDOR ALFA SA', '62010', 'Lisboa', 1, 'Portugal'),
+                ('500051054', 'administracao_publica', 'MUNICIPIO COMPRADOR A', NULL, 'Almada', 0, 'Portugal'),
+                ('504615947', 'pessoa_coletiva', 'PARCEIRO CONSORCIO B', '61100', 'Porto', 0, 'Portugal'),
+                ('600052737', 'administracao_publica', 'INTERMEDIARIO PRR', NULL, 'Lisboa', 0, 'Portugal');
+            -- 2 contratos BASE como adjudicatário: 1 Ajuste Direto (100k, base 100k, modificado) + 1 Concurso Público (100k, base 125k -> -20%, 5 conc., ecológico)
+            INSERT INTO base_contratos (
+                id_contrato, ano, tipo_procedimento, objeto, preco_base, preco_contratual,
+                num_concorrentes, num_convidados, ecologico, tipo_mec
+            ) VALUES
+                ('C1', 2026, 'Ajuste Direto Regime Geral', 'Serviço A', 100000.0, 100000.0, NULL, 1, 0, NULL),
+                ('C2', 2026, 'Concurso público', 'Serviço B', 125000.0, 100000.0, 5, NULL, 1, 'PRR Lei 30/2021');
+            -- Duplicação propositada em C1 para verificar deduplicação
+            INSERT INTO base_contrato_partes (id_contrato, nif, papel, designacao)
+            VALUES
+                ('C1', '501373357', 'adjudicatario', 'FORNECEDOR ALFA SA'),
+                ('C1', '501373357', 'adjudicatario', 'FORNECEDOR ALFA SA'),
+                ('C1', '500051054', 'adjudicante', 'MUNICIPIO COMPRADOR A'),
+                ('C2', '501373357', 'adjudicatario', 'FORNECEDOR ALFA SA'),
+                ('C2', '500051054', 'adjudicante', 'MUNICIPIO COMPRADOR A');
+            INSERT INTO base_modificacoes (id_contrato, ano, data_modificacao, preco_alterado)
+            VALUES ('C1', 2026, '2026-06-01', 110000.0);
+            -- PRR consórcio: 501373357 e 504615947 são Beneficiário Final; 600052737 é Beneficiário Intermediário (deve ser excluído!)
+            INSERT INTO prr_projetos (cd_projeto, ds_projeto, valor_aprovado)
+            VALUES ('PRR-X', 'Agenda Conjunta', 500000.0);
+            INSERT INTO prr_entidades (cd_projeto, nif, ds_entidade, papel_entidade, valor_contratado)
+            VALUES
+                ('PRR-X', '501373357', 'FORNECEDOR ALFA SA', 'Beneficiário Final', 200000.0),
+                ('PRR-X', '504615947', 'PARCEIRO CONSORCIO B', 'Beneficiário Final', 300000.0),
+                ('PRR-X', '600052737', 'INTERMEDIARIO PRR', 'Beneficiário Intermediário', 500000.0);
+            -- PT2030 consórcio partilhado com o mesmo parceiro B
+            INSERT INTO pt2030_operacoes (codigo_operacao, nome, fundo_aprovado)
+            VALUES ('PT30-X', 'Op Conjunta', 300000.0);
+            INSERT INTO pt2030_entidades (codigo_operacao, nif, designacao, fundo_aprovado)
+            VALUES
+                ('PT30-X', '501373357', 'FORNECEDOR ALFA SA', 150000.0),
+                ('PT30-X', '504615947', 'PARCEIRO CONSORCIO B', 150000.0);
+            -- Subvenção IGF concedida pelo Município A
+            INSERT INTO subvencoes (ano, tipo, nif_concedente, nome_concedente, nif_beneficiario, nome_beneficiario, valor)
+            VALUES (2025, 'subvencao', '500051054', 'MUNICIPIO COMPRADOR A', '501373357', 'FORNECEDOR ALFA SA', 25000.0);
+            "#,
+        )
+        .unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        let report = db.entity_analytics("501373357", 10).unwrap().unwrap();
+        let sig = report.analise.base_como_adjudicatario.as_ref().unwrap();
+        assert_eq!(sig.total_contratos, 2);
+        assert!((sig.valor_total - 200000.0).abs() < 1e-6);
+        assert_eq!(sig.ajustes_diretos_count, 1);
+        assert_eq!(sig.ajustes_diretos_pct, 50.0);
+        assert_eq!(sig.concursos_count, 1);
+        assert_eq!(sig.concursos_pct, 50.0);
+        // Média entre 0% (C1) e -20% (C2) = -10.0%
+        assert_eq!(sig.variacao_media_vs_base_pct, Some(-10.0));
+        assert_eq!(sig.media_concorrentes, Some(5.0));
+        assert_eq!(sig.media_convidados, Some(1.0));
+        assert_eq!(sig.contratos_modificados_count, 1);
+        assert_eq!(sig.contratos_modificados_pct, 50.0);
+        assert_eq!(sig.contratos_ecologicos_count, 1);
+        assert_eq!(sig.contratos_regime_especial_count, 1);
+        assert_eq!(sig.concentracao_top1_pct, Some(100.0));
+        assert_eq!(sig.concentracao_top3_pct, Some(100.0));
+
+        // Top comprador BASE = 500051054 (2 contratos, 200k, 100%)
+        assert_eq!(report.analise.top_compradores_base.len(), 1);
+        assert_eq!(report.analise.top_compradores_base[0].nif, "500051054");
+        assert_eq!(report.analise.top_compradores_base[0].contagem, 2);
+
+        // Parceiros consórcio: apenas 504615947 (PRR + PT2030 = 2 projetos), nunca o intermediário 600052737!
+        assert_eq!(report.analise.top_parceiros_consorcio.len(), 1);
+        let cp = &report.analise.top_parceiros_consorcio[0];
+        assert_eq!(cp.nif, "504615947");
+        assert_eq!(cp.contagem, 2);
+        assert_eq!(cp.fontes, vec!["PRR", "PT2030"]);
+
+        // Concedentes IGF
+        assert_eq!(report.analise.top_concedentes_igf.len(), 1);
+        assert_eq!(report.analise.top_concedentes_igf[0].nif, "500051054");
+        assert_eq!(
+            report.analise.top_concedentes_igf[0].quota_valor_pct,
+            Some(100.0)
+        );
+    }
+
+    #[test]
+    fn computes_top3_concentration_union_independently_of_top_limit() {
+        let conn = Connection::open_in_memory().unwrap();
+        register_sql_helpers(&conn).unwrap();
+        crate::schema::init_schema(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal) VALUES
+                ('501373357', 'pessoa_coletiva', 'FORNECEDOR ALFA SA'),
+                ('500051054', 'entidade_publica', 'COMPRADOR A'),
+                ('504615947', 'pessoa_coletiva', 'COMPRADOR B'),
+                ('500391670', 'pessoa_coletiva', 'COMPRADOR C'),
+                ('516010085', 'pessoa_coletiva', 'COMPRADOR D');
+
+            -- C1 (60€) tem dois compradores em conjunto (A + B), C2 (30€) tem C, C3 (10€) tem D. Total = 100€.
+            INSERT INTO base_contratos (id_contrato, ano, tipo_procedimento, preco_contratual)
+            VALUES
+                ('C1', 2026, 'Concurso público', 60.0),
+                ('C2', 2026, 'Concurso limitado por prévia qualificação', 30.0),
+                ('C3', 2026, 'Ajuste Direto', 10.0);
+
+            INSERT INTO base_contrato_partes (id_contrato, nif, papel) VALUES
+                ('C1', '501373357', 'adjudicatario'),
+                ('C1', '500051054', 'adjudicante'),
+                ('C1', '504615947', 'adjudicante'),
+                ('C2', '501373357', 'adjudicatario'),
+                ('C2', '500391670', 'adjudicante'),
+                ('C3', '501373357', 'adjudicatario'),
+                ('C3', '516010085', 'adjudicante');
+            "#,
+        )
+        .unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        // Com top = 1, a lista visível devolve apenas 1 comprador, mas Top-3 deve continuar a ser
+        // a união exata de {A, B, C} sobre C1 + C2 = 90% (nunca 100% por dupla contagem nem 60% por truncar a top=1).
+        let report = db.entity_analytics("501373357", 1).unwrap().unwrap();
+        assert_eq!(report.analise.top_compradores_base.len(), 1);
+        let sig = report.analise.base_como_adjudicatario.as_ref().unwrap();
+        assert_eq!(sig.concursos_count, 2);
+        assert_eq!(sig.concentracao_top1_pct, Some(60.0));
+        assert_eq!(sig.concentracao_top3_pct, Some(90.0));
     }
 }

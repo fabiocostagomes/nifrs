@@ -97,3 +97,11 @@
 - [x] **Enriquecimento em lote (`nifrs batch`) + pesquisa com filtros (`nifrs search`):** leitura de `.txt`/`.csv`/`stdin` (saída `csv`/`table`/`json` com mascaração RGPD) e filtros `--sede`, `--cae`, `--pme`, `--startup` e `--fonte` em CLI, HTTP e MCP
 - [x] **Web UI com Rankings interativos:** separador **Rankings** ligado a `GET /api/v1/rankings` (e cálculo local em modo demonstração)
 - [x] **Suporte Windows (`x86_64-pc-windows-msvc`):** empacotamento `.zip` em `.github/workflows/release.yml` e `build.rs` portátil sem dependência de symlinks
+
+---
+
+## v0.6 — Sinais Analíticos de Contratação & Rede de Parceiros
+
+- [x] **Indicadores analíticos Portal BASE (`EntityAnalytics`):** `%` de ajuste direto / consulta prévia / concurso (em contagem e valor), variação média vs. preço base, médias de concorrentes/convidados, taxa de modificações, contratos ecológicos e concentração `Top-1` / `Top-3` (sem dupla contagem em consórcios)
+- [x] **Rede de parceiros multi-fonte:** top compradores e fornecedores no Portal BASE, co-beneficiários recorrentes em consórcios (PRR `Beneficiário Final`, PT2030, PT2020/MAR2020) e principais concedentes IGF
+- [x] **Interfaces completas (zero alteração de schema SQLite):** `nifrs analyze <NIF> [--top N]`, `GET /api/v1/entities/{nif}/analytics`, 6.ª ferramenta MCP `analyze_entity`, 9.º separador `Análise` na TUI (`ratatui`) e na Web UI (`/ui` + GitHub Pages) com navegação clicável entre parceiros

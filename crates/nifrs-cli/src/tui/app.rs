@@ -21,11 +21,12 @@ pub enum DetailTab {
     Base,
     Igf,
     BeneficiosFiscais,
+    Analise,
     Fontes,
 }
 
 impl DetailTab {
-    pub const ALL: [DetailTab; 8] = [
+    pub const ALL: [DetailTab; 9] = [
         DetailTab::Resumo,
         DetailTab::Prr,
         DetailTab::Pt2030,
@@ -33,6 +34,7 @@ impl DetailTab {
         DetailTab::Base,
         DetailTab::Igf,
         DetailTab::BeneficiosFiscais,
+        DetailTab::Analise,
         DetailTab::Fontes,
     ];
 
@@ -49,7 +51,8 @@ impl DetailTab {
             Self::Base => "5 BASE",
             Self::Igf => "6 IGF",
             Self::BeneficiosFiscais => "7 Benef. Fiscais",
-            Self::Fontes => "8 Fontes",
+            Self::Analise => "8 Análise",
+            Self::Fontes => "9 Fontes",
         }
     }
 
@@ -232,7 +235,8 @@ impl App {
             KeyCode::Char('5') => self.set_tab(DetailTab::Base),
             KeyCode::Char('6') => self.set_tab(DetailTab::Igf),
             KeyCode::Char('7') => self.set_tab(DetailTab::BeneficiosFiscais),
-            KeyCode::Char('8') => self.set_tab(DetailTab::Fontes),
+            KeyCode::Char('8') => self.set_tab(DetailTab::Analise),
+            KeyCode::Char('9') => self.set_tab(DetailTab::Fontes),
             KeyCode::Char('a') if self.tab == DetailTab::Base => {
                 self.base_role = match self.base_role {
                     BaseRoleFilter::Adjudicatario => BaseRoleFilter::Adjudicante,

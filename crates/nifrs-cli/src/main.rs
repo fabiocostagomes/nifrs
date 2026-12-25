@@ -53,6 +53,14 @@ enum Commands {
         #[arg(long, default_value_t = 10)]
         limit: usize,
     },
+    /// Analisa indicadores de contratação pública (BASE) e a rede de parceiros de uma entidade
+    Analyze {
+        /// NIF português de 9 dígitos
+        nif: String,
+        /// Número máximo de parceiros por categoria (predefinido: 10, máximo: 50)
+        #[arg(long, default_value_t = 10)]
+        top: usize,
+    },
     /// Pesquisa entidades por nome (full-text tolerante a acentos) e/ou filtros estruturados
     Search {
         /// Termo de pesquisa (opcional se forem indicados filtros como --sede, --cae, --pme, --startup ou --fonte)
@@ -181,6 +189,7 @@ fn main() -> ExitCode {
 
     let result = match cli.command {
         Some(Commands::Lookup { nif, limit }) => cmd_lookup(&db_path, &nif, limit, cli.json),
+        Some(Commands::Analyze { nif, top }) => cmd_analyze(&db_path, &nif, top, cli.json),
         Some(Commands::Search {
             query,
             sede,
@@ -248,7 +257,7 @@ fn main() -> ExitCode {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json)
             } else {
                 eprintln!(
-                    "Uso: nifrs <NIF> | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
+                    "Uso: nifrs <NIF> | nifrs analyze <NIF> | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
                 );
                 eprintln!("Executa `nifrs --help` para ver todas as opções.");
                 Ok(())
@@ -278,6 +287,33 @@ fn cmd_lookup(
                 println!("{}", serde_json::to_string_pretty(&profile)?);
             } else {
                 format::print_profile(&profile);
+            }
+            Ok(())
+        }
+        None => {
+            if as_json {
+                println!("{}", serde_json::json!({ "found": false, "nif": nif }));
+            } else {
+                println!("Nenhum registo encontrado para o NIF {nif}.");
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cmd_analyze(
+    db_path: &Path,
+    nif: &str,
+    top: usize,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(db_path)?;
+    match db.entity_analytics(nif, top)? {
+        Some(report) => {
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                format::print_analytics_report(&report);
             }
             Ok(())
         }

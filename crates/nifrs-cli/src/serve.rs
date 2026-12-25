@@ -29,6 +29,11 @@ struct LookupQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct AnalyticsQuery {
+    top: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
 struct SearchQuery {
     q: Option<String>,
     sede: Option<String>,
@@ -104,6 +109,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/health", get(health))
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
+        .route("/api/v1/entities/{nif}/analytics", get(entity_analytics))
         .route("/api/v1/search", get(search_entities))
         .route("/api/v1/rankings", get(rankings))
         .route("/api/v1/compare", get(compare_entities))
@@ -140,6 +146,7 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
         eprintln!("  GET http://{addr}/health");
         eprintln!("  GET http://{addr}/api/v1/status");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}?limit=15");
+        eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}/analytics?top=10");
         eprintln!("  GET http://{addr}/api/v1/search?q={{termo}}&limit=20");
         eprintln!("  GET http://{addr}/api/v1/rankings?fonte=bf&ano=2025&limit=20");
         eprintln!("  GET http://{addr}/api/v1/compare?nifs=500391670,504615947");
@@ -186,6 +193,7 @@ async fn index() -> impl IntoResponse {
             "/health",
             "/api/v1/status",
             "/api/v1/entities/{nif}?limit=15",
+            "/api/v1/entities/{nif}/analytics?top=10",
             "/api/v1/search?q={termo}&limit=20",
             "/api/v1/rankings?fonte=bf&ano=2025&limit=20",
             "/api/v1/compare?nifs={nif1},{nif2}"
@@ -227,6 +235,30 @@ async fn lookup_entity(
 
     match found {
         Some(profile) => Ok(Json(profile)),
+        None => Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            format!("Nenhum registo encontrado para o NIF {nif}"),
+        )),
+    }
+}
+
+async fn entity_analytics(
+    State(state): State<AppState>,
+    AxumPath(nif): AxumPath<String>,
+    Query(q): Query<AnalyticsQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let top = q.top.unwrap_or(10).clamp(1, 50);
+    let db_path = state.db_path.clone();
+    let nif_clone = nif.clone();
+
+    let found = tokio::task::spawn_blocking(move || {
+        Database::open_readonly(&db_path)?.entity_analytics(&nif_clone, top)
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+
+    match found {
+        Some(report) => Ok(Json(report)),
         None => Err(ApiError::new(
             StatusCode::NOT_FOUND,
             format!("Nenhum registo encontrado para o NIF {nif}"),

@@ -142,6 +142,25 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         }
                     },
                     {
+                        "name": "analyze_entity",
+                        "description": "Calcula indicadores de contratação pública no Portal BASE (% ajustes diretos, consultas prévias, concursos, variação média vs preço base, média de concorrentes, taxa de modificações, concentração Top-1/Top-3) e a rede de principais parceiros (compradores/fornecedores BASE, co-beneficiários em consórcios PRR/PT2030/PT2020 e concedentes IGF).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "nif": {
+                                    "type": "string",
+                                    "description": "NIF português de 9 dígitos de uma pessoa coletiva ou entidade pública."
+                                },
+                                "top": {
+                                    "type": "integer",
+                                    "description": "Número máximo de parceiros devolvidos por categoria (predefinido: 10, máximo: 50).",
+                                    "default": 10
+                                }
+                            },
+                            "required": ["nif"]
+                        }
+                    },
+                    {
                         "name": "compare_entities",
                         "description": "Compara entre 2 e 10 entidades coletivas ou públicas portuguesas lado-a-lado através de todas as 9 fontes oficiais (PRR, PT2030, PT2020, Portal BASE, Modificações, Anúncios, IGF, Benefícios Fiscais AT e Startup Portugal).",
                         "inputSchema": {
@@ -323,6 +342,17 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 })
                 .map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&hits).map_err(|e| e.to_string())
+        }
+        "analyze_entity" => {
+            let nif = args
+                .get("nif")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "Parâmetro obrigatório em falta ou inválido: 'nif'".to_string())?;
+            let top = optional_u64(args, "top")?.unwrap_or(10).clamp(1, 50) as usize;
+            match db.entity_analytics(nif, top).map_err(|e| e.to_string())? {
+                Some(report) => serde_json::to_string_pretty(&report).map_err(|e| e.to_string()),
+                None => Ok(json!({ "found": false, "nif": nif }).to_string()),
+            }
         }
         "compare_entities" => {
             let arr = args.get("nifs").and_then(Value::as_array).ok_or_else(|| {
