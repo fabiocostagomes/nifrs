@@ -105,3 +105,12 @@
 - [x] **Indicadores analíticos Portal BASE (`EntityAnalytics`):** `%` de ajuste direto / consulta prévia / concurso (em contagem e valor), variação média vs. preço base, médias de concorrentes/convidados, taxa de modificações, contratos ecológicos e concentração `Top-1` / `Top-3` (sem dupla contagem em consórcios)
 - [x] **Rede de parceiros multi-fonte:** top compradores e fornecedores no Portal BASE, co-beneficiários recorrentes em consórcios (PRR `Beneficiário Final`, PT2030, PT2020/MAR2020) e principais concedentes IGF
 - [x] **Interfaces completas (zero alteração de schema SQLite):** `nifrs analyze <NIF> [--top N]`, `GET /api/v1/entities/{nif}/analytics`, 6.ª ferramenta MCP `analyze_entity`, 9.º separador `Análise` na TUI (`ratatui`) e na Web UI (`/ui` + GitHub Pages) com navegação clicável entre parceiros
+
+---
+
+## Futuro — Publicação Externa & Automação
+
+- [ ] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** criar repositório com `Formula/nifrs.rb` a partir de [contrib/homebrew/nifrs.rb](./contrib/homebrew/nifrs.rb) para instalação via `brew install fabiocostagomes/tap/nifrs` (macOS & Linux) e automatizar atualização na release
+- [ ] **Publicação no `crates.io` (`nifrs-core` + `nifrs-cli`):** validar `cargo publish --dry-run` e publicar ambos os crates (permitindo `cargo install nifrs-cli` e reutilização de `nifrs-core`)
+- [ ] **Arch Linux AUR (`nifrs-bin`):** validar [contrib/aur/PKGBUILD](./contrib/aur/PKGBUILD) + gerar `.SRCINFO` com `makepkg` e publicar em `aur.archlinux.org` (`yay -S nifrs-bin` / `paru -S nifrs-bin`)
+- [ ] **Automação de snapshots (`systemd --user`):** rever o timer ativo (`nifrs-sync.timer`) para confirmar logs e avaliar atualização periódica também da variante `data-full` além de `data-latest`
