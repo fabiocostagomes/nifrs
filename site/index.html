@@ -503,7 +503,7 @@
     };
     const state = {
       live: false, status: null, profile: null, tab: 0, buyer: false,
-      request: null, loading: false, appMode: "entities",
+      request: null, rkReq: null, cmpReq: null, loading: false, appMode: "entities",
       compareNifs: ["500391670", "504615947"]
     };
     const currency = new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR", useGrouping: true });
@@ -532,12 +532,12 @@
     }
 
     // Only the cell contents below contain markup. Escape source text at the point of use.
-    function table(headers, rows, numeric, type = "") {
+    function table(headers, rows, numeric, type = "", labels = headers) {
       const attrs = i => numeric.includes(i) ? ' class="number"' : "";
       return `<table class="compact ${type}"><thead><tr>
         ${headers.map((h, i) => `<th scope="col"${attrs(i)}>${h}</th>`).join("")}</tr></thead>
         <tbody>${rows.map(row => `<tr>${row.map((cell, i) => {
-          const label = i && (type !== "overview" || i === 2) ? ` data-label="${headers[i]}"` : "";
+          const label = i && (type !== "overview" || i === 2) ? ` data-label="${esc(labels[i])}"` : "";
           return `<td${attrs(i)}${label}>${cell}</td>`;
         }).join("")}</tr>`).join("")}</tbody></table>`;
     }
@@ -1139,9 +1139,11 @@
       };
     }
 
-    function computeDemoRanking(fonte, sede, cae, pme, startup, limit) {
+    function computeDemoRanking(fonte, ano, imposto, sede, cae, pme, startup, limit) {
       const profiles = Object.values(demo?.profiles || {});
       const sedeNorm = sede ? normalize(sede) : "";
+      const anoNum = ano ? Number(ano) : null;
+      const impUp = imposto ? imposto.toUpperCase() : "";
       const filtered = profiles.filter(p => {
         if (sedeNorm && !normalize(p.sede || "").includes(sedeNorm)) return false;
         if (cae && !(p.cae || "").startsWith(cae)) return false;
@@ -1151,20 +1153,45 @@
         return true;
       });
       const metrics = {
-        bf: ["Valor líquido de benefícios fiscais (EUR)", c => [c.bf_registos_count, c.bf_total_eur]],
-        base: ["Soma contratual histórica no Portal BASE (EUR)", c => [c.base_hist_adjudicatario_count, c.base_hist_adjudicatario_eur]],
-        "base-mod": ["Derrapagem líquida em modificações BASE (EUR)", c => [c.base_mod_count, c.base_mod_delta_preco_eur]],
-        "base-anuncios": ["Preço base acumulado em anúncios BASE (EUR)", c => [c.base_anuncios_count, c.base_anuncios_preco_base_eur]],
-        prr: ["Valor contratado PRR — Beneficiário Final (EUR)", c => [c.prr_projetos_count, c.prr_beneficiario_final_eur]],
-        pt2030: ["Fundo aprovado PT2030 (EUR)", c => [c.pt2030_operacoes_count, c.pt2030_fundo_aprovado_eur]],
-        pt2020: ["Quota proporcional estimada PT2020 (EUR)", c => [c.pt2020_operacoes_count, c.pt2020_quota_estimada_eur]],
-        igf: ["Subvenções recebidas IGF (EUR)", c => [c.igf_recebido_count, c.igf_recebido_eur]]
+        bf: ["Valor líquido de benefícios fiscais (EUR)", (p, c) => {
+          if (!anoNum && !impUp) return [c.bf_registos_count, c.bf_total_eur];
+          const regs = (p.beneficios_fiscais?.registos || []).filter(r =>
+            (!anoNum || Number(r.ano) === anoNum) && (!impUp || String(r.imposto || "").toUpperCase() === impUp)
+          );
+          return [regs.length, regs.reduce((s, r) => s + (Number(r.valor) || 0), 0)];
+        }],
+        base: ["Soma contratual no Portal BASE (EUR)", (p, c) => {
+          if (!anoNum) return [c.base_hist_adjudicatario_count, c.base_hist_adjudicatario_eur];
+          const regs = (p.portal_base?.como_adjudicatario?.contratos || []).filter(r => Number(r.ano) === anoNum);
+          return [regs.length, regs.reduce((s, r) => s + (Number(r.preco_contratual) || 0), 0)];
+        }],
+        "base-mod": ["Derrapagem líquida em modificações BASE (EUR)", (p, c) => {
+          if (!anoNum) return [c.base_mod_count, c.base_mod_delta_preco_eur];
+          const regs = (p.portal_base?.modificacoes?.registos || []).filter(r =>
+            String(r.data_modificacao || "").startsWith(String(anoNum))
+          );
+          return [regs.length, regs.reduce((s, r) => s + (Number(r.delta_preco) || 0), 0)];
+        }],
+        "base-anuncios": ["Preço base acumulado em anúncios BASE (EUR)", (p, c) => {
+          if (!anoNum) return [c.base_anuncios_count, c.base_anuncios_preco_base_eur];
+          const regs = (p.portal_base?.anuncios?.registos || []).filter(r => Number(r.ano) === anoNum);
+          return [regs.length, regs.reduce((s, r) => s + (Number(r.preco_base) || 0), 0)];
+        }],
+        prr: ["Valor contratado PRR — Beneficiário Final (EUR)", (_p, c) => [c.prr_projetos_count, c.prr_beneficiario_final_eur]],
+        pt2030: ["Fundo aprovado PT2030 (EUR)", (_p, c) => [c.pt2030_operacoes_count, c.pt2030_fundo_aprovado_eur]],
+        pt2020: ["Quota proporcional estimada PT2020 (EUR)", (_p, c) => [c.pt2020_operacoes_count, c.pt2020_quota_estimada_eur]],
+        igf: ["Subvenções recebidas IGF (EUR)", (p, c) => {
+          if (!anoNum) return [c.igf_recebido_count, c.igf_recebido_eur];
+          const regs = (p.subvencoes?.recebidas || []).filter(r => Number(r.ano) === anoNum);
+          return [regs.length, regs.reduce((s, r) => s + (Number(r.valor) || 0), 0)];
+        }]
       };
       const [metrica, extract] = metrics[fonte] || metrics.bf;
-      const entries = filtered.map(profileToCompact).map(c => {
-        const [registos, valor_principal] = extract(c);
+      const entries = filtered.map(p => {
+        const c = profileToCompact(p);
+        const [registos, valor_principal] = extract(p, c);
         return { ...c, registos, valor_principal };
-      }).filter(e => e.registos > 0 || e.valor_principal > 0)
+      }).filter(e => e.registos > 0)
         .sort((a, b) => b.valor_principal - a.valor_principal)
         .slice(0, limit)
         .map((e, i) => ({ ...e, rank: i + 1 }));
@@ -1172,6 +1199,10 @@
     }
 
     async function loadRankings() {
+      state.rkReq?.abort();
+      const controller = new AbortController();
+      state.rkReq = controller;
+      const timer = setTimeout(() => controller.abort("timeout"), 12000);
       const fonte = $("rk-fonte").value;
       const ano = $("rk-ano").value.trim();
       const imposto = $("rk-imposto").value;
@@ -1185,7 +1216,7 @@
       try {
         let data;
         if (!state.live) {
-          data = computeDemoRanking(fonte, sede, cae, pme, startup, limit);
+          data = computeDemoRanking(fonte, ano, imposto, sede, cae, pme, startup, limit);
         } else {
           const qs = new URLSearchParams({ fonte, limit: String(limit) });
           if (ano) qs.set("ano", ano);
@@ -1194,8 +1225,9 @@
           if (cae) qs.set("cae", cae);
           if (pme) qs.set("pme", pme);
           if (startup) qs.set("startup", "true");
-          data = await get("rankings?" + qs.toString());
+          data = await get("rankings?" + qs.toString(), controller.signal);
         }
+        if (controller !== state.rkReq) return;
         $("rk-meta").textContent = `${data.metrica} · ${num(data.entries.length)} entidade(s)`;
         if (!data.entries.length) {
           $("rk-table").innerHTML = empty("Nenhuma entidade encontrada para os filtros selecionados.");
@@ -1215,9 +1247,13 @@
           "compact"
         );
       } catch (e) {
+        if (controller !== state.rkReq) return;
         $("rk-table").innerHTML = "";
         $("rk-error").textContent = e.message || "Erro ao carregar ranking.";
         $("rk-error").hidden = false;
+      } finally {
+        clearTimeout(timer);
+        if (controller === state.rkReq) state.rkReq = null;
       }
     }
     $("rk-run").onclick = loadRankings;
@@ -1241,8 +1277,14 @@
       if (!btn) return;
       state.compareNifs = state.compareNifs.filter(n => n !== btn.dataset.rmNif);
       renderCompareChips();
-      if (state.compareNifs.length >= 2) loadCompare();
-      else $("cmp-table").innerHTML = empty("Seleciona pelo menos 2 NIFs para comparar.");
+      if (state.compareNifs.length >= 2) {
+        loadCompare();
+      } else {
+        state.cmpReq?.abort();
+        state.cmpReq = null;
+        $("cmp-error").hidden = true;
+        $("cmp-table").innerHTML = empty("Seleciona pelo menos 2 NIFs para comparar.");
+      }
     };
     $("pin-compare").onclick = () => {
       if (!state.profile) return;
@@ -1255,18 +1297,26 @@
       setAppMode("compare");
     };
     $("cmp-clear").onclick = () => {
+      state.cmpReq?.abort();
+      state.cmpReq = null;
       state.compareNifs = [];
       renderCompareChips();
       $("cmp-error").hidden = true;
       $("cmp-table").innerHTML = empty("Indica 2 a 10 NIFs para comparar lado-a-lado.");
     };
     async function loadCompare() {
+      state.cmpReq?.abort();
+      const controller = new AbortController();
+      state.cmpReq = controller;
+      const timer = setTimeout(() => controller.abort("timeout"), 12000);
       const parsed = $("cmp-input").value.split(/[\s,;]+/).map(s => s.replace(/\D/g, "")).filter(Boolean);
       const unique = [...new Set(parsed)].slice(0, 10);
       state.compareNifs = unique;
       renderCompareChips();
       $("cmp-error").hidden = true;
       if (unique.length < 2) {
+        clearTimeout(timer);
+        state.cmpReq = null;
         $("cmp-table").innerHTML = empty("Indica pelo menos 2 NIFs coletivos distintos para comparar.");
         return;
       }
@@ -1279,8 +1329,10 @@
             return { nif, found: !!p, summary: p ? profileToCompact(p) : null };
           });
         } else {
-          items = await get("compare?nifs=" + encodeURIComponent(unique.join(",")));
+          items = await get("compare?nifs=" + encodeURIComponent(unique.join(",")), controller.signal);
         }
+        if (controller !== state.cmpReq) return;
+        const labels = ["Indicador", ...items.map(it => it.summary ? it.summary.nome_principal : it.nif)];
         const headers = ["Indicador", ...items.map(it =>
           it.summary
             ? `<button class="link-btn" data-open-nif="${esc(it.nif)}">${esc(it.summary.nome_principal)}</button><small class="mono">${esc(it.nif)}</small>`
@@ -1301,11 +1353,15 @@
           ["Benefícios Fiscais (AT)", ...items.map(it => val(it, s => `${eur(s.bf_total_eur)}<small>${num(s.bf_registos_count)} reg.</small>`))]
         ];
         const numericCols = items.map((_, i) => i + 1);
-        $("cmp-table").innerHTML = table(headers, metricRows, numericCols, "compare-table");
+        $("cmp-table").innerHTML = table(headers, metricRows, numericCols, "compare-table", labels);
       } catch (e) {
+        if (controller !== state.cmpReq) return;
         $("cmp-table").innerHTML = "";
         $("cmp-error").textContent = e.message || "Erro ao comparar entidades.";
         $("cmp-error").hidden = false;
+      } finally {
+        clearTimeout(timer);
+        if (controller === state.cmpReq) state.cmpReq = null;
       }
     }
     $("cmp-run").onclick = loadCompare;

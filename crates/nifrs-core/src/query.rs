@@ -7,7 +7,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_ite
 use serde::{Deserialize, Serialize};
 
 use crate::error::{NifrsError, Result};
-use crate::nif::{EntityKind, NifParseOutcome, parse_collective_nif};
+use crate::nif::{EntityKind, NifParseOutcome, parse_collective_nif, redact_personal_nifs_in_text};
 
 pub struct Database {
     conn: Connection,
@@ -544,7 +544,7 @@ impl Database {
                 }
                 NifParseOutcome::InvalidOrNonPt => {
                     out.push(BatchEntityRow {
-                        nif: trimmed.to_string(),
+                        nif: redact_personal_nifs_in_text(trimmed),
                         status: BatchStatus::Invalid,
                         summary: None,
                     });
@@ -2875,13 +2875,13 @@ mod tests {
         assert!(cmp[0].found && cmp[1].found);
         assert_eq!(cmp[1].summary.as_ref().unwrap().base_anuncios_count, 1);
 
-        // Batch com NIF válido, inexistente, singular (mascarado RGPD) e inválido
+        // Batch com NIF válido, inexistente, singular (mascarado RGPD) e inválido com NIF pessoal em texto
         let batch = db
             .batch_summaries(&[
                 "501373357".into(),
                 "500391670".into(),
                 "215123140".into(),
-                "abc".into(),
+                "NIF 215 123 140".into(),
             ])
             .unwrap();
         assert_eq!(batch.len(), 4);
@@ -2890,5 +2890,6 @@ mod tests {
         assert_eq!(batch[2].status, BatchStatus::FilteredRgpd);
         assert_eq!(batch[2].nif, "[NIF-RGPD]");
         assert_eq!(batch[3].status, BatchStatus::Invalid);
+        assert_eq!(batch[3].nif, "NIF [NIF-RGPD]");
     }
 }

@@ -187,10 +187,11 @@ pub fn normalize_header(raw: &str) -> String {
 }
 
 /// Remove eventuais NIFs de pessoas singulares (9 dígitos válidos Mod 11 de prefixo singular/ENI)
-/// que surjam incidentalmente em campos de texto livre (ex.: justificações ou designações no BASE).
+/// que surjam incidentalmente em campos de texto livre (ex.: justificações, designações ou anúncios),
+/// incluindo formatos com separadores (`215 123 140`, `215-123-140`, `215.123.140`).
 ///
-/// Mantém intactos NIFs de pessoas coletivas/entidades públicas e números de 9 dígitos que não
-/// sejam NIFs pessoais válidos (ex.: códigos de procedimento ou referências).
+/// Mantém intactos NIFs de pessoas coletivas/entidades públicas e números que não sejam
+/// NIFs pessoais válidos (ex.: datas, códigos de procedimento ou números com 10+ dígitos).
 pub fn redact_personal_nifs_in_text(raw: &str) -> String {
     if !raw.bytes().any(|b| b.is_ascii_digit()) {
         return raw.to_string();
@@ -198,19 +199,20 @@ pub fn redact_personal_nifs_in_text(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = String::with_capacity(raw.len());
     let mut i = 0;
+
     while i < bytes.len() {
         if bytes[i].is_ascii_digit() {
+            let prev_is_digit = i > 0 && bytes[i - 1].is_ascii_digit();
+            if !prev_is_digit && let Some(end_idx) = match_personal_nif_span(bytes, i) {
+                out.push_str("[NIF-RGPD]");
+                i = end_idx;
+                continue;
+            }
             let start = i;
             while i < bytes.len() && bytes[i].is_ascii_digit() {
                 i += 1;
             }
-            let token = &raw[start..i];
-            if token.len() == 9 && parse_collective_nif(token) == NifParseOutcome::FilteredPersonal
-            {
-                out.push_str("[NIF-RGPD]");
-            } else {
-                out.push_str(token);
-            }
+            out.push_str(&raw[start..i]);
         } else {
             let ch = raw[i..].chars().next().unwrap();
             out.push(ch);
@@ -218,6 +220,44 @@ pub fn redact_personal_nifs_in_text(raw: &str) -> String {
         }
     }
     out
+}
+
+/// Se a partir de `start` existir uma sequência de exatamente 9 dígitos (contíguos ou separados por
+/// um único `' '`, `'-'` ou `'.'`) não seguida por outro dígito, e esses 9 dígitos formarem um NIF
+/// pessoal português válido (Mod 11), devolve o índice byte imediatamente após o 9.º dígito.
+fn match_personal_nif_span(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut digits = [0u8; 9];
+    let mut count = 0usize;
+    let mut j = start;
+    let mut last_was_sep = false;
+
+    while j < bytes.len() && count < 9 {
+        let b = bytes[j];
+        if b.is_ascii_digit() {
+            digits[count] = b;
+            count += 1;
+            last_was_sep = false;
+            j += 1;
+        } else if count > 0 && !last_was_sep && matches!(b, b' ' | b'-' | b'.') {
+            last_was_sep = true;
+            j += 1;
+        } else {
+            break;
+        }
+    }
+
+    if count != 9 {
+        return None;
+    }
+    if j < bytes.len() && bytes[j].is_ascii_digit() {
+        return None;
+    }
+    let candidate = std::str::from_utf8(&digits).ok()?;
+    if parse_collective_nif(candidate) == NifParseOutcome::FilteredPersonal {
+        Some(j)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -274,6 +314,17 @@ mod tests {
         assert_eq!(
             redact_personal_nifs_in_text("Ajuste direto NIF 215123140 vs coletivo 509257585"),
             "Ajuste direto NIF [NIF-RGPD] vs coletivo 509257585"
+        );
+        // Formatos com separadores (espaços, hífen, ponto) também são mascarados
+        assert_eq!(
+            redact_personal_nifs_in_text(
+                "NIF 215 123 140 / 215-123-140 / 215.123.140 / 509 257 585"
+            ),
+            "NIF [NIF-RGPD] / [NIF-RGPD] / [NIF-RGPD] / 509 257 585"
+        );
+        assert_eq!(
+            redact_personal_nifs_in_text("Lote 12 NIF 215 123 140 em 2026-04-17"),
+            "Lote 12 NIF [NIF-RGPD] em 2026-04-17"
         );
         // Número de 10 dígitos ou 9 dígitos com checksum inválido não é alterado
         assert_eq!(

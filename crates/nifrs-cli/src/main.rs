@@ -398,25 +398,24 @@ fn cmd_batch(
     Ok(())
 }
 
-/// Extrai NIFs de texto livre (um por linha) ou CSV (deteta cabeçalho `nif`/`nipc` ou primeira coluna útil).
+/// Extrai NIFs de texto livre (um por linha) ou CSV RFC 4180 (respeita aspas, separadores dentro
+/// de campos entre aspas e registos multilinha; deteta cabeçalho `nif`/`nipc`).
 fn parse_batch_input(raw: &str) -> Vec<String> {
     let cleaned = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
-    let mut lines = cleaned.lines().map(str::trim).filter(|l| !l.is_empty());
-    let Some(first) = lines.next() else {
+    let first_non_empty = cleaned.lines().map(str::trim).find(|l| !l.is_empty());
+    let Some(first_line) = first_non_empty else {
         return Vec::new();
     };
 
-    let sep = if first.contains(';') {
-        ';'
-    } else if first.contains(',') {
-        ','
-    } else if first.contains('\t') {
-        '\t'
-    } else {
-        ','
+    let sep = detect_csv_delimiter(first_line);
+    let records = parse_csv_records(cleaned, sep);
+    let mut iter = records
+        .into_iter()
+        .filter(|row| row.iter().any(|c| !c.trim().is_empty()));
+    let Some(first_cols) = iter.next() else {
+        return Vec::new();
     };
 
-    let first_cols: Vec<String> = split_simple_delim(first, sep);
     let mut nif_col_idx: Option<usize> = None;
     let is_header = first_cols.iter().enumerate().any(|(idx, col)| {
         let low = col.trim().to_lowercase();
@@ -435,8 +434,7 @@ fn parse_batch_input(raw: &str) -> Vec<String> {
     if !is_header && let Some(tok) = extract_row_nif(&first_cols, nif_col_idx) {
         out.push(tok);
     }
-    for line in lines {
-        let cols = split_simple_delim(line, sep);
+    for cols in iter {
         if let Some(tok) = extract_row_nif(&cols, nif_col_idx) {
             out.push(tok);
         }
@@ -444,10 +442,80 @@ fn parse_batch_input(raw: &str) -> Vec<String> {
     out
 }
 
-fn split_simple_delim(line: &str, sep: char) -> Vec<String> {
-    line.split(sep)
-        .map(|c| c.trim().trim_matches('"').trim().to_string())
-        .collect()
+/// Deteta o separador provável fora de aspas na primeira linha (prioridade `;`, `,`, `\t`).
+fn detect_csv_delimiter(line: &str) -> char {
+    let (mut semi, mut comma, mut tab) = (0usize, 0usize, 0usize);
+    let mut in_quotes = false;
+    for ch in line.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            ';' if !in_quotes => semi += 1,
+            ',' if !in_quotes => comma += 1,
+            '\t' if !in_quotes => tab += 1,
+            _ => {}
+        }
+    }
+    if semi >= comma && semi >= tab && semi > 0 {
+        ';'
+    } else if tab > comma && tab > 0 {
+        '\t'
+    } else {
+        ','
+    }
+}
+
+/// Parser CSV compatível com RFC 4180 (aspas, aspas duplas escapadas `""` e quebras de linha entre aspas).
+fn parse_csv_records(input: &str, sep: char) -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut in_quotes = false;
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    field.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                field.push(ch);
+            }
+        } else {
+            match ch {
+                '"' if field.trim().is_empty() => {
+                    field.clear();
+                    in_quotes = true;
+                }
+                c if c == sep => {
+                    row.push(field.trim().to_string());
+                    field.clear();
+                }
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    row.push(field.trim().to_string());
+                    field.clear();
+                    rows.push(std::mem::take(&mut row));
+                }
+                '\n' => {
+                    row.push(field.trim().to_string());
+                    field.clear();
+                    rows.push(std::mem::take(&mut row));
+                }
+                other => field.push(other),
+            }
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field.trim().to_string());
+        rows.push(row);
+    }
+    rows
 }
 
 fn extract_row_nif(cols: &[String], preferred_idx: Option<usize>) -> Option<String> {
@@ -589,6 +657,13 @@ mod tests {
     fn parses_batch_csv_with_header_and_plain_lines() {
         let csv = "\u{FEFF}empresa;nif;notas\nAlfa;500391670;ok\nBeta;PT 504615947;teste\n";
         assert_eq!(parse_batch_input(csv), vec!["500391670", "PT 504615947"]);
+
+        // Respeita vírgulas e quebras de linha dentro de campos entre aspas
+        let quoted_csv = "empresa,nif,notas\n\"Alfa, SA\",501373357,\"nota\nmultilinha\"\n\"Beta \"\"PT\"\", Lda\",500391670,ok\n";
+        assert_eq!(
+            parse_batch_input(quoted_csv),
+            vec!["501373357", "500391670"]
+        );
 
         let plain = "500391670\n\n504615947\n";
         assert_eq!(parse_batch_input(plain), vec!["500391670", "504615947"]);

@@ -12,6 +12,7 @@ const WEB_UI_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/site/index.htm
 const WEB_DEMO_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/site/demo-data.js"));
 const WEB_FAVICON_SVG: &str = include_str!(concat!(env!("OUT_DIR"), "/site/favicon.svg"));
 use nifrs_core::error::NifrsError;
+use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
 use serde::Deserialize;
 use serde_json::json;
@@ -293,28 +294,39 @@ async fn compare_entities(
     Query(q): Query<CompareQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let raw = q.nifs.unwrap_or_default();
-    let nifs: Vec<String> = raw
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if nifs.len() < 2 {
+    let mut unique_nifs: Vec<String> = Vec::new();
+    for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        match parse_collective_nif(part) {
+            NifParseOutcome::Accepted { nif, .. } => {
+                if !unique_nifs.contains(&nif) {
+                    unique_nifs.push(nif);
+                }
+            }
+            NifParseOutcome::FilteredPersonal | NifParseOutcome::InvalidOrNonPt => {
+                return Err(ApiError::from(NifrsError::InvalidOrFilteredNif(
+                    part.to_string(),
+                )));
+            }
+        }
+    }
+    if unique_nifs.len() < 2 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "Indica pelo menos 2 NIFs separados por vírgula em 'nifs' (ex.: ?nifs=500391670,504615947).",
+            "Indica pelo menos 2 NIFs coletivos distintos separados por vírgula em 'nifs' (ex.: ?nifs=500391670,504615947).",
         ));
     }
-    if nifs.len() > 10 {
+    if unique_nifs.len() > 10 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "A comparação aceita no máximo 10 NIFs de cada vez.",
+            "A comparação aceita no máximo 10 NIFs distintos de cada vez.",
         ));
     }
     let db_path = state.db_path.clone();
-    let res =
-        tokio::task::spawn_blocking(move || Database::open_readonly(&db_path)?.compare_nifs(&nifs))
-            .await
-            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let res = tokio::task::spawn_blocking(move || {
+        Database::open_readonly(&db_path)?.compare_nifs(&unique_nifs)
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
     Ok(Json(res))
 }
