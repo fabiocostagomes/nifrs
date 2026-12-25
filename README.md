@@ -41,10 +41,10 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 Descarrega o `.tar.gz` (Linux/macOS) ou `.zip` (Windows) da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), coloca `nifrs` no teu `PATH` (ex.: `~/.local/bin/nifrs`) e obtém os dados:
 
 ```bash
-# Snapshot compacto (~243 MB comprimido · BASE 2024–2026 + Modificações + AT Benefícios Fiscais 2019–2025)
+# Snapshot compacto (~253 MB comprimido · BASE 2024–2026 + Modificações + Anúncios + AT Benefícios Fiscais 2019–2025)
 nifrs update
 
-# Snapshot completo (~455 MB comprimido · 15 anos Portal BASE + Modificações 2012–2026 + AT Benefícios Fiscais 2015–2025)
+# Snapshot completo (~478 MB comprimido · 15 anos Portal BASE + Modificações + Anúncios 2012–2026 + AT Benefícios Fiscais 2015–2025)
 nifrs update --full
 ```
 
