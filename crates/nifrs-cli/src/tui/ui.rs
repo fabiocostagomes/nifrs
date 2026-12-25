@@ -90,7 +90,7 @@ fn render_results_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
 
     if app.hits.is_empty() {
         let msg = if app.query.trim().is_empty() {
-            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos:\n  /       Pesquisar\n  1..8    Separadores\n  8       Ver fontes locais"
+            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos:\n  /       Pesquisar\n  1..9    Separadores\n  8       Análise & parceiros\n  9       Ver fontes locais"
         } else {
             "Nenhuma entidade coletiva ou pública encontrada."
         };
@@ -222,6 +222,7 @@ fn render_detail_pane(frame: &mut Frame<'_>, app: &App, area: Rect) {
         DetailTab::Base => build_base_lines(profile, app.base_role),
         DetailTab::Igf => build_igf_lines(profile),
         DetailTab::BeneficiosFiscais => build_bf_lines(profile),
+        DetailTab::Analise => build_analise_lines(profile),
         DetailTab::Fontes => unreachable!(),
     };
 
@@ -1195,6 +1196,145 @@ fn build_bf_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     lines
 }
 
+fn build_analise_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+    let a = &p.analise;
+    let mut lines = vec![section_header("Análise de Contratação & Rede de Parceiros")];
+    if a.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "Sem indicadores de contratação BASE nem relações de parceiros suficientes.",
+            Style::default().fg(Color::DarkGray),
+        )));
+        return lines;
+    }
+
+    for (label, sig_opt) in [
+        (
+            "Portal BASE — Adjudicatário (Fornecedor)",
+            &a.base_como_adjudicatario,
+        ),
+        (
+            "Portal BASE — Adjudicante (Comprador)",
+            &a.base_como_adjudicante,
+        ),
+    ] {
+        let Some(s) = sig_opt else {
+            continue;
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("▸ {label} "),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                "({} contratos · {})",
+                s.total_contratos,
+                fmt_eur(s.valor_total)
+            )),
+        ]));
+        lines.push(Line::from(format!(
+            "    Ajuste direto: {:.1}% ({} · {:.1}% €) | Consulta prévia: {:.1}% ({} · {:.1}% €) | Concurso: {:.1}% ({} · {:.1}% €)",
+            s.ajustes_diretos_pct,
+            s.ajustes_diretos_count,
+            s.ajustes_diretos_valor_pct,
+            s.consultas_previas_pct,
+            s.consultas_previas_count,
+            s.consultas_previas_valor_pct,
+            s.concursos_pct,
+            s.concursos_count,
+            s.concursos_valor_pct,
+        )));
+        let mut extras = Vec::new();
+        if let Some(v) = s.variacao_media_vs_base_pct {
+            extras.push(format!("Var. média vs base: {v:+.1}%"));
+        }
+        if let Some(c) = s.media_concorrentes {
+            extras.push(format!("Média conc.: {c:.1}"));
+        }
+        if let Some(inv) = s.media_convidados {
+            extras.push(format!("Média conv.: {inv:.1}"));
+        }
+        if s.contratos_modificados_count > 0 {
+            extras.push(format!(
+                "Modificados: {} ({:.1}%)",
+                s.contratos_modificados_count, s.contratos_modificados_pct
+            ));
+        }
+        if s.contratos_ecologicos_count > 0 {
+            extras.push(format!(
+                "Ecológicos: {} ({:.1}%)",
+                s.contratos_ecologicos_count, s.contratos_ecologicos_pct
+            ));
+        }
+        if let Some(t1) = s.concentracao_top1_pct {
+            let t3 = s
+                .concentracao_top3_pct
+                .map(|v| format!(" / Top-3: {v:.1}%"))
+                .unwrap_or_default();
+            extras.push(format!("Concentração Top-1: {t1:.1}%{t3}"));
+        }
+        if !extras.is_empty() {
+            lines.push(Line::from(Span::styled(
+                format!("    {}", extras.join(" | ")),
+                Style::default().fg(Color::Cyan),
+            )));
+        }
+        lines.push(Line::from(""));
+    }
+
+    for (title, partners) in [
+        (
+            "Principais Compradores (Portal BASE)",
+            &a.top_compradores_base,
+        ),
+        (
+            "Principais Fornecedores (Portal BASE)",
+            &a.top_fornecedores_base,
+        ),
+        (
+            "Principais Parceiros em Consórcios (PRR / PT2030 / PT2020)",
+            &a.top_parceiros_consorcio,
+        ),
+        (
+            "Principais Concedentes (Subvenções IGF)",
+            &a.top_concedentes_igf,
+        ),
+    ] {
+        if partners.is_empty() {
+            continue;
+        }
+        lines.push(section_header(title));
+        for partner in partners {
+            let quota = partner
+                .quota_valor_pct
+                .map(|q| format!(" ({q:.1}%)"))
+                .unwrap_or_default();
+            let fontes = if partner.fontes.len() > 1
+                || partner.fontes.first().map(String::as_str) != Some("Portal BASE")
+            {
+                format!(" [{}]", partner.fontes.join(", "))
+            } else {
+                String::new()
+            };
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  {} ", partner.nif),
+                    Style::default().fg(Color::Yellow),
+                ),
+                Span::styled(
+                    format!("{:>16}{quota} ", fmt_eur(partner.valor_total)),
+                    Style::default().fg(Color::Green),
+                ),
+                Span::raw(format!("({}x) {}{fontes}", partner.contagem, partner.nome)),
+            ]));
+        }
+        lines.push(Line::from(""));
+    }
+
+    lines
+}
+
 fn build_sources_lines(app: &App) -> Vec<Line<'static>> {
     let st = &app.status;
     let mut lines = vec![
@@ -1246,7 +1386,7 @@ fn render_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let help = if app.focus == Focus::Search {
         " [PESQUISA] Esc/Enter: navegar resultados · Tab: mudar separador · Ctrl+C: sair"
     } else {
-        " /: pesquisar · ↑/↓: navegar · Enter: focar scroll · 1-8/←/→: separadores · a: alternar papel BASE · e: JSON · c: CSV · q: sair"
+        " /: pesquisar · ↑/↓: navegar · Enter: focar scroll · 1-9/←/→: separadores · a: alternar papel BASE · e: JSON · c: CSV · q: sair"
     };
     let line2 = Line::from(Span::styled(help, Style::default().fg(Color::Cyan)));
 
@@ -1485,6 +1625,7 @@ mod tests {
                     },
                 ],
             },
+            analise: EntityAnalytics::default(),
             built_at: Some("2026-12-24T14:00:00Z".into()),
         };
 
@@ -1517,7 +1658,7 @@ mod tests {
     }
 
     #[test]
-    fn renders_all_eight_tabs_headlessly() {
+    fn renders_all_nine_tabs_headlessly() {
         let backend = TestBackend::new(120, 35);
         let mut terminal = Terminal::new(backend).unwrap();
         let mut app = sample_app();

@@ -470,6 +470,7 @@
         <option value="cargo install --git https://github.com/fabiocostagomes/nifrs nifrs-cli">Instalar</option>
         <option value="nifrs update">Obter dados</option>
         <option value="nifrs tui">Terminal</option>
+        <option value="nifrs analyze 500391670">Análise &amp; Rede</option>
         <option value="nifrs serve">API local</option>
         <option value="nifrs mcp">Servidor MCP</option>
       </select>
@@ -493,7 +494,7 @@
     const apiBase = embedded ? "" : "http://127.0.0.1:8080";
     const demo = window.NIFRS_DEMO;
     const examples = [...document.querySelectorAll(".examples button")];
-    const views = ["Resumo", "PRR", "PT2030", "PT2020", "BASE", "IGF", "Benef. Fiscais", "Fontes"];
+    const views = ["Resumo", "PRR", "PT2030", "PT2020", "BASE", "IGF", "Benef. Fiscais", "Análise", "Fontes"];
     const sourcesTab = views.length - 1;
     const kinds = {
       pessoa_coletiva: "Pessoa coletiva",
@@ -777,6 +778,59 @@
       }, bf.total_registos);
     }
 
+    function analyticsView(p) {
+      const a = p?.analise;
+      const hasData = a && (a.base_como_adjudicatario || a.base_como_adjudicante ||
+        a.top_compradores_base?.length || a.top_fornecedores_base?.length ||
+        a.top_parceiros_consorcio?.length || a.top_concedentes_igf?.length);
+      if (!hasData) {
+        return empty(state.live
+          ? "Sem indicadores de contratação BASE nem relações de parceiros suficientes para esta entidade."
+          : "Indicadores analíticos completos e rede de parceiros estão disponíveis ao ligar à API local (nifrs serve).");
+      }
+      let html = "";
+      function renderSignals(title, s) {
+        if (!s) return "";
+        const pairs = [
+          ["Contratos analisados", `${num(s.total_contratos)} (${eur(s.valor_total)})`],
+          ["Ajuste direto", `${percent(s.ajustes_diretos_pct)} (${num(s.ajustes_diretos_count)} · ${percent(s.ajustes_diretos_valor_pct)} €)`],
+          ["Consulta prévia", `${percent(s.consultas_previas_pct)} (${num(s.consultas_previas_count)} · ${percent(s.consultas_previas_valor_pct)} €)`],
+          ["Concursos públicos", `${percent(s.concursos_pct)} (${num(s.concursos_count)} · ${percent(s.concursos_valor_pct)} €)`]
+        ];
+        if (s.variacao_media_vs_base_pct != null) pairs.push(["Var. média vs base", `${s.variacao_media_vs_base_pct >= 0 ? "+" : ""}${num(s.variacao_media_vs_base_pct)} %`]);
+        if (s.media_concorrentes != null) pairs.push(["Média concorrentes", num(s.media_concorrentes)]);
+        if (s.media_convidados != null) pairs.push(["Média convidados", num(s.media_convidados)]);
+        if (s.contratos_modificados_count) pairs.push(["Contratos modificados", `${num(s.contratos_modificados_count)} (${percent(s.contratos_modificados_pct)})`]);
+        if (s.contratos_ecologicos_count) pairs.push(["Contratos ecológicos", `${num(s.contratos_ecologicos_count)} (${percent(s.contratos_ecologicos_pct)})`]);
+        if (s.concentracao_top1_pct != null) {
+          pairs.push(["Concentração Top-1 / Top-3", `${percent(s.concentracao_top1_pct)}${s.concentracao_top3_pct != null ? " / " + percent(s.concentracao_top3_pct) : ""}`]);
+        }
+        return `<h3>${esc(title)}</h3>` + values(pairs);
+      }
+      function renderPartners(title, list) {
+        if (!list?.length) return "";
+        return `<h3>${esc(title)} · ${num(list.length)}</h3>` + table(
+          ["NIF", "Entidade", "Registos", "Valor"],
+          list.map(it => [
+            `<button class="link-btn mono" data-open-nif="${esc(it.nif)}">${esc(it.nif)}</button>`,
+            `<button class="link-btn" data-open-nif="${esc(it.nif)}">${esc(it.nome)}</button>` +
+              (it.fontes?.length ? `<small>${esc(it.fontes.join(", "))}</small>` : ""),
+            num(it.contagem),
+            eur(it.valor_total) + (it.quota_valor_pct != null ? `<small>${percent(it.quota_valor_pct)}</small>` : "")
+          ]),
+          [2, 3],
+          "compact"
+        );
+      }
+      html += renderSignals("Portal BASE · Adjudicatário (Fornecedor)", a.base_como_adjudicatario);
+      html += renderSignals("Portal BASE · Adjudicante (Comprador)", a.base_como_adjudicante);
+      html += renderPartners("Principais Compradores (Portal BASE)", a.top_compradores_base);
+      html += renderPartners("Principais Fornecedores (Portal BASE)", a.top_fornecedores_base);
+      html += renderPartners("Parceiros em Consórcios (PRR / PT2030 / PT2020)", a.top_parceiros_consorcio);
+      html += renderPartners("Principais Concedentes (Subvenções IGF)", a.top_concedentes_igf);
+      return html;
+    }
+
     function sourcesView() {
       const s = state.status;
       if (!s) return empty("Sem informação sobre as fontes.");
@@ -789,7 +843,7 @@
         ]), [2, 3, 4], "sources");
     }
 
-    const renderers = [overview, prrView, pt2030View, pt2020View, baseView, igfView, bfView, sourcesView];
+    const renderers = [overview, prrView, pt2030View, pt2020View, baseView, igfView, bfView, analyticsView, sourcesView];
     const tabs = views.map((label, index) => {
       const button = document.createElement("button");
       button.id = "view-" + index;
@@ -827,6 +881,10 @@
     $("content").onclick = event => {
       const button = event.target.closest("button");
       if (!button) return;
+      if (button.dataset.openNif) {
+        openEntityFromAnalytics(button.dataset.openNif);
+        return;
+      }
       if (button.dataset.tab) showTab(Number(button.dataset.tab), true);
       if (button.hasAttribute("data-buyer")) {
         state.buyer = button.dataset.buyer === "true";
@@ -1064,7 +1122,7 @@
         event.preventDefault();
         $("query").focus();
         $("query").select();
-      } else if (/^[1-8]$/.test(event.key)) {
+      } else if (/^[1-9]$/.test(event.key)) {
         event.preventDefault();
         showTab(Number(event.key) - 1, true);
       }

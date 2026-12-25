@@ -63,13 +63,16 @@ nifrs build --from-source
 ## Utilização
 
 ```bash
-# Interface terminal interativa (TUI com 8 separadores, consórcios e export JSON/CSV)
+# Interface terminal interativa (TUI com 9 separadores, análise, consórcios e export JSON/CSV)
 nifrs tui
 nifrs tui "agua fastio"
 
 # Consulta direta por NIF (2–40 ms)
 nifrs 500391670
 nifrs 500391670 --json
+
+# Análise de contratação pública (BASE) & rede de parceiros (compradores, fornecedores, consórcios, IGF)
+nifrs analyze 500391670 --top 10
 
 # Pesquisa full-text por nome (tolerante a acentos) e/ou filtros estruturados
 nifrs search "agua fastio"
@@ -94,7 +97,7 @@ nifrs status
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as ferramentas `lookup_nif`, `search_entities`, `compare_entities`, `top_entities` e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as ferramentas `lookup_nif`, `analyze_entity`, `search_entities`, `compare_entities`, `top_entities` e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -118,6 +121,7 @@ Escuta **apenas em `127.0.0.1`** (local na tua máquina):
 - `GET /health`
 - `GET /api/v1/status`
 - `GET /api/v1/entities/{nif}?limit=15`
+- `GET /api/v1/entities/{nif}/analytics?top=10`
 - `GET /api/v1/search?q={termo}&sede={sede}&startup=true&limit=20`
 - `GET /api/v1/rankings?fonte=bf&ano=2025&imposto=IRC&limit=20`
 - `GET /api/v1/compare?nifs=500391670,504615947`

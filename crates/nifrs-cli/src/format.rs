@@ -1,5 +1,6 @@
 use nifrs_core::query::{
-    BatchEntityRow, CompareEntityItem, DatabaseStatus, EntityProfile, RankingResult, SearchHit,
+    BaseProcurementSignals, BatchEntityRow, CompareEntityItem, DatabaseStatus, EntityAnalytics,
+    EntityAnalyticsReport, EntityProfile, PartnerSummary, RankingResult, SearchHit,
 };
 
 /// Formata valores em euros ao estilo legível português (ex.: `1 234 567,89 €`).
@@ -424,6 +425,11 @@ pub fn print_profile(p: &EntityProfile) {
         }
     }
 
+    if !p.analise.is_empty() {
+        println!("\n[Análise & Rede de Parceiros]");
+        print_analytics_body(&p.analise, 5);
+    }
+
     println!(
         "\nFontes oficiais: dados.gov.pt & AT (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal, AT) | snapshot: {}",
         p.built_at.as_deref().unwrap_or("-")
@@ -536,6 +542,143 @@ fn format_contract_mod_tag(delta_pct: Option<f64>, delta_days: Option<i64>) -> S
         String::new()
     } else {
         format!(" [MOD: {}]", parts.join(", "))
+    }
+}
+
+pub fn print_analytics_report(r: &EntityAnalyticsReport) {
+    println!("================================================================================");
+    println!(
+        "ANÁLISE & REDE DE PARCEIROS — {}  [NIF {}]",
+        r.nome_principal, r.nif
+    );
+    let mut meta = vec![r.kind.label_pt().to_string()];
+    if let Some(sede) = &r.sede {
+        meta.push(format!("Sede: {sede}"));
+    }
+    if let Some(cae) = &r.cae {
+        meta.push(format!("CAE: {cae}"));
+    }
+    println!("{}", meta.join(" | "));
+    println!("================================================================================");
+    if r.analise.is_empty() {
+        println!("Sem indicadores de contratação BASE nem relações de parceiros suficientes.");
+        return;
+    }
+    print_analytics_body(&r.analise, usize::MAX);
+}
+
+fn print_analytics_body(a: &EntityAnalytics, max_partners: usize) {
+    if let Some(sig) = &a.base_como_adjudicatario {
+        print_base_signals("Portal BASE como Adjudicatário (Fornecedor)", sig);
+    }
+    if let Some(sig) = &a.base_como_adjudicante {
+        print_base_signals("Portal BASE como Adjudicante (Comprador)", sig);
+    }
+    print_partner_list(
+        "Principais Compradores (Portal BASE — Adjudicantes)",
+        &a.top_compradores_base,
+        max_partners,
+    );
+    print_partner_list(
+        "Principais Fornecedores (Portal BASE — Adjudicatários)",
+        &a.top_fornecedores_base,
+        max_partners,
+    );
+    print_partner_list(
+        "Principais Parceiros em Consórcios (PRR / PT2030 / PT2020)",
+        &a.top_parceiros_consorcio,
+        max_partners,
+    );
+    print_partner_list(
+        "Principais Entidades Concedentes (Subvenções IGF)",
+        &a.top_concedentes_igf,
+        max_partners,
+    );
+}
+
+fn print_base_signals(label: &str, s: &BaseProcurementSignals) {
+    println!(
+        "  • {label}: {} contratos ({})",
+        s.total_contratos,
+        fmt_eur(s.valor_total)
+    );
+    println!(
+        "      Procedimentos: Ajuste direto {:.1}% ({} · {:.1}% €) | Consulta prévia {:.1}% ({} · {:.1}% €) | Concurso {:.1}% ({} · {:.1}% €)",
+        s.ajustes_diretos_pct,
+        s.ajustes_diretos_count,
+        s.ajustes_diretos_valor_pct,
+        s.consultas_previas_pct,
+        s.consultas_previas_count,
+        s.consultas_previas_valor_pct,
+        s.concursos_pct,
+        s.concursos_count,
+        s.concursos_valor_pct,
+    );
+    let mut extras = Vec::new();
+    if let Some(var) = s.variacao_media_vs_base_pct {
+        extras.push(format!("Var. média vs base: {var:+.1}%"));
+    }
+    if let Some(c) = s.media_concorrentes {
+        extras.push(format!("Média concorrentes: {c:.1}"));
+    }
+    if let Some(inv) = s.media_convidados {
+        extras.push(format!("Média convidados: {inv:.1}"));
+    }
+    if s.contratos_modificados_count > 0 {
+        extras.push(format!(
+            "Modificados: {} ({:.1}%)",
+            s.contratos_modificados_count, s.contratos_modificados_pct
+        ));
+    }
+    if s.contratos_ecologicos_count > 0 {
+        extras.push(format!(
+            "Ecológicos: {} ({:.1}%)",
+            s.contratos_ecologicos_count, s.contratos_ecologicos_pct
+        ));
+    }
+    if s.contratos_regime_especial_count > 0 {
+        extras.push(format!(
+            "Regime especial/PRR: {}",
+            s.contratos_regime_especial_count
+        ));
+    }
+    if let Some(t1) = s.concentracao_top1_pct {
+        let t3 = s
+            .concentracao_top3_pct
+            .map(|v| format!(" / Top-3: {v:.1}%"))
+            .unwrap_or_default();
+        extras.push(format!("Concentração Top-1: {t1:.1}%{t3}"));
+    }
+    if !extras.is_empty() {
+        println!("      {}", extras.join(" | "));
+    }
+}
+
+fn print_partner_list(title: &str, list: &[PartnerSummary], max_items: usize) {
+    if list.is_empty() {
+        return;
+    }
+    println!("  • {title}:");
+    for p in list.iter().take(max_items) {
+        let quota = p
+            .quota_valor_pct
+            .map(|q| format!(" ({q:.1}%)"))
+            .unwrap_or_default();
+        let fontes =
+            if p.fontes.len() > 1 || p.fontes.first().map(String::as_str) != Some("Portal BASE") {
+                format!(" [{}]", p.fontes.join(", "))
+            } else {
+                String::new()
+            };
+        println!(
+            "      - {}  {:>16}{}  ({:>3}x)  {}{}",
+            p.nif,
+            fmt_eur(p.valor_total),
+            quota,
+            p.contagem,
+            truncate(&p.nome, 48),
+            fontes,
+        );
     }
 }
 
