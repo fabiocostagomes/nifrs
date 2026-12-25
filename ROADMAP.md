@@ -86,3 +86,14 @@
 - [x] **Consultas analíticas e rankings (`v0.4.0`):** `nifrs top <fonte>`, `GET /api/v1/rankings` e ferramenta MCP `top_entities` com filtros por ano, imposto, papel, sede, CAE, PME e Startup
 - [x] Página web estática gratuita no GitHub Pages (`site/index.html` + `.github/workflows/pages.yml` com modo demo + ligação direta a `nifrs serve`) e interface web offline embutida em `nifrs serve` (`GET /ui`)
 - [x] Timer `systemd --user` semanal (`contrib/systemd/` + `scripts/install-systemd-timer.sh`) para manter `data-latest` atualizado automaticamente a custo 0,00 €
+
+---
+
+## v0.5 — 9.ª Fonte, Análise Avançada, Web UI Interativa e Windows
+
+- [x] **Esquema `v4` (`v0.4.1`) — Campos analíticos Nível 1:** `preco_base`, `num_concorrentes`, `num_convidados`, `fundamento_ajuste_direto`, `regime`, `ecologico`, `subcontratados`, `cofinanciamento_pct`, `nota_candidatura`, `pt2020_regionalizadas`/`mar2020_regionalizadas`, enriquecimento de `sede` via `NUTsDesc` do BASE e redação RGPD em texto livre
+- [x] **9.ª fonte oficial — Portal BASE: Anúncios (`2012–2026`, IMPIC, `other-pd`):** tabela `base_anuncios` (`schema_version = 5`), ingestão streaming JSON, exposição em CLI, TUI, CSV, MCP, HTTP, Web UI e ranking `base-anuncios`
+- [x] **Comparação de entidades (`nifrs compare`):** CLI, `GET /api/v1/compare`, ferramenta MCP `compare_entities` e vista **Comparação** na Web UI
+- [x] **Enriquecimento em lote (`nifrs batch`) + pesquisa com filtros (`nifrs search`):** leitura de `.txt`/`.csv`/`stdin` (saída `csv`/`table`/`json` com mascaração RGPD) e filtros `--sede`, `--cae`, `--pme`, `--startup` e `--fonte` em CLI, HTTP e MCP
+- [x] **Web UI com Rankings interativos:** separador **Rankings** ligado a `GET /api/v1/rankings` (e cálculo local em modo demonstração)
+- [x] **Suporte Windows (`x86_64-pc-windows-msvc`):** empacotamento `.zip` em `.github/workflows/release.yml` e `build.rs` portátil sem dependência de symlinks

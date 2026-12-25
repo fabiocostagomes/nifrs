@@ -30,14 +30,15 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 | **PT2020 + MAR2020** | AD&C | Operações aprovadas e quota proporcional por beneficiário |
 | **Portal BASE** | IMPIC | Totais históricos acumulados de sempre + contratos detalhados (`2024–2026` no snapshot compacto; **`2012–2026`** em `--full`) como adjudicatário e adjudicante |
 | **Portal BASE — Modificações** | IMPIC | Modificações contratuais (`2024–2026` em `data-latest`; **`2012–2026`** em `--full`), derrapagens líquidas de preço e prazo e adendas ligadas por `id_contrato` (`other-pd`) |
+| **Portal BASE — Anúncios** | IMPIC | Anúncios de procedimentos de contratação pública (`2024–2026` em `data-latest`; **`2012–2026`** em `--full`), preço base, prazos de propostas e ligação ao Diário da República (`other-pd`) |
 | **Subvenções & Doações** | IGF | Registos anuais de subvenções recebidas e concedidas (`2020–2025`) |
 | **Benefícios Fiscais** | Autoridade Tributária (AT) | Benefícios fiscais declarados ao abrigo do Art.º 15.º-A do EBF (`2019–2025` por omissão; suporta `2015–2025`), discriminados nos 8 impostos (`IRC`, `IEC`, `ISV`, `IMT`, `IS`, `IUC`, `IVA`, `IMI`), `RETGS` e correção Art.º 92.º CIRC (`cc-by`) |
 | **Estatuto Startup** | Startup Portugal / ARTE | Empresas reconhecidas com estatuto de Startup/Scaleup (Lei n.º 21/2023) |
 
 ## Instalação rápida
 
-### Opção 1 — Binário pré-compilado (Linux & macOS)
-Descarrega o `.tar.gz` da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), coloca `nifrs` no teu `PATH` (ex.: `~/.local/bin/nifrs`) e obtém os dados:
+### Opção 1 — Binário pré-compilado (Linux, macOS & Windows)
+Descarrega o `.tar.gz` (Linux/macOS) ou `.zip` (Windows) da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), coloca `nifrs` no teu `PATH` (ex.: `~/.local/bin/nifrs`) e obtém os dados:
 
 ```bash
 # Snapshot compacto (~243 MB comprimido · BASE 2024–2026 + Modificações + AT Benefícios Fiscais 2019–2025)
@@ -70,12 +71,21 @@ nifrs tui "agua fastio"
 nifrs 500391670
 nifrs 500391670 --json
 
-# Pesquisa full-text por nome (tolerante a acentos)
+# Pesquisa full-text por nome (tolerante a acentos) e/ou filtros estruturados
 nifrs search "agua fastio"
+nifrs search --sede Lisboa --startup --fonte bf
+
+# Comparação lado-a-lado de 2 a 10 entidades
+nifrs compare 500391670 504615947 516010085
+
+# Enriquecimento em lote (ficheiro .txt/.csv ou stdin → csv/table/json)
+nifrs batch nifs.csv --format csv
+printf "500391670\n504615947\n" | nifrs batch --format table
 
 # Rankings agregados por fonte oficial com filtros
 nifrs top bf --ano 2025 --imposto IRC --limit 15
 nifrs top base-mod --ano 2026 --limit 15
+nifrs top base-anuncios --ano 2026 --limit 15
 nifrs top prr --sede Lisboa --pme true --limit 10
 
 # Proveniência, datas de atualização, licenças e integridade local
@@ -84,7 +94,7 @@ nifrs status
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as ferramentas `lookup_nif`, `search_entities`, `top_entities` e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as ferramentas `lookup_nif`, `search_entities`, `compare_entities`, `top_entities` e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -104,12 +114,13 @@ nifrs serve --host 127.0.0.1 --port 8080
 ```
 
 Escuta **apenas em `127.0.0.1`** (local na tua máquina):
-- `GET /ui` — interface web minimalista 100% offline
+- `GET /ui` — interface web minimalista 100% offline (Entidades, Rankings e Comparação)
 - `GET /health`
 - `GET /api/v1/status`
 - `GET /api/v1/entities/{nif}?limit=15`
-- `GET /api/v1/search?q={termo}&limit=20`
+- `GET /api/v1/search?q={termo}&sede={sede}&startup=true&limit=20`
 - `GET /api/v1/rankings?fonte=bf&ano=2025&imposto=IRC&limit=20`
+- `GET /api/v1/compare?nifs=500391670,504615947`
 
 ## Privacidade e RGPD
 

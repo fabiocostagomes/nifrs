@@ -257,6 +257,44 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         );
     }
 
+    for an in &profile.portal_base.anuncios.registos {
+        let mut meta = Vec::new();
+        if let Some(lim) = an.data_limite_propostas.as_deref() {
+            meta.push(format!("Limite propostas: {lim}"));
+        }
+        if let Some(tc) = an.tipos_contrato.as_deref() {
+            meta.push(tc.to_string());
+        }
+        if an.criterio_ambiental == Some(true) {
+            meta.push("Critério ambiental".to_string());
+        }
+        if let Some(dr) = an.url_dr.as_deref() {
+            meta.push(format!("DR: {dr}"));
+        }
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "Portal BASE Anúncio",
+                an.n_anuncio.as_deref().unwrap_or(&an.id_anuncio),
+                "Adjudicante",
+                "",
+                "",
+                "",
+                an.data_publicacao.as_deref().unwrap_or(""),
+                an.modelo_anuncio.as_deref().unwrap_or(""),
+                an.descricao.as_deref().unwrap_or(""),
+                "",
+                &opt_f64(an.preco_base),
+                "",
+                "",
+                "",
+                &meta.join(" | "),
+            ],
+        );
+    }
+
     for s in &profile.subvencoes.recebidas {
         push_csv_row(
             &mut out,

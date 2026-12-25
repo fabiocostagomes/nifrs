@@ -82,6 +82,7 @@ enum SourceJob {
     BaseEntidades,
     BaseContratos(u16),
     BaseModificacoes(u16),
+    BaseAnuncios(u16),
     IgfSubvencoes(u16),
     IgfDoacoes(u16),
     AtBeneficiosFiscais(u16),
@@ -160,6 +161,9 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
             }
             SourceJob::BaseModificacoes(year) => {
                 base::ingest_base_modificacoes_json(&mut conn, &item.path, year)?
+            }
+            SourceJob::BaseAnuncios(year) => {
+                base::ingest_base_anuncios_json(&mut conn, &item.path, year)?
             }
             SourceJob::IgfSubvencoes(year) => {
                 igf::ingest_igf_ods(&mut conn, &item.path, year, "subvencao")?
@@ -444,6 +448,24 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         }
     }
 
+    // 5c. Portal BASE — Anúncios (IMPIC)
+    let ds_an = fetch_dataset(&client, slugs::BASE_ANUNCIOS)?;
+    for year in dedup_years(&opts.base_years) {
+        let pat = format!("anuncios{year}");
+        if let Ok(r) = pick_resource(&ds_an, Some("json"), Some(&pat)) {
+            push_res(
+                SourceJob::BaseAnuncios(year),
+                build_resolved(
+                    &format!("base_anuncios_{year}"),
+                    "IMPIC",
+                    &ds_an,
+                    r,
+                    &format!("base_anuncios{year}.json"),
+                ),
+            )?;
+        }
+    }
+
     // 6. Subvenções & Doações IGF
     for year in dedup_years(&opts.igf_years) {
         let slug = slugs::igf_subvencoes(year);
@@ -668,6 +690,16 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
             slugs::BASE_MODIFICACOES,
             "other-pd",
             &format!("base_modificacoes{year}.json"),
+        )?;
+    }
+    for year in dedup_years(&opts.base_years) {
+        try_add(
+            SourceJob::BaseAnuncios(year),
+            &format!("base_anuncios_{year}"),
+            "IMPIC",
+            slugs::BASE_ANUNCIOS,
+            "other-pd",
+            &format!("base_anuncios{year}.json"),
         )?;
     }
     for year in dedup_years(&opts.igf_years) {

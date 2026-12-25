@@ -190,6 +190,30 @@
     .sources { margin-top: 20px; font-size: 12px }
     .sources td:first-child { width: 42% }
     .sources small { font-size: 11.5px }
+    .nav-modes { display: flex; gap: 22px; margin-top: 24px; border-bottom: 1px solid var(--line) }
+    .nav-modes button { position: relative; padding: 10px 0 12px; font-size: 13px; font-weight: 500; color: var(--muted) }
+    .nav-modes button[aria-selected=true] { color: var(--accent) }
+    .nav-modes button[aria-selected=true]::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: currentColor }
+    .panel-box { margin-top: 24px }
+    .filters-grid { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; margin-bottom: 20px }
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 110px }
+    .field label { font: 500 10.5px/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted) }
+    .field input, .field select { height: 34px; padding: 0 10px; font-size: 13px; background: var(--bg); border: 1px solid var(--edge); border-radius: 4px; color: var(--text); max-width: none }
+    .field input:focus, .field select:focus { border-color: var(--accent) }
+    .field-check { flex-direction: row; align-items: center; gap: 7px; min-height: 34px; min-width: auto; padding-right: 6px }
+    .field-check input { width: 15px; height: 15px; flex: none }
+    .btn-primary { height: 34px; padding: 0 14px; background: var(--accent); color: var(--bg); border-radius: 4px; font-size: 13px; font-weight: 600 }
+    .btn-primary:hover { background: #acf3db; color: var(--bg) }
+    .btn-ghost { color: var(--secondary); font-size: 12px; padding: 6px 10px; border: 1px solid var(--edge); border-radius: 4px }
+    .btn-ghost:hover { color: var(--accent); border-color: currentColor }
+    .link-btn { color: var(--text); font-weight: 500; text-align: left }
+    .link-btn:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+    .compare-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px }
+    .chip { padding: 4px 10px; border: 1px solid var(--edge); border-radius: 4px; font: 12px var(--mono); color: var(--secondary); background: var(--panel) }
+    .chip button { margin-left: 6px; color: var(--muted) }
+    .compare-table th { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--text); vertical-align: top }
+    .compare-table th small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px }
+    .compare-table td:first-child { color: var(--secondary); font-weight: 500; width: 220px }
     footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 22px 0 32px; color: var(--muted); font-size: 12px }
     .install { gap: 16px; flex-wrap: wrap; margin-bottom: 16px }
     .install a { color: var(--secondary) }
@@ -300,6 +324,13 @@
   </header>
 
   <main class="wrap">
+    <nav class="nav-modes" role="tablist" aria-label="Modos de consulta">
+      <button id="mode-entities" role="tab" aria-selected="true" data-app-mode="entities">Entidades</button>
+      <button id="mode-rankings" role="tab" aria-selected="false" data-app-mode="rankings">Rankings</button>
+      <button id="mode-compare" role="tab" aria-selected="false" data-app-mode="compare">Comparação <span id="compare-badge" class="mono muted"></span></button>
+    </nav>
+
+    <div id="view-entities">
     <div class="search">
       <form role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
@@ -336,10 +367,13 @@
         <div id="entity" hidden>
           <div class="split identity">
             <code id="nif" class="accent"></code>
-            <button id="export">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-              Exportar JSON
-            </button>
+            <div class="flex">
+              <button id="pin-compare" class="btn-ghost">+ Comparar</button>
+              <button id="export">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+                Exportar JSON
+              </button>
+            </div>
           </div>
           <h2 id="name" aria-live="polite"></h2>
           <div id="meta" class="meta"></div>
@@ -348,6 +382,85 @@
         <div id="content" role="tabpanel" tabindex="0"></div>
       </section>
     </div>
+    </div>
+
+    <section id="view-rankings" class="panel-box" hidden aria-label="Rankings agregados">
+      <div class="filters-grid">
+        <div class="field">
+          <label for="rk-fonte">Fonte</label>
+          <select id="rk-fonte">
+            <option value="bf">Benefícios Fiscais (AT)</option>
+            <option value="base">Portal BASE (Contratos)</option>
+            <option value="base-mod">Portal BASE (Derrapagens)</option>
+            <option value="base-anuncios">Portal BASE (Anúncios)</option>
+            <option value="prr">PRR</option>
+            <option value="pt2030">PT2030</option>
+            <option value="pt2020">PT2020 / MAR2020</option>
+            <option value="igf">Subvenções IGF</option>
+          </select>
+        </div>
+        <div class="field" style="width:92px;min-width:84px">
+          <label for="rk-ano">Ano</label>
+          <input id="rk-ano" type="number" min="2012" max="2030" placeholder="Todos">
+        </div>
+        <div class="field" style="width:110px;min-width:96px">
+          <label for="rk-imposto">Imposto (AT)</label>
+          <select id="rk-imposto">
+            <option value="">Todos</option>
+            <option value="IRC">IRC</option>
+            <option value="IMI">IMI</option>
+            <option value="IMT">IMT</option>
+            <option value="IEC">IEC</option>
+            <option value="ISV">ISV</option>
+            <option value="IUC">IUC</option>
+            <option value="IVA">IVA</option>
+            <option value="IS">IS</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="rk-sede">Sede / Região</label>
+          <input id="rk-sede" type="text" placeholder="ex.: Lisboa">
+        </div>
+        <div class="field" style="width:96px;min-width:86px">
+          <label for="rk-cae">CAE</label>
+          <input id="rk-cae" type="text" placeholder="ex.: 620">
+        </div>
+        <div class="field" style="width:94px;min-width:86px">
+          <label for="rk-pme">PME</label>
+          <select id="rk-pme">
+            <option value="">Todos</option>
+            <option value="true">Sim</option>
+            <option value="false">Não</option>
+          </select>
+        </div>
+        <div class="field field-check">
+          <input id="rk-startup" type="checkbox">
+          <label for="rk-startup">Startup</label>
+        </div>
+        <div class="field" style="width:82px;min-width:74px">
+          <label for="rk-limit">Limite</label>
+          <input id="rk-limit" type="number" min="1" max="200" value="20">
+        </div>
+        <button id="rk-run" class="btn-primary" type="button">Atualizar</button>
+      </div>
+      <p id="rk-meta" class="note" style="margin-bottom:14px"></p>
+      <p id="rk-error" role="alert" style="color:#ffaba2;margin-bottom:12px" hidden></p>
+      <div id="rk-table"></div>
+    </section>
+
+    <section id="view-compare" class="panel-box" hidden aria-label="Comparação de entidades">
+      <div class="filters-grid">
+        <div class="field" style="flex:1;min-width:240px">
+          <label for="cmp-input">NIFs a comparar (2 a 10, separados por vírgula ou espaço)</label>
+          <input id="cmp-input" type="text" placeholder="ex.: 500391670, 504615947, 516010085">
+        </div>
+        <button id="cmp-run" class="btn-primary" type="button">Comparar</button>
+        <button id="cmp-clear" class="btn-ghost" type="button">Limpar</button>
+      </div>
+      <div id="cmp-chips" class="compare-chips"></div>
+      <p id="cmp-error" role="alert" style="color:#ffaba2;margin-bottom:12px" hidden></p>
+      <div id="cmp-table"></div>
+    </section>
   </main>
 
   <footer class="wrap">
@@ -390,7 +503,8 @@
     };
     const state = {
       live: false, status: null, profile: null, tab: 0, buyer: false,
-      request: null, loading: false
+      request: null, loading: false, appMode: "entities",
+      compareNifs: ["500391670", "504615947"]
     };
     const currency = new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR", useGrouping: true });
     const decimal = new Intl.NumberFormat("pt-PT", { maximumFractionDigits: 4, useGrouping: true });
@@ -553,6 +667,7 @@
     function baseView({ portal_base: b }) {
       const h = b.resumo_historico;
       const m = b.modificacoes || { total_modificacoes: 0, total_contratos_modificados: 0, delta_preco_total: 0, delta_prazo_dias_total: 0, registos: [] };
+      const an = b.anuncios || { total_anuncios: 0, preco_base_total: 0, registos: [] };
       const bucket = state.buyer ? b.como_adjudicante : b.como_adjudicatario;
       const role = (buyer, text, count) => `<button data-buyer="${buyer}" aria-pressed="${state.buyer === buyer}">
         ${text} <code>${num(count)}</code></button>`;
@@ -573,6 +688,23 @@
               ["Preço alterado", eur(item.preco_alterado)]
             ], extra);
         }, m.total_modificacoes) : "";
+      const safeUrl = u => (typeof u === "string" && /^https?:\/\//i.test(u)) ? u : "";
+      const anSection = an.total_anuncios ? `<h3>Anúncios publicados (adjudicante) · ${num(an.total_anuncios)}</h3>` +
+        values([
+          ["Anúncios publicados", num(an.total_anuncios)],
+          ["Preço base acumulado", eur(an.preco_base_total)]
+        ]) +
+        records("Anúncios de procedimento", an.registos, item => {
+          const dr = safeUrl(item.url_dr);
+          const extra = (item.criterio_ambiental ? tag("Ambiental") : "") +
+            (item.acordo_quadro ? tag("Acordo-quadro") : "") +
+            (item.data_limite_propostas ? dated(item.data_limite_propostas, "Limite") : "") +
+            (dr ? `<a href="${esc(dr)}" target="_blank" rel="noopener noreferrer" class="accent mono">DR ↗</a>` : "") +
+            (item.preco_base != null ? `<strong>${eur(item.preco_base)}</strong>` : "");
+          return record(join([item.n_anuncio || "#" + item.id_anuncio, date(item.data_publicacao)]),
+            item.descricao, [item.modelo_anuncio, item.tipo_ato, item.tipos_contrato, item.cpv && "CPV " + item.cpv],
+            [], extra);
+        }, an.total_anuncios) : "";
       return "<h3>Portal BASE · Histórico</h3>" + (h ? values([
         ["Contratos", num(h.num_contratos)],
         [`Adjudicatário · ${num(h.tot_adjudicatario)}`, eur(h.tot_valor_adjudicatario)],
@@ -598,7 +730,7 @@
             (c.num_adjudicatarios > 1 ? tag("Consórcio · " + num(c.num_adjudicatarios)) : "") +
             (c.delta_preco_pct != null ? tag("Mod " + (c.delta_preco_pct >= 0 ? "+" : "") + num(c.delta_preco_pct) + " %") : "") +
             (c.delta_prazo_dias != null ? tag((c.delta_prazo_dias >= 0 ? "+" : "") + num(c.delta_prazo_dias) + "d") : "") +
-            `<strong>${eur(c.preco_contratual)}</strong>`), bucket.total_no_periodo) + modSection;
+            `<strong>${eur(c.preco_contratual)}</strong>`), bucket.total_no_periodo) + modSection + anSection;
     }
 
     function igfView({ subvencoes: s }) {
@@ -947,6 +1079,241 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     };
+
+    // === Modos globais (Entidades | Rankings | Comparação) ===
+    function setAppMode(mode) {
+      state.appMode = mode;
+      for (const btn of document.querySelectorAll("[data-app-mode]")) {
+        btn.setAttribute("aria-selected", btn.dataset.appMode === mode);
+      }
+      $("view-entities").hidden = mode !== "entities";
+      $("view-rankings").hidden = mode !== "rankings";
+      $("view-compare").hidden = mode !== "compare";
+      if (mode === "rankings") loadRankings();
+      if (mode === "compare") {
+        renderCompareChips();
+        loadCompare();
+      }
+    }
+    for (const btn of document.querySelectorAll("[data-app-mode]")) {
+      btn.onclick = () => setAppMode(btn.dataset.appMode);
+    }
+
+    function openEntityFromAnalytics(nif) {
+      setAppMode("entities");
+      $("query").value = nif;
+      search();
+    }
+
+    function profileToCompact(p) {
+      const prrBf = (p.prr?.totais_por_papel || []).find(r => r.papel === "Beneficiário Final");
+      const bf = p.beneficios_fiscais || { total_registos: 0, valor_total: 0 };
+      const mod = p.portal_base?.modificacoes || { total_modificacoes: 0, delta_preco_total: 0 };
+      const an = p.portal_base?.anuncios || { total_anuncios: 0, preco_base_total: 0 };
+      return {
+        nif: p.nif,
+        kind: p.kind,
+        nome_principal: p.nome_principal,
+        sede: p.sede,
+        cae: p.cae,
+        pme: p.pme,
+        is_startup: !!p.startup,
+        prr_projetos_count: prrBf ? prrBf.num_projetos : 0,
+        prr_beneficiario_final_eur: prrBf ? prrBf.valor_contratado : 0,
+        pt2030_operacoes_count: p.pt2030?.total_operacoes || 0,
+        pt2030_fundo_aprovado_eur: p.pt2030?.entidade_fundo_aprovado_total || 0,
+        pt2020_operacoes_count: p.pt2020?.total_operacoes || 0,
+        pt2020_quota_estimada_eur: p.pt2020?.apoio_aprovado_proporcional_estimado || 0,
+        base_hist_adjudicatario_count: p.portal_base?.resumo_historico?.tot_adjudicatario || 0,
+        base_hist_adjudicatario_eur: p.portal_base?.resumo_historico?.tot_valor_adjudicatario || 0,
+        base_hist_adjudicante_count: p.portal_base?.resumo_historico?.tot_adjudicante || 0,
+        base_hist_adjudicante_eur: p.portal_base?.resumo_historico?.tot_valor_adjudicante || 0,
+        base_mod_count: mod.total_modificacoes || 0,
+        base_mod_delta_preco_eur: mod.delta_preco_total || 0,
+        base_anuncios_count: an.total_anuncios || 0,
+        base_anuncios_preco_base_eur: an.preco_base_total || 0,
+        igf_recebido_count: p.subvencoes?.total_recebidas || 0,
+        igf_recebido_eur: p.subvencoes?.valor_total_recebido || 0,
+        bf_registos_count: bf.total_registos || 0,
+        bf_total_eur: bf.valor_total || 0
+      };
+    }
+
+    function computeDemoRanking(fonte, sede, cae, pme, startup, limit) {
+      const profiles = Object.values(demo?.profiles || {});
+      const sedeNorm = sede ? normalize(sede) : "";
+      const filtered = profiles.filter(p => {
+        if (sedeNorm && !normalize(p.sede || "").includes(sedeNorm)) return false;
+        if (cae && !(p.cae || "").startsWith(cae)) return false;
+        if (pme === "true" && p.pme !== true) return false;
+        if (pme === "false" && p.pme !== false) return false;
+        if (startup && !p.startup) return false;
+        return true;
+      });
+      const metrics = {
+        bf: ["Valor líquido de benefícios fiscais (EUR)", c => [c.bf_registos_count, c.bf_total_eur]],
+        base: ["Soma contratual histórica no Portal BASE (EUR)", c => [c.base_hist_adjudicatario_count, c.base_hist_adjudicatario_eur]],
+        "base-mod": ["Derrapagem líquida em modificações BASE (EUR)", c => [c.base_mod_count, c.base_mod_delta_preco_eur]],
+        "base-anuncios": ["Preço base acumulado em anúncios BASE (EUR)", c => [c.base_anuncios_count, c.base_anuncios_preco_base_eur]],
+        prr: ["Valor contratado PRR — Beneficiário Final (EUR)", c => [c.prr_projetos_count, c.prr_beneficiario_final_eur]],
+        pt2030: ["Fundo aprovado PT2030 (EUR)", c => [c.pt2030_operacoes_count, c.pt2030_fundo_aprovado_eur]],
+        pt2020: ["Quota proporcional estimada PT2020 (EUR)", c => [c.pt2020_operacoes_count, c.pt2020_quota_estimada_eur]],
+        igf: ["Subvenções recebidas IGF (EUR)", c => [c.igf_recebido_count, c.igf_recebido_eur]]
+      };
+      const [metrica, extract] = metrics[fonte] || metrics.bf;
+      const entries = filtered.map(profileToCompact).map(c => {
+        const [registos, valor_principal] = extract(c);
+        return { ...c, registos, valor_principal };
+      }).filter(e => e.registos > 0 || e.valor_principal > 0)
+        .sort((a, b) => b.valor_principal - a.valor_principal)
+        .slice(0, limit)
+        .map((e, i) => ({ ...e, rank: i + 1 }));
+      return { fonte, metrica: metrica + " (modo demonstração)", entries };
+    }
+
+    async function loadRankings() {
+      const fonte = $("rk-fonte").value;
+      const ano = $("rk-ano").value.trim();
+      const imposto = $("rk-imposto").value;
+      const sede = $("rk-sede").value.trim();
+      const cae = $("rk-cae").value.trim();
+      const pme = $("rk-pme").value;
+      const startup = $("rk-startup").checked;
+      const limit = Math.max(1, Math.min(200, Number($("rk-limit").value) || 20));
+      $("rk-error").hidden = true;
+      $("rk-table").innerHTML = empty("A calcular ranking…");
+      try {
+        let data;
+        if (!state.live) {
+          data = computeDemoRanking(fonte, sede, cae, pme, startup, limit);
+        } else {
+          const qs = new URLSearchParams({ fonte, limit: String(limit) });
+          if (ano) qs.set("ano", ano);
+          if (imposto && fonte === "bf") qs.set("imposto", imposto);
+          if (sede) qs.set("sede", sede);
+          if (cae) qs.set("cae", cae);
+          if (pme) qs.set("pme", pme);
+          if (startup) qs.set("startup", "true");
+          data = await get("rankings?" + qs.toString());
+        }
+        $("rk-meta").textContent = `${data.metrica} · ${num(data.entries.length)} entidade(s)`;
+        if (!data.entries.length) {
+          $("rk-table").innerHTML = empty("Nenhuma entidade encontrada para os filtros selecionados.");
+          return;
+        }
+        $("rk-table").innerHTML = table(
+          ["#", "NIF", "Entidade", "Registos", "Valor"],
+          data.entries.map(e => [
+            `<code>${num(e.rank)}</code>`,
+            `<button class="link-btn mono" data-open-nif="${esc(e.nif)}">${esc(e.nif)}</button>`,
+            `<button class="link-btn" data-open-nif="${esc(e.nif)}">${esc(e.nome_principal)}</button>` +
+              `<small>${join([e.sede, e.cae && "CAE " + e.cae, e.is_startup && "Startup"])}</small>`,
+            num(e.registos),
+            eur(e.valor_principal)
+          ]),
+          [0, 3, 4],
+          "compact"
+        );
+      } catch (e) {
+        $("rk-table").innerHTML = "";
+        $("rk-error").textContent = e.message || "Erro ao carregar ranking.";
+        $("rk-error").hidden = false;
+      }
+    }
+    $("rk-run").onclick = loadRankings;
+    $("rk-table").onclick = event => {
+      const btn = event.target.closest("[data-open-nif]");
+      if (btn) openEntityFromAnalytics(btn.dataset.openNif);
+    };
+
+    function updateCompareBadge() {
+      $("compare-badge").textContent = state.compareNifs.length ? `(${state.compareNifs.length})` : "";
+      $("cmp-input").value = state.compareNifs.join(", ");
+    }
+    function renderCompareChips() {
+      updateCompareBadge();
+      $("cmp-chips").innerHTML = state.compareNifs.map(nif =>
+        `<span class="chip">${esc(nif)}<button type="button" data-rm-nif="${esc(nif)}" aria-label="Remover ${esc(nif)}">×</button></span>`
+      ).join("");
+    }
+    $("cmp-chips").onclick = event => {
+      const btn = event.target.closest("[data-rm-nif]");
+      if (!btn) return;
+      state.compareNifs = state.compareNifs.filter(n => n !== btn.dataset.rmNif);
+      renderCompareChips();
+      if (state.compareNifs.length >= 2) loadCompare();
+      else $("cmp-table").innerHTML = empty("Seleciona pelo menos 2 NIFs para comparar.");
+    };
+    $("pin-compare").onclick = () => {
+      if (!state.profile) return;
+      const nif = state.profile.nif;
+      if (!state.compareNifs.includes(nif)) {
+        if (state.compareNifs.length >= 10) state.compareNifs.shift();
+        state.compareNifs.push(nif);
+      }
+      renderCompareChips();
+      setAppMode("compare");
+    };
+    $("cmp-clear").onclick = () => {
+      state.compareNifs = [];
+      renderCompareChips();
+      $("cmp-error").hidden = true;
+      $("cmp-table").innerHTML = empty("Indica 2 a 10 NIFs para comparar lado-a-lado.");
+    };
+    async function loadCompare() {
+      const parsed = $("cmp-input").value.split(/[\s,;]+/).map(s => s.replace(/\D/g, "")).filter(Boolean);
+      const unique = [...new Set(parsed)].slice(0, 10);
+      state.compareNifs = unique;
+      renderCompareChips();
+      $("cmp-error").hidden = true;
+      if (unique.length < 2) {
+        $("cmp-table").innerHTML = empty("Indica pelo menos 2 NIFs coletivos distintos para comparar.");
+        return;
+      }
+      $("cmp-table").innerHTML = empty("A comparar entidades…");
+      try {
+        let items;
+        if (!state.live) {
+          items = unique.map(nif => {
+            const p = demo?.profiles?.[nif];
+            return { nif, found: !!p, summary: p ? profileToCompact(p) : null };
+          });
+        } else {
+          items = await get("compare?nifs=" + encodeURIComponent(unique.join(",")));
+        }
+        const headers = ["Indicador", ...items.map(it =>
+          it.summary
+            ? `<button class="link-btn" data-open-nif="${esc(it.nif)}">${esc(it.summary.nome_principal)}</button><small class="mono">${esc(it.nif)}</small>`
+            : `<span class="mono">${esc(it.nif)}</span><small>Sem registo</small>`
+        )];
+        const val = (it, fn) => it.summary ? fn(it.summary) : "—";
+        const metricRows = [
+          ["Sede / CAE", ...items.map(it => val(it, s => join([s.sede, s.cae && "CAE " + s.cae]) || "—"))],
+          ["PME / Startup", ...items.map(it => val(it, s => join([s.pme == null ? "" : (s.pme ? "PME" : "Não PME"), s.is_startup && "Startup"]) || "—"))],
+          ["PRR (Benef. Final)", ...items.map(it => val(it, s => `${eur(s.prr_beneficiario_final_eur)}<small>${num(s.prr_projetos_count)} proj.</small>`))],
+          ["PT2030 (Fundo aprovado)", ...items.map(it => val(it, s => `${eur(s.pt2030_fundo_aprovado_eur)}<small>${num(s.pt2030_operacoes_count)} op.</small>`))],
+          ["PT2020 (Quota estimada)", ...items.map(it => val(it, s => `${eur(s.pt2020_quota_estimada_eur)}<small>${num(s.pt2020_operacoes_count)} op.</small>`))],
+          ["BASE (Adjudicatário)", ...items.map(it => val(it, s => `${eur(s.base_hist_adjudicatario_eur)}<small>${num(s.base_hist_adjudicatario_count)} contr.</small>`))],
+          ["BASE (Adjudicante)", ...items.map(it => val(it, s => `${eur(s.base_hist_adjudicante_eur)}<small>${num(s.base_hist_adjudicante_count)} contr.</small>`))],
+          ["BASE (Derrapagem mod.)", ...items.map(it => val(it, s => `${eur(s.base_mod_delta_preco_eur)}<small>${num(s.base_mod_count)} mod.</small>`))],
+          ["BASE (Anúncios)", ...items.map(it => val(it, s => `${eur(s.base_anuncios_preco_base_eur)}<small>${num(s.base_anuncios_count)} anún.</small>`))],
+          ["IGF (Recebido)", ...items.map(it => val(it, s => `${eur(s.igf_recebido_eur)}<small>${num(s.igf_recebido_count)} reg.</small>`))],
+          ["Benefícios Fiscais (AT)", ...items.map(it => val(it, s => `${eur(s.bf_total_eur)}<small>${num(s.bf_registos_count)} reg.</small>`))]
+        ];
+        const numericCols = items.map((_, i) => i + 1);
+        $("cmp-table").innerHTML = table(headers, metricRows, numericCols, "compare-table");
+      } catch (e) {
+        $("cmp-table").innerHTML = "";
+        $("cmp-error").textContent = e.message || "Erro ao comparar entidades.";
+        $("cmp-error").hidden = false;
+      }
+    }
+    $("cmp-run").onclick = loadCompare;
+    $("cmp-table").onclick = event => {
+      const btn = event.target.closest("[data-open-nif]");
+      if (btn) openEntityFromAnalytics(btn.dataset.openNif);
+    };
+    updateCompareBadge();
 
     $("commands").onchange = () => { $("command").textContent = $("commands").value; };
     $("commands").onchange();

@@ -153,6 +153,7 @@ pub mod slugs {
         "contratos-publicos-portal-base-impic-contratos-de-2012-a-2026";
     pub const BASE_MODIFICACOES: &str =
         "contratos-publicos-portal-base-impic-modificacoes-contratuais-de-2012-a-2026";
+    pub const BASE_ANUNCIOS: &str = "contratos-publicos-portal-base-impic-anuncios-de-2012-a-2026";
 
     pub fn igf_subvencoes(year: u16) -> String {
         format!("listas-de-subvencoes-e-beneficios-publicos-e-de-doacoes-ano-{year}")

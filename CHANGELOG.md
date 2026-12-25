@@ -2,6 +2,23 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.5.0] — 2026-12-25
+
+### Adicionado
+- **9.ª fonte oficial — Portal BASE: Anúncios de Contratação Pública (`2012–2026`, IMPIC, `other-pd`):**
+  - Nova tabela `base_anuncios` (`schema_version = 5`), ingestão em *streaming* JSON (`anuncios<ANO>.json`), filtro RGPD estrito em `nifEntidade`, mascaração `[NIF-RGPD]` em texto livre, deduplicação de `tiposContrato`/`CPVs` e validação de URLs (`http://`/`https://`).
+  - Integrado no perfil de entidade (CLI, TUI, MCP, API HTTP, Web UI com ligação direta ao Diário da República e exportação CSV), bem como em rankings (`nifrs top base-anuncios`).
+- **Comparação lado-a-lado de entidades (`nifrs compare`):**
+  - CLI (`nifrs compare <NIF1> <NIF2> [...]`), API HTTP (`GET /api/v1/compare?nifs=...`), 5.ª ferramenta MCP (`compare_entities`) e vista interativa **Comparação** na Web UI (`/ui` + GitHub Pages).
+- **Enriquecimento em lote (`nifrs batch`):**
+  - Lê NIFs de ficheiro `.txt`/`.csv` (com deteção automática de coluna `nif`/`nipc`) ou `stdin` e devolve `csv` (com proteção CWE-1236), `table` ou `json` com totais das 9 fontes e mascaração RGPD (`[NIF-RGPD]`).
+- **Pesquisa avançada com filtros (`nifrs search`):**
+  - Novos filtros `--sede` (tolerante a acentos), `--cae`, `--pme`, `--startup` e `--fonte` (`prr`, `pt2030`, `pt2020`, `base`, `base-mod`, `base-anuncios`, `igf`, `bf`, `startup`) — suporta pesquisa apenas por filtros sem termo textual, na CLI, API HTTP (`GET /api/v1/search`) e MCP (`search_entities`).
+- **Web UI com Rankings interativos e Comparação:**
+  - Novo seletor de modos **Entidades | Rankings | Comparação** em `site/index.html`, funcional tanto contra `nifrs serve` como em modo demonstração offline (GitHub Pages).
+- **Suporte Windows nos binários pré-compilados:**
+  - Novo target `x86_64-pc-windows-msvc` (`.zip` com `nifrs.exe`) em `.github/workflows/release.yml` e `crates/nifrs-cli/build.rs` para embutir `site/*` de forma portátil em Windows, Linux, macOS e `crates.io`.
+
 ## [0.4.1] — 2026-12-24
 
 ### Adicionado

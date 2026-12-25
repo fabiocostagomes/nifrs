@@ -1,4 +1,4 @@
-name: Release Binários (Linux & macOS)
+name: Release Binários (Linux, macOS & Windows)
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag de release a publicar (ex.: v0.2.0)"
+        description: "Tag de release a publicar (ex.: v0.5.0)"
         required: true
 
 permissions:
@@ -23,12 +23,19 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            archive: tar.gz
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+            archive: tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
+            archive: tar.gz
           - os: macos-latest
             target: x86_64-apple-darwin
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
     steps:
       - uses: actions/checkout@v4
 
@@ -43,7 +50,8 @@ jobs:
       - name: Compilar binário nifrs (--release)
         run: cargo build --release --locked --bin nifrs --target ${{ matrix.target }}
 
-      - name: Empacotar tar.gz
+      - name: Empacotar tar.gz (Linux / macOS)
+        if: matrix.archive == 'tar.gz'
         shell: bash
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -56,10 +64,24 @@ jobs:
           cp README.md LICENSE-MIT LICENSE-APACHE "$STAGE/"
           tar -czf "dist/${STAGE}.tar.gz" "$STAGE"
 
+      - name: Empacotar zip (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $stage = "nifrs-$env:TAG-$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target/$env:TARGET/release/nifrs.exe" "$stage/nifrs.exe"
+          Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE "$stage/"
+          Compress-Archive -Path $stage -DestinationPath "dist/$stage.zip" -Force
+
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.target }}
-          path: dist/*.tar.gz
+          path: dist/*
 
   publish:
     name: Publicar GitHub Release
@@ -77,13 +99,13 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           cd artifacts
-          sha256sum *.tar.gz > SHA256SUMS.txt
+          sha256sum *.tar.gz *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" *.tar.gz SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" *.tar.gz *.zip SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" *.tar.gz SHA256SUMS.txt \
+            gh release create "$TAG" *.tar.gz *.zip SHA256SUMS.txt \
               -R "$GITHUB_REPOSITORY" \
               --title "nifrs $TAG" \
               --generate-notes
