@@ -1,28 +1,28 @@
 class Nifrs < Formula
   desc "Consulta instantânea e offline de dados abertos oficiais de Portugal por NIF"
   homepage "https://fabiocostagomes.github.io/nifrs/"
-  version "0.5.0"
+  version "0.6.0"
   license any_of: ["MIT", "Apache-2.0"]
 
   on_macos do
     on_arm do
-      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.5.0/nifrs-v0.5.0-aarch64-apple-darwin.tar.gz"
-      sha256 "21f1f6d2803f5670e729a9333e143e8c077a2e2ecb6e49393099c9b1ffd0f325"
+      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.6.0/nifrs-v0.6.0-aarch64-apple-darwin.tar.gz"
+      sha256 "969111c1766b829055056658438e31129977052b4cda1b146790976fbbb93a73"
     end
     on_intel do
-      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.5.0/nifrs-v0.5.0-x86_64-apple-darwin.tar.gz"
-      sha256 "54bec9257f15f21a3778d0b08bbfea32200ff72bd272272c899895b6b37a3df9"
+      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.6.0/nifrs-v0.6.0-x86_64-apple-darwin.tar.gz"
+      sha256 "458976f2ad4a87b119493d6740c52e2ad84965f9c2302e668a86f38f55f97557"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.5.0/nifrs-v0.5.0-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "a005b8b172695cd8eeba7a230dddaed844bbd545b866fbf09ee4c3c8bad99148"
+      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.6.0/nifrs-v0.6.0-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "0c55aec7f074f722810647797c6cae3645153dd21c8d514845d6fc3559639b80"
     end
     on_intel do
-      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.5.0/nifrs-v0.5.0-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "a45ddfed5ca68e14b154312c72b89b7874dfadd3a2b145db9d7bac7741c3dc95"
+      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.6.0/nifrs-v0.6.0-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "f335303543c74a4dd13b9ef9ce5f5799f04020e2bb5c0ec5597f4596d8f43101"
     end
   end
 

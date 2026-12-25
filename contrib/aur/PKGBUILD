@@ -1,6 +1,6 @@
 # Maintainer: Fábio Gomes <fabiogomes127@gmail.com>
 pkgname=nifrs-bin
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc="Consulta instantânea e offline de dados abertos oficiais de Portugal por NIF (CLI, TUI, MCP, HTTP)"
 arch=('x86_64' 'aarch64')
@@ -11,8 +11,8 @@ conflicts=('nifrs')
 source_x86_64=("nifrs-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/nifrs-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
 source_aarch64=("nifrs-v${pkgver}-aarch64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/nifrs-v${pkgver}-aarch64-unknown-linux-gnu.tar.gz")
 # Atualizado automaticamente a partir de `SHA256SUMS.txt` via `scripts/update-packaging-sums.sh <tag>`
-sha256sums_x86_64=('a45ddfed5ca68e14b154312c72b89b7874dfadd3a2b145db9d7bac7741c3dc95')
-sha256sums_aarch64=('a005b8b172695cd8eeba7a230dddaed844bbd545b866fbf09ee4c3c8bad99148')
+sha256sums_x86_64=('f335303543c74a4dd13b9ef9ce5f5799f04020e2bb5c0ec5597f4596d8f43101')
+sha256sums_aarch64=('0c55aec7f074f722810647797c6cae3645153dd21c8d514845d6fc3559639b80')
 
 package() {
   local target_arch
