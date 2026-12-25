@@ -3,6 +3,8 @@ mod mcp;
 mod serve;
 mod tui;
 
+use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -12,7 +14,7 @@ use nifrs_core::bundle::{
 };
 use nifrs_core::ingest::{BuildOptions, build_database};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
-use nifrs_core::query::{Database, RankingFilter, RankingSource};
+use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -51,17 +53,46 @@ enum Commands {
         #[arg(long, default_value_t = 10)]
         limit: usize,
     },
-    /// Pesquisa entidades por nome (full-text tolerante a acentos)
+    /// Pesquisa entidades por nome (full-text tolerante a acentos) e/ou filtros estruturados
     Search {
-        /// Termo de pesquisa
-        query: String,
+        /// Termo de pesquisa (opcional se forem indicados filtros como --sede, --cae, --pme, --startup ou --fonte)
+        query: Option<String>,
+        /// Filtrar por sede/município (contém, insensível a maiúsculas e acentos)
+        #[arg(long)]
+        sede: Option<String>,
+        /// Filtrar por prefixo de CAE (ex.: 620)
+        #[arg(long)]
+        cae: Option<String>,
+        /// Filtrar por estatuto PME (`true` ou `false`)
+        #[arg(long)]
+        pme: Option<bool>,
+        /// Incluir apenas empresas com Estatuto Startup Portugal
+        #[arg(long)]
+        startup: bool,
+        /// Filtrar por presença numa fonte oficial (prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup)
+        #[arg(long)]
+        fonte: Option<String>,
         /// Número máximo de resultados
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
-    /// Rankings agregados por fonte oficial (bf, base, base-mod, prr, pt2030, pt2020, igf)
+    /// Compara 2 a 10 entidades coletivas lado-a-lado através de todas as fontes oficiais
+    Compare {
+        /// Lista de 2 a 10 NIFs portugueses de pessoas coletivas/públicas
+        #[arg(required = true, num_args = 2..=10)]
+        nifs: Vec<String>,
+    },
+    /// Enriquece em lote uma lista de NIFs (a partir de ficheiro .txt/.csv ou stdin)
+    Batch {
+        /// Ficheiro .txt/.csv com NIFs (omite ou usa '-' para ler do stdin)
+        input: Option<PathBuf>,
+        /// Formato de saída: table | csv | json (sobreposto por --json)
+        #[arg(long, default_value = "csv")]
+        format: String,
+    },
+    /// Rankings agregados por fonte oficial (bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf)
     Top {
-        /// Fonte a agregar: bf | base | base-mod | prr | pt2030 | pt2020 | igf
+        /// Fonte a agregar: bf | base | base-mod | base-anuncios | prr | pt2030 | pt2020 | igf
         fonte: String,
         /// Filtrar por ano (aplicável a bf, base, base-mod, igf)
         #[arg(long)]
@@ -150,7 +181,19 @@ fn main() -> ExitCode {
 
     let result = match cli.command {
         Some(Commands::Lookup { nif, limit }) => cmd_lookup(&db_path, &nif, limit, cli.json),
-        Some(Commands::Search { query, limit }) => cmd_search(&db_path, &query, limit, cli.json),
+        Some(Commands::Search {
+            query,
+            sede,
+            cae,
+            pme,
+            startup,
+            fonte,
+            limit,
+        }) => cmd_search(
+            &db_path, query, sede, cae, pme, startup, fonte, limit, cli.json,
+        ),
+        Some(Commands::Compare { nifs }) => cmd_compare(&db_path, &nifs, cli.json),
+        Some(Commands::Batch { input, format }) => cmd_batch(&db_path, input, &format, cli.json),
         Some(Commands::Top {
             fonte,
             ano,
@@ -205,7 +248,7 @@ fn main() -> ExitCode {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json)
             } else {
                 eprintln!(
-                    "Uso: nifrs <NIF> | nifrs tui [pesquisa] | nifrs search <nome> | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
+                    "Uso: nifrs <NIF> | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
                 );
                 eprintln!("Executa `nifrs --help` para ver todas as opções.");
                 Ok(())
@@ -249,20 +292,249 @@ fn cmd_lookup(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn cmd_search(
     db_path: &Path,
-    query: &str,
+    query: Option<String>,
+    sede: Option<String>,
+    cae: Option<String>,
+    pme: Option<bool>,
+    only_startup: bool,
+    fonte: Option<String>,
     limit: usize,
     as_json: bool,
 ) -> nifrs_core::error::Result<()> {
+    let parsed_fonte = match fonte {
+        Some(raw) => Some(SearchSourceFilter::parse(&raw).ok_or_else(|| {
+            nifrs_core::error::NifrsError::Other(format!(
+                "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup"
+            ))
+        })?),
+        None => None,
+    };
+    let has_query = query
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    let has_filter = sede
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty())
+        || cae.as_deref().map(str::trim).is_some_and(|s| !s.is_empty())
+        || pme.is_some()
+        || only_startup
+        || parsed_fonte.is_some();
+    if !has_query && !has_filter {
+        return Err(nifrs_core::error::NifrsError::Other(
+            "Indica um termo de pesquisa ou pelo menos um filtro (--sede, --cae, --pme, --startup, --fonte)."
+                .into(),
+        ));
+    }
+
     let db = Database::open_readonly(db_path)?;
-    let hits = db.search_entities(query, limit)?;
+    let hits = db.search_entities_filtered(&SearchFilter {
+        query,
+        sede,
+        cae,
+        pme,
+        only_startup,
+        fonte: parsed_fonte,
+        limit,
+    })?;
     if as_json {
         println!("{}", serde_json::to_string_pretty(&hits)?);
     } else {
         format::print_search_hits(&hits);
     }
     Ok(())
+}
+
+fn cmd_compare(db_path: &Path, nifs: &[String], as_json: bool) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(db_path)?;
+    let items = db.compare_nifs(nifs)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+    } else {
+        format::print_comparison(&items);
+    }
+    Ok(())
+}
+
+fn cmd_batch(
+    db_path: &Path,
+    input: Option<PathBuf>,
+    out_format: &str,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let content = match input {
+        Some(path) if path.as_os_str() != "-" => fs::read_to_string(&path)?,
+        _ => {
+            let mut buf = String::new();
+            io::stdin().read_to_string(&mut buf)?;
+            buf
+        }
+    };
+    let raw_nifs = parse_batch_input(&content);
+    if raw_nifs.is_empty() {
+        return Err(nifrs_core::error::NifrsError::Other(
+            "Nenhum NIF encontrado na entrada.".into(),
+        ));
+    }
+
+    let db = Database::open_readonly(db_path)?;
+    let rows = db.batch_summaries(&raw_nifs)?;
+
+    let effective_fmt = if as_json { "json" } else { out_format.trim() };
+    match effective_fmt.to_lowercase().as_str() {
+        "json" => println!("{}", serde_json::to_string_pretty(&rows)?),
+        "table" => format::print_batch_table(&rows),
+        "csv" => print!("{}", format::format_batch_csv(&rows)),
+        other => {
+            return Err(nifrs_core::error::NifrsError::Other(format!(
+                "Formato inválido '{other}'. Valores válidos: csv, table, json"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Extrai NIFs de texto livre (um por linha) ou CSV RFC 4180 (respeita aspas, separadores dentro
+/// de campos entre aspas e registos multilinha; deteta cabeçalho `nif`/`nipc`).
+fn parse_batch_input(raw: &str) -> Vec<String> {
+    let cleaned = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
+    let first_non_empty = cleaned.lines().map(str::trim).find(|l| !l.is_empty());
+    let Some(first_line) = first_non_empty else {
+        return Vec::new();
+    };
+
+    let sep = detect_csv_delimiter(first_line);
+    let records = parse_csv_records(cleaned, sep);
+    let mut iter = records
+        .into_iter()
+        .filter(|row| row.iter().any(|c| !c.trim().is_empty()));
+    let Some(first_cols) = iter.next() else {
+        return Vec::new();
+    };
+
+    let mut nif_col_idx: Option<usize> = None;
+    let is_header = first_cols.iter().enumerate().any(|(idx, col)| {
+        let low = col.trim().to_lowercase();
+        if matches!(
+            low.as_str(),
+            "nif" | "nipc" | "nif_entidade" | "entidade_nif" | "tax_id"
+        ) {
+            nif_col_idx = Some(idx);
+            true
+        } else {
+            false
+        }
+    });
+
+    let mut out = Vec::new();
+    if !is_header && let Some(tok) = extract_row_nif(&first_cols, nif_col_idx) {
+        out.push(tok);
+    }
+    for cols in iter {
+        if let Some(tok) = extract_row_nif(&cols, nif_col_idx) {
+            out.push(tok);
+        }
+    }
+    out
+}
+
+/// Deteta o separador provável fora de aspas na primeira linha (prioridade `;`, `,`, `\t`).
+fn detect_csv_delimiter(line: &str) -> char {
+    let (mut semi, mut comma, mut tab) = (0usize, 0usize, 0usize);
+    let mut in_quotes = false;
+    for ch in line.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            ';' if !in_quotes => semi += 1,
+            ',' if !in_quotes => comma += 1,
+            '\t' if !in_quotes => tab += 1,
+            _ => {}
+        }
+    }
+    if semi >= comma && semi >= tab && semi > 0 {
+        ';'
+    } else if tab > comma && tab > 0 {
+        '\t'
+    } else {
+        ','
+    }
+}
+
+/// Parser CSV compatível com RFC 4180 (aspas, aspas duplas escapadas `""` e quebras de linha entre aspas).
+fn parse_csv_records(input: &str, sep: char) -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut in_quotes = false;
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    field.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                field.push(ch);
+            }
+        } else {
+            match ch {
+                '"' if field.trim().is_empty() => {
+                    field.clear();
+                    in_quotes = true;
+                }
+                c if c == sep => {
+                    row.push(field.trim().to_string());
+                    field.clear();
+                }
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    row.push(field.trim().to_string());
+                    field.clear();
+                    rows.push(std::mem::take(&mut row));
+                }
+                '\n' => {
+                    row.push(field.trim().to_string());
+                    field.clear();
+                    rows.push(std::mem::take(&mut row));
+                }
+                other => field.push(other),
+            }
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field.trim().to_string());
+        rows.push(row);
+    }
+    rows
+}
+
+fn extract_row_nif(cols: &[String], preferred_idx: Option<usize>) -> Option<String> {
+    if let Some(idx) = preferred_idx {
+        return cols
+            .get(idx)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+    }
+    // Prefere primeira coluna que contenha 9 dígitos (ex.: "500391670" ou "PT500391670")
+    for col in cols {
+        let digits: String = col.chars().filter(|c| c.is_ascii_digit()).collect();
+        if digits.len() == 9 {
+            return Some(col.clone());
+        }
+    }
+    cols.first()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -281,7 +553,7 @@ fn cmd_top(
 ) -> nifrs_core::error::Result<()> {
     let source = RankingSource::parse(fonte).ok_or_else(|| {
         nifrs_core::error::NifrsError::Other(format!(
-            "Fonte desconhecida '{fonte}'. Valores válidos: bf, base, base-mod, prr, pt2030, pt2020, igf"
+            "Fonte desconhecida '{fonte}'. Valores válidos: bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf"
         ))
     })?;
     let db = Database::open_readonly(db_path)?;
@@ -375,4 +647,25 @@ fn cmd_build(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_batch_csv_with_header_and_plain_lines() {
+        let csv = "\u{FEFF}empresa;nif;notas\nAlfa;500391670;ok\nBeta;PT 504615947;teste\n";
+        assert_eq!(parse_batch_input(csv), vec!["500391670", "PT 504615947"]);
+
+        // Respeita vírgulas e quebras de linha dentro de campos entre aspas
+        let quoted_csv = "empresa,nif,notas\n\"Alfa, SA\",501373357,\"nota\nmultilinha\"\n\"Beta \"\"PT\"\", Lda\",500391670,ok\n";
+        assert_eq!(
+            parse_batch_input(quoted_csv),
+            vec!["501373357", "500391670"]
+        );
+
+        let plain = "500391670\n\n504615947\n";
+        assert_eq!(parse_batch_input(plain), vec!["500391670", "504615947"]);
+    }
 }

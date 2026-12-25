@@ -8,11 +8,12 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 
-const WEB_UI_HTML: &str = include_str!("../site/index.html");
-const WEB_DEMO_JS: &str = include_str!("../site/demo-data.js");
-const WEB_FAVICON_SVG: &str = include_str!("../site/favicon.svg");
+const WEB_UI_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/site/index.html"));
+const WEB_DEMO_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/site/demo-data.js"));
+const WEB_FAVICON_SVG: &str = include_str!(concat!(env!("OUT_DIR"), "/site/favicon.svg"));
 use nifrs_core::error::NifrsError;
-use nifrs_core::query::{Database, RankingFilter, RankingSource};
+use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
+use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
 use serde::Deserialize;
 use serde_json::json;
 use tower_http::cors::CorsLayer;
@@ -30,7 +31,17 @@ struct LookupQuery {
 #[derive(Debug, Deserialize)]
 struct SearchQuery {
     q: Option<String>,
+    sede: Option<String>,
+    cae: Option<String>,
+    pme: Option<bool>,
+    startup: Option<bool>,
+    fonte: Option<String>,
     limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CompareQuery {
+    nifs: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,6 +106,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/entities/{nif}", get(lookup_entity))
         .route("/api/v1/search", get(search_entities))
         .route("/api/v1/rankings", get(rankings))
+        .route("/api/v1/compare", get(compare_entities))
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -130,6 +142,7 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}?limit=15");
         eprintln!("  GET http://{addr}/api/v1/search?q={{termo}}&limit=20");
         eprintln!("  GET http://{addr}/api/v1/rankings?fonte=bf&ano=2025&limit=20");
+        eprintln!("  GET http://{addr}/api/v1/compare?nifs=500391670,504615947");
 
         axum::serve(listener, router)
             .with_graceful_shutdown(shutdown_signal())
@@ -174,7 +187,8 @@ async fn index() -> impl IntoResponse {
             "/api/v1/status",
             "/api/v1/entities/{nif}?limit=15",
             "/api/v1/search?q={termo}&limit=20",
-            "/api/v1/rankings?fonte=bf&ano=2025&limit=20"
+            "/api/v1/rankings?fonte=bf&ano=2025&limit=20",
+            "/api/v1/compare?nifs={nif1},{nif2}"
         ]
     }))
 }
@@ -224,23 +238,97 @@ async fn search_entities(
     State(state): State<AppState>,
     Query(q): Query<SearchQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let query = q.q.unwrap_or_default();
-    if query.trim().is_empty() {
+    let fonte = match q.fonte.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(SearchSourceFilter::parse(raw).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup"
+                ),
+            )
+        })?),
+        None => None,
+    };
+    let has_q = q.q.as_deref().map(str::trim).is_some_and(|s| !s.is_empty());
+    let has_filter = q
+        .sede
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty())
+        || q.cae
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty())
+        || q.pme.is_some()
+        || q.startup.unwrap_or(false)
+        || fonte.is_some();
+
+    if !has_q && !has_filter {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "Parâmetro obrigatório em falta ou vazio: 'q'",
+            "Indica o parâmetro 'q' ou pelo menos um filtro (sede, cae, pme, startup, fonte).",
         ));
     }
-    let limit = q.limit.unwrap_or(20).clamp(1, 100);
+    let filter = SearchFilter {
+        query: q.q,
+        sede: q.sede,
+        cae: q.cae,
+        pme: q.pme,
+        only_startup: q.startup.unwrap_or(false),
+        fonte,
+        limit: q.limit.unwrap_or(20).clamp(1, 200),
+    };
     let db_path = state.db_path.clone();
 
     let hits = tokio::task::spawn_blocking(move || {
-        Database::open_readonly(&db_path)?.search_entities(&query, limit)
+        Database::open_readonly(&db_path)?.search_entities_filtered(&filter)
     })
     .await
     .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
     Ok(Json(hits))
+}
+
+async fn compare_entities(
+    State(state): State<AppState>,
+    Query(q): Query<CompareQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let raw = q.nifs.unwrap_or_default();
+    let mut unique_nifs: Vec<String> = Vec::new();
+    for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        match parse_collective_nif(part) {
+            NifParseOutcome::Accepted { nif, .. } => {
+                if !unique_nifs.contains(&nif) {
+                    unique_nifs.push(nif);
+                }
+            }
+            NifParseOutcome::FilteredPersonal | NifParseOutcome::InvalidOrNonPt => {
+                return Err(ApiError::from(NifrsError::InvalidOrFilteredNif(
+                    part.to_string(),
+                )));
+            }
+        }
+    }
+    if unique_nifs.len() < 2 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Indica pelo menos 2 NIFs coletivos distintos separados por vírgula em 'nifs' (ex.: ?nifs=500391670,504615947).",
+        ));
+    }
+    if unique_nifs.len() > 10 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "A comparação aceita no máximo 10 NIFs distintos de cada vez.",
+        ));
+    }
+    let db_path = state.db_path.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        Database::open_readonly(&db_path)?.compare_nifs(&unique_nifs)
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+
+    Ok(Json(res))
 }
 
 async fn rankings(
@@ -252,7 +340,7 @@ async fn rankings(
         ApiError::new(
             StatusCode::BAD_REQUEST,
             format!(
-                "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, prr, pt2030, pt2020, igf"
+                "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf"
             ),
         )
     })?;

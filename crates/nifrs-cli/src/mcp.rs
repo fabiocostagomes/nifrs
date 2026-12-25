@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
-use nifrs_core::query::{Database, RankingFilter, RankingSource};
+use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -105,21 +105,57 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "search_entities",
-                        "description": "Pesquisa entidades coletivas e públicas portuguesas por nome (ou parte do nome) usando pesquisa full-text tolerante a acentos, devolvendo os NIFs correspondentes.",
+                        "description": "Pesquisa entidades coletivas e públicas portuguesas por nome (full-text tolerante a acentos) e/ou filtros estruturados (sede, cae, pme, startup, fonte), devolvendo os NIFs correspondentes.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
                                 "query": {
                                     "type": "string",
-                                    "description": "Termo de pesquisa (nome da empresa, associação ou entidade pública)."
+                                    "description": "Termo de pesquisa opcional (nome da empresa, associação ou entidade pública)."
+                                },
+                                "sede": {
+                                    "type": "string",
+                                    "description": "Filtro opcional por sede/município (contém, insensível a acentos)."
+                                },
+                                "cae": {
+                                    "type": "string",
+                                    "description": "Filtro opcional por prefixo de código CAE."
+                                },
+                                "pme": {
+                                    "type": "boolean",
+                                    "description": "Filtro opcional por estatuto PME (true/false)."
+                                },
+                                "startup": {
+                                    "type": "boolean",
+                                    "description": "Se true, devolve apenas empresas com Estatuto Startup Portugal."
+                                },
+                                "fonte": {
+                                    "type": "string",
+                                    "description": "Filtro opcional por presença numa fonte oficial: prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup."
                                 },
                                 "limit": {
                                     "type": "integer",
-                                    "description": "Número máximo de resultados (predefinido: 20, máximo: 100).",
+                                    "description": "Número máximo de resultados (predefinido: 20, máximo: 200).",
                                     "default": 20
                                 }
+                            }
+                        }
+                    },
+                    {
+                        "name": "compare_entities",
+                        "description": "Compara entre 2 e 10 entidades coletivas ou públicas portuguesas lado-a-lado através de todas as 9 fontes oficiais (PRR, PT2030, PT2020, Portal BASE, Modificações, Anúncios, IGF, Benefícios Fiscais AT e Startup Portugal).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "nifs": {
+                                    "type": "array",
+                                    "items": { "type": "string" },
+                                    "minItems": 2,
+                                    "maxItems": 10,
+                                    "description": "Lista de 2 a 10 NIFs portugueses de pessoas coletivas/públicas."
+                                }
                             },
-                            "required": ["query"]
+                            "required": ["nifs"]
                         }
                     },
                     {
@@ -132,13 +168,13 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "top_entities",
-                        "description": "Devolve rankings agregados de entidades coletivas e públicas por fonte oficial (bf, base, base-mod, prr, pt2030, pt2020, igf), com filtros opcionais por ano, imposto, papel, sede, CAE, PME e estatuto Startup.",
+                        "description": "Devolve rankings agregados de entidades coletivas e públicas por fonte oficial (bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf), com filtros opcionais por ano, imposto, papel, sede, CAE, PME e estatuto Startup.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
                                 "fonte": {
                                     "type": "string",
-                                    "description": "Fonte a agregar: 'bf', 'base', 'base-mod' (derrapagens), 'prr', 'pt2030', 'pt2020' ou 'igf'."
+                                    "description": "Fonte a agregar: 'bf', 'base', 'base-mod' (derrapagens), 'base-anuncios', 'prr', 'pt2030', 'pt2020' ou 'igf'."
                                 },
                                 "ano": {
                                     "type": "integer",
@@ -240,20 +276,67 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             }
         }
         "search_entities" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Parâmetro obrigatório em falta: 'query'".to_string())?;
-            let limit = args
-                .get("limit")
-                .and_then(Value::as_u64)
-                .unwrap_or(20)
-                .clamp(1, 100) as usize;
+            let query = optional_str(args, "query")?;
+            let sede = optional_str(args, "sede")?;
+            let cae = optional_str(args, "cae")?;
+            let pme = optional_bool(args, "pme")?;
+            let only_startup = optional_bool(args, "startup")?.unwrap_or(false);
+            let fonte = match optional_str(args, "fonte")? {
+                Some(raw) if !raw.trim().is_empty() => Some(
+                    SearchSourceFilter::parse(&raw).ok_or_else(|| {
+                        format!(
+                            "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup"
+                        )
+                    })?,
+                ),
+                _ => None,
+            };
+            let has_q = query
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty());
+            let has_f = sede
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty())
+                || cae.as_deref().map(str::trim).is_some_and(|s| !s.is_empty())
+                || pme.is_some()
+                || only_startup
+                || fonte.is_some();
+            if !has_q && !has_f {
+                return Err(
+                    "Indica 'query' ou pelo menos um filtro (sede, cae, pme, startup, fonte)."
+                        .to_string(),
+                );
+            }
+            let limit = optional_u64(args, "limit")?.unwrap_or(20).clamp(1, 200) as usize;
 
             let hits = db
-                .search_entities(query, limit)
+                .search_entities_filtered(&SearchFilter {
+                    query,
+                    sede,
+                    cae,
+                    pme,
+                    only_startup,
+                    fonte,
+                    limit,
+                })
                 .map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&hits).map_err(|e| e.to_string())
+        }
+        "compare_entities" => {
+            let arr = args.get("nifs").and_then(Value::as_array).ok_or_else(|| {
+                "Parâmetro obrigatório inválido: 'nifs' deve ser um array de strings".to_string()
+            })?;
+            let mut nifs = Vec::with_capacity(arr.len());
+            for item in arr {
+                let s = item
+                    .as_str()
+                    .ok_or_else(|| "Cada elemento de 'nifs' deve ser uma string".to_string())?;
+                nifs.push(s.to_string());
+            }
+            let res = db.compare_nifs(&nifs).map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
         }
         "data_sources_status" => {
             let st = db.sources_status().map_err(|e| e.to_string())?;
@@ -266,7 +349,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 .ok_or_else(|| "Parâmetro obrigatório em falta ou inválido: 'fonte'".to_string())?;
             let source = RankingSource::parse(fonte_raw).ok_or_else(|| {
                 format!(
-                    "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, prr, pt2030, pt2020, igf"
+                    "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf"
                 )
             })?;
             let filter = RankingFilter {

@@ -970,6 +970,56 @@ fn build_base_lines(p: &EntityProfile, role: BaseRoleFilter) -> Vec<Line<'static
         }
     }
 
+    if p.portal_base.anuncios.total_anuncios > 0 {
+        let an = &p.portal_base.anuncios;
+        lines.push(Line::from(""));
+        lines.push(section_header("Anúncios Publicados — Portal BASE"));
+        lines.push(Line::from(format!(
+            "Anúncios (adjudicante): {} | Preço base acumulado: {}",
+            an.total_anuncios,
+            fmt_eur(an.preco_base_total),
+        )));
+        for item in &an.registos {
+            let mut ahead = vec![
+                Span::styled(
+                    format!(
+                        "▸ {} ",
+                        item.n_anuncio.as_deref().unwrap_or(&item.id_anuncio)
+                    ),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(format!(
+                    "({}) ",
+                    item.data_publicacao.as_deref().unwrap_or("-")
+                )),
+            ];
+            if let Some(pb) = item.preco_base {
+                ahead.push(Span::styled(
+                    format!("{} ", fmt_eur(pb)),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+            if let Some(lim) = item.data_limite_propostas.as_deref() {
+                ahead.push(Span::styled(
+                    format!("[lim. {lim}] "),
+                    Style::default().fg(Color::Gray),
+                ));
+            }
+            ahead.push(Span::raw(
+                item.descricao
+                    .as_deref()
+                    .or(item.modelo_anuncio.as_deref())
+                    .unwrap_or("-")
+                    .to_string(),
+            ));
+            lines.push(Line::from(ahead));
+        }
+    }
+
     lines
 }
 
@@ -1382,6 +1432,7 @@ mod tests {
                         justif_nao_escrito: None,
                     }],
                 },
+                anuncios: BaseAnunciosSummary::default(),
             },
             subvencoes: SubvencoesSummary {
                 total_recebidas: 1,

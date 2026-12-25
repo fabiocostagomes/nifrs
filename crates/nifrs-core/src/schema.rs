@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// Inicializa o esquema SQLite em 3 camadas (canónica + fontes relacionais + proveniência).
 pub fn init_schema(conn: &Connection) -> Result<()> {
@@ -266,6 +266,30 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             justif_nao_escrito      TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_base_mod_contrato ON base_modificacoes(id_contrato);
+
+        CREATE TABLE IF NOT EXISTS base_anuncios (
+            id_anuncio              TEXT PRIMARY KEY,
+            n_anuncio               TEXT,
+            ano                     INTEGER,
+            nif_entidade            TEXT NOT NULL,
+            designacao_entidade     TEXT,
+            modelo_anuncio          TEXT,
+            tipo_ato                TEXT,
+            tipos_contrato          TEXT,
+            descricao               TEXT,
+            data_publicacao         TEXT,
+            data_limite_propostas   TEXT,
+            prazo_propostas         INTEGER,
+            preco_base              REAL,
+            cpv                     TEXT,
+            acordo_quadro           INTEGER,
+            criterio_ambiental      INTEGER,
+            sistema_dinamico        INTEGER,
+            url_dr                  TEXT,
+            link_pecas              TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_base_anuncios_nif ON base_anuncios(nif_entidade);
+        CREATE INDEX IF NOT EXISTS idx_base_anuncios_ano ON base_anuncios(ano);
 
         -- 2.6 Subvenções & Doações (IGF)
         CREATE TABLE IF NOT EXISTS subvencoes (

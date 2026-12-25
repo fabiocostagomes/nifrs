@@ -229,9 +229,9 @@ fn extract_string_list(v: &Option<serde_json::Value>) -> Option<String> {
     match v {
         Some(serde_json::Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
         Some(serde_json::Value::Array(arr)) => {
-            let parts: Vec<String> = arr
-                .iter()
-                .filter_map(|item| match item {
+            let mut parts: Vec<String> = Vec::new();
+            for item in arr {
+                let candidate = match item {
                     serde_json::Value::String(s) if !s.trim().is_empty() => {
                         Some(s.trim().to_string())
                     }
@@ -246,9 +246,16 @@ fn extract_string_list(v: &Option<serde_json::Value>) -> Option<String> {
                         }
                     }
                     _ => None,
-                })
-                .take(3)
-                .collect();
+                };
+                if let Some(val) = candidate
+                    && !parts.contains(&val)
+                {
+                    parts.push(val);
+                    if parts.len() >= 3 {
+                        break;
+                    }
+                }
+            }
             if parts.is_empty() {
                 None
             } else {
@@ -779,6 +786,194 @@ pub fn ingest_base_modificacoes_json(
     Ok(stats)
 }
 
+#[derive(Debug, Deserialize)]
+struct BaseAnuncioRaw {
+    #[serde(rename = "IDAnuncio")]
+    id_anuncio: Option<serde_json::Value>,
+    #[serde(rename = "nAnuncio")]
+    n_anuncio: Option<String>,
+    #[serde(rename = "Ano")]
+    ano: Option<serde_json::Value>,
+    #[serde(rename = "nifEntidade")]
+    nif_entidade: Option<String>,
+    #[serde(rename = "designacaoEntidade")]
+    designacao_entidade: Option<String>,
+    #[serde(rename = "modeloAnuncio")]
+    modelo_anuncio: Option<String>,
+    #[serde(rename = "tipoActo")]
+    tipo_ato: Option<String>,
+    #[serde(rename = "tiposContrato", default)]
+    tipos_contrato: Option<serde_json::Value>,
+    #[serde(rename = "descricaoAnuncio")]
+    descricao_anuncio: Option<String>,
+    #[serde(rename = "dataPublicacao")]
+    data_publicacao: Option<String>,
+    #[serde(rename = "DataLimitePropostas")]
+    data_limite_propostas: Option<String>,
+    #[serde(rename = "PrazoPropostas")]
+    prazo_propostas: Option<serde_json::Value>,
+    #[serde(rename = "PrecoBase")]
+    preco_base: Option<serde_json::Value>,
+    #[serde(rename = "CPVs", default)]
+    cpvs: Option<serde_json::Value>,
+    #[serde(rename = "AcordoQuadro")]
+    acordo_quadro: Option<String>,
+    #[serde(rename = "CriterAmbient")]
+    criter_ambient: Option<String>,
+    #[serde(rename = "sistemaAquisicaoDinamico")]
+    sistema_aquisicao_dinamico: Option<String>,
+    url: Option<String>,
+    #[serde(rename = "PecasProcedimento")]
+    pecas_procedimento: Option<String>,
+}
+
+fn opt_http_url(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+        .map(str::to_string)
+}
+
+/// Faz ingestão em **streaming JSON** de `anuncios<ANO>.json` (Anúncios de contratação pública do Portal BASE).
+///
+/// Aplica o filtro RGPD sobre `nifEntidade` e mascara eventuais NIFs pessoais em `descricaoAnuncio`.
+pub fn ingest_base_anuncios_json(
+    conn: &mut Connection,
+    json_path: &Path,
+    fallback_year: u16,
+) -> Result<IngestStats> {
+    let file = File::open(json_path)?;
+    let reader = BufReader::with_capacity(256 * 1024, file);
+    let mut de = serde_json::Deserializer::from_reader(reader);
+
+    let mut stats = IngestStats::default();
+    let tx = conn.transaction()?;
+    {
+        let (mut stmt_ent, mut stmt_name) = prepare_entity_stmts(&tx)?;
+        let mut stmt_an = tx.prepare(
+            r#"
+            INSERT OR REPLACE INTO base_anuncios (
+                id_anuncio, n_anuncio, ano, nif_entidade, designacao_entidade,
+                modelo_anuncio, tipo_ato, tipos_contrato, descricao,
+                data_publicacao, data_limite_propostas, prazo_propostas,
+                preco_base, cpv, acordo_quadro, criterio_ambiental,
+                sistema_dinamico, url_dr, link_pecas
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19
+            )
+            "#,
+        )?;
+
+        struct AnunciosVisitor<'a, 'b> {
+            stmt_ent: &'a mut Statement<'b>,
+            stmt_name: &'a mut Statement<'b>,
+            stmt_an: &'a mut Statement<'b>,
+            fallback_year: u16,
+            stats: &'a mut IngestStats,
+            db_err: &'a mut Option<NifrsError>,
+        }
+
+        impl<'de> Visitor<'de> for AnunciosVisitor<'_, '_> {
+            type Value = ();
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("array JSON de anúncios do Portal BASE")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<(), A::Error> {
+                while let Some(a) = seq.next_element::<BaseAnuncioRaw>()? {
+                    self.stats.rows_total += 1;
+                    let Some(id_anuncio) = value_to_string(&a.id_anuncio) else {
+                        continue;
+                    };
+                    let raw_nif = a.nif_entidade.as_deref().unwrap_or("");
+                    match parse_collective_nif(raw_nif) {
+                        NifParseOutcome::Accepted { nif, kind } => {
+                            let desig = opt_clean_text(a.designacao_entidade.as_deref())
+                                .unwrap_or_default();
+                            let ano = value_to_i64(&a.ano).unwrap_or(self.fallback_year as i64);
+                            let n_anuncio = opt_clean_text(a.n_anuncio.as_deref());
+                            let modelo = opt_clean_text(a.modelo_anuncio.as_deref());
+                            let tipo_ato = opt_clean_text(a.tipo_ato.as_deref());
+                            let tipos_contrato = extract_string_list(&a.tipos_contrato);
+                            let descricao = opt_clean_text(a.descricao_anuncio.as_deref());
+                            let data_pub = normalize_base_date(a.data_publicacao.as_deref());
+                            let data_lim = normalize_base_date(a.data_limite_propostas.as_deref());
+                            let prazo = value_to_i64(&a.prazo_propostas).filter(|&v| v > 0);
+                            let preco_base = opt_positive_f64(&a.preco_base);
+                            let cpv = extract_string_list(&a.cpvs);
+                            let aq = parse_pt_bool(a.acordo_quadro.as_deref());
+                            let amb = parse_pt_bool(a.criter_ambient.as_deref());
+                            let sad = parse_pt_bool(a.sistema_aquisicao_dinamico.as_deref());
+                            let url_dr = opt_http_url(a.url.as_deref());
+                            let link_pecas = opt_http_url(a.pecas_procedimento.as_deref());
+
+                            let res = self
+                                .stmt_an
+                                .execute(params![
+                                    &id_anuncio,
+                                    n_anuncio,
+                                    ano,
+                                    &nif,
+                                    &desig,
+                                    modelo,
+                                    tipo_ato,
+                                    tipos_contrato,
+                                    descricao,
+                                    data_pub,
+                                    data_lim,
+                                    prazo,
+                                    preco_base,
+                                    cpv,
+                                    aq,
+                                    amb,
+                                    sad,
+                                    url_dr,
+                                    link_pecas,
+                                ])
+                                .map_err(NifrsError::from)
+                                .and_then(|_| {
+                                    upsert_entity(
+                                        self.stmt_ent,
+                                        self.stmt_name,
+                                        &nif,
+                                        kind,
+                                        &desig,
+                                        "base_anuncios",
+                                        46,
+                                    )
+                                });
+                            if let Err(e) = res {
+                                *self.db_err = Some(e);
+                                return Ok(());
+                            }
+                            self.stats.rows_kept += 1;
+                        }
+                        NifParseOutcome::FilteredPersonal => self.stats.rows_filtered_rgpd += 1,
+                        NifParseOutcome::InvalidOrNonPt => {}
+                    }
+                }
+                Ok(())
+            }
+        }
+
+        let mut db_err = None;
+        let visitor = AnunciosVisitor {
+            stmt_ent: &mut stmt_ent,
+            stmt_name: &mut stmt_name,
+            stmt_an: &mut stmt_an,
+            fallback_year,
+            stats: &mut stats,
+            db_err: &mut db_err,
+        };
+        de.deserialize_seq(visitor)?;
+        if let Some(err) = db_err {
+            return Err(err);
+        }
+    }
+    tx.commit()?;
+    Ok(stats)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -878,5 +1073,72 @@ mod tests {
             opt_positive_f64(&Some(serde_json::json!(1250.5))),
             Some(1250.5)
         );
+    }
+
+    #[test]
+    fn ingests_base_anuncios_with_rgpd_and_dedup() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+
+        let tmp = std::env::temp_dir().join("nifrs_test_base_anuncios.json");
+        std::fs::write(
+            &tmp,
+            r#"[
+              {
+                "IDAnuncio": "404565",
+                "nAnuncio": "9969/2026",
+                "Ano": 2026,
+                "nifEntidade": "500051054",
+                "designacaoEntidade": "Município de Almada",
+                "modeloAnuncio": "Concurso público",
+                "tipoActo": "Anúncio de procedimento",
+                "tiposContrato": ["Aquisição de serviços", "Aquisição de serviços"],
+                "descricaoAnuncio": "Concurso ref. NIF 215123140 para obra",
+                "dataPublicacao": "2026-04-17",
+                "DataLimitePropostas": "2026-05-21",
+                "PrazoPropostas": 34,
+                "PrecoBase": 250000.0,
+                "CPVs": ["79341200-8 - Publicidade"],
+                "AcordoQuadro": "Não",
+                "CriterAmbient": "Sim",
+                "sistemaAquisicaoDinamico": "Não",
+                "url": "https://files.diariodarepublica.pt/cp_hora/2026/04/075/419958342.pdf",
+                "PecasProcedimento": "javascript:alert(1)"
+              },
+              {
+                "IDAnuncio": "404566",
+                "Ano": 2026,
+                "nifEntidade": "215123140",
+                "designacaoEntidade": "Pessoa Singular"
+              }
+            ]"#,
+        )
+        .unwrap();
+
+        let stats = ingest_base_anuncios_json(&mut conn, &tmp, 2026).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+
+        assert_eq!(stats.rows_total, 2);
+        assert_eq!(stats.rows_kept, 1);
+        assert_eq!(stats.rows_filtered_rgpd, 1);
+
+        let (desc, tipos, amb, url_dr, link_pecas): (
+            String,
+            String,
+            i64,
+            Option<String>,
+            Option<String>,
+        ) = conn
+            .query_row(
+                "SELECT descricao, tipos_contrato, criterio_ambiental, url_dr, link_pecas FROM base_anuncios WHERE id_anuncio = '404565'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(desc, "Concurso ref. NIF [NIF-RGPD] para obra");
+        assert_eq!(tipos, "Aquisição de serviços");
+        assert_eq!(amb, 1);
+        assert!(url_dr.unwrap().starts_with("https://"));
+        assert_eq!(link_pecas, None);
     }
 }

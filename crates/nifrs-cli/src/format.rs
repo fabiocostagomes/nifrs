@@ -1,4 +1,6 @@
-use nifrs_core::query::{DatabaseStatus, EntityProfile, RankingResult, SearchHit};
+use nifrs_core::query::{
+    BatchEntityRow, CompareEntityItem, DatabaseStatus, EntityProfile, RankingResult, SearchHit,
+};
 
 /// Formata valores em euros ao estilo legível português (ex.: `1 234 567,89 €`).
 pub fn fmt_eur(v: f64) -> String {
@@ -172,7 +174,8 @@ pub fn print_profile(p: &EntityProfile) {
     // Portal BASE
     let has_base = p.portal_base.resumo_historico.is_some()
         || p.portal_base.como_adjudicatario.total_no_periodo > 0
-        || p.portal_base.como_adjudicante.total_no_periodo > 0;
+        || p.portal_base.como_adjudicante.total_no_periodo > 0
+        || p.portal_base.anuncios.total_anuncios > 0;
     if has_base {
         println!("\n[Portal BASE — IMPIC]");
         if let Some(h) = &p.portal_base.resumo_historico {
@@ -279,6 +282,43 @@ pub fn print_profile(p: &EntityProfile) {
                             .unwrap_or("-"),
                         55
                     ),
+                );
+            }
+        }
+        if p.portal_base.anuncios.total_anuncios > 0 {
+            let an = &p.portal_base.anuncios;
+            println!(
+                "  Anúncios publicados (entidade adjudicante): {} | preço base acumulado: {}",
+                an.total_anuncios,
+                fmt_eur(an.preco_base_total),
+            );
+            for item in &an.registos {
+                let num_lbl = item
+                    .n_anuncio
+                    .as_deref()
+                    .unwrap_or(item.id_anuncio.as_str());
+                let pb = item
+                    .preco_base
+                    .map(|v| format!(" {}", fmt_eur(v)))
+                    .unwrap_or_default();
+                let lim = item
+                    .data_limite_propostas
+                    .as_deref()
+                    .map(|d| format!(" [lim. {d}]"))
+                    .unwrap_or_default();
+                println!(
+                    "    - Anúncio {} ({}){} | {}{}",
+                    num_lbl,
+                    item.data_publicacao.as_deref().unwrap_or("-"),
+                    pb,
+                    truncate(
+                        item.descricao
+                            .as_deref()
+                            .or(item.modelo_anuncio.as_deref())
+                            .unwrap_or("-"),
+                        58
+                    ),
+                    lim,
                 );
             }
         }
@@ -497,4 +537,171 @@ fn format_contract_mod_tag(delta_pct: Option<f64>, delta_days: Option<i64>) -> S
     } else {
         format!(" [MOD: {}]", parts.join(", "))
     }
+}
+
+pub fn print_comparison(items: &[CompareEntityItem]) {
+    println!("Comparação de entidades ({} NIFs)", items.len());
+    println!("================================================================================");
+    for item in items {
+        match &item.summary {
+            Some(s) => {
+                let mut tags = Vec::new();
+                if let Some(sede) = &s.sede {
+                    tags.push(sede.clone());
+                }
+                if let Some(cae) = &s.cae {
+                    tags.push(format!("CAE {cae}"));
+                }
+                if s.pme == Some(true) {
+                    tags.push("PME".to_string());
+                }
+                if s.is_startup {
+                    tags.push("Startup".to_string());
+                }
+                let meta = if tags.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", tags.join(" · "))
+                };
+                println!("{}  {}{}", s.nif, s.nome_principal, meta);
+                println!(
+                    "  PRR Benef. Final: {:>16} ({:>3}) | PT2030: {:>16} ({:>3}) | PT2020: {:>16} ({:>3})",
+                    fmt_eur(s.prr_beneficiario_final_eur),
+                    s.prr_projetos_count,
+                    fmt_eur(s.pt2030_fundo_aprovado_eur),
+                    s.pt2030_operacoes_count,
+                    fmt_eur(s.pt2020_quota_estimada_eur),
+                    s.pt2020_operacoes_count,
+                );
+                println!(
+                    "  BASE Adjudicat.:  {:>16} ({:>4}) | BASE Adjudic.: {:>16} ({:>4}) | Mod Δ: {:>14} ({:>3})",
+                    fmt_eur(s.base_hist_adjudicatario_eur),
+                    s.base_hist_adjudicatario_count,
+                    fmt_eur(s.base_hist_adjudicante_eur),
+                    s.base_hist_adjudicante_count,
+                    fmt_eur(s.base_mod_delta_preco_eur),
+                    s.base_mod_count,
+                );
+                println!(
+                    "  BASE Anúncios:    {:>16} ({:>4}) | IGF Recebido:  {:>16} ({:>4}) | Benef. Fisc.: {:>14} ({:>3})",
+                    fmt_eur(s.base_anuncios_preco_base_eur),
+                    s.base_anuncios_count,
+                    fmt_eur(s.igf_recebido_eur),
+                    s.igf_recebido_count,
+                    fmt_eur(s.bf_total_eur),
+                    s.bf_registos_count,
+                );
+            }
+            None => {
+                println!("{}  [Sem registo na base de dados local]", item.nif);
+            }
+        }
+        println!(
+            "--------------------------------------------------------------------------------"
+        );
+    }
+}
+
+pub fn print_batch_table(rows: &[BatchEntityRow]) {
+    println!(
+        "{:<10} {:<13} {:<34} {:>15} {:>15} {:>15} {:>15}",
+        "NIF", "ESTADO", "ENTIDADE", "PRR", "PT2030", "BASE ADJ.", "BENEF. FISC."
+    );
+    println!("{}", "=".repeat(123));
+    for r in rows {
+        match &r.summary {
+            Some(s) => {
+                println!(
+                    "{:<10} {:<13} {:<34} {:>15} {:>15} {:>15} {:>15}",
+                    r.nif,
+                    r.status.as_str(),
+                    truncate(&s.nome_principal, 34),
+                    fmt_eur(s.prr_beneficiario_final_eur),
+                    fmt_eur(s.pt2030_fundo_aprovado_eur),
+                    fmt_eur(s.base_hist_adjudicatario_eur),
+                    fmt_eur(s.bf_total_eur),
+                );
+            }
+            None => {
+                println!("{:<10} {:<13} -", r.nif, r.status.as_str());
+            }
+        }
+    }
+}
+
+pub fn format_batch_csv(rows: &[BatchEntityRow]) -> String {
+    let mut out = String::from(
+        "nif,status,nome_principal,sede,cae,pme,startup,prr_beneficiario_final_eur,pt2030_fundo_aprovado_eur,pt2020_quota_estimada_eur,base_hist_adjudicatario_eur,base_hist_adjudicante_eur,base_mod_delta_preco_eur,base_anuncios_count,base_anuncios_preco_base_eur,igf_recebido_eur,bf_total_eur\n",
+    );
+    const NUM_COLS: [usize; 10] = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+
+    for r in rows {
+        let cols: Vec<String> = match &r.summary {
+            Some(s) => vec![
+                r.nif.clone(),
+                r.status.as_str().to_string(),
+                s.nome_principal.clone(),
+                s.sede.clone().unwrap_or_default(),
+                s.cae.clone().unwrap_or_default(),
+                s.pme
+                    .map(|v| if v { "true" } else { "false" }.to_string())
+                    .unwrap_or_default(),
+                if s.is_startup { "true" } else { "false" }.to_string(),
+                format!("{:.2}", s.prr_beneficiario_final_eur),
+                format!("{:.2}", s.pt2030_fundo_aprovado_eur),
+                format!("{:.2}", s.pt2020_quota_estimada_eur),
+                format!("{:.2}", s.base_hist_adjudicatario_eur),
+                format!("{:.2}", s.base_hist_adjudicante_eur),
+                format!("{:.2}", s.base_mod_delta_preco_eur),
+                s.base_anuncios_count.to_string(),
+                format!("{:.2}", s.base_anuncios_preco_base_eur),
+                format!("{:.2}", s.igf_recebido_eur),
+                format!("{:.2}", s.bf_total_eur),
+            ],
+            None => vec![
+                r.nif.clone(),
+                r.status.as_str().to_string(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ],
+        };
+        for (i, col) in cols.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let safe: std::borrow::Cow<'_, str> =
+                if !NUM_COLS.contains(&i) && col.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+                    std::borrow::Cow::Owned(format!("'{col}"))
+                } else {
+                    std::borrow::Cow::Borrowed(col)
+                };
+            if safe.contains([',', '"', '\n', '\r']) {
+                out.push('"');
+                for ch in safe.chars() {
+                    if ch == '"' {
+                        out.push('"');
+                    }
+                    out.push(ch);
+                }
+                out.push('"');
+            } else {
+                out.push_str(&safe);
+            }
+        }
+        out.push('\n');
+    }
+    out
 }

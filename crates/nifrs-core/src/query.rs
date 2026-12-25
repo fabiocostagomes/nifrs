@@ -7,7 +7,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_ite
 use serde::{Deserialize, Serialize};
 
 use crate::error::{NifrsError, Result};
-use crate::nif::{EntityKind, NifParseOutcome, parse_collective_nif};
+use crate::nif::{EntityKind, NifParseOutcome, parse_collective_nif, redact_personal_nifs_in_text};
 
 pub struct Database {
     conn: Connection,
@@ -113,57 +113,186 @@ impl Database {
     }
 
     pub fn search_entities(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
-        let trimmed = query.trim();
-        if trimmed.is_empty() {
-            return Ok(Vec::new());
-        }
+        self.search_entities_filtered(&SearchFilter {
+            query: Some(query.to_string()),
+            limit,
+            ..Default::default()
+        })
+    }
 
-        // Se o utilizador passou um NIF válido, devolve correspondência direta primeiro
-        if let NifParseOutcome::Accepted { nif, .. } = parse_collective_nif(trimmed)
-            && let Some(hit) = self
-                .conn
-                .query_row(
-                    r#"
-                    SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae,
-                           EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)
-                    FROM entidades e WHERE e.nif = ?1
-                    "#,
-                    [&nif],
-                    |r| {
-                        Ok(SearchHit {
-                            nif: r.get(0)?,
-                            kind: EntityKind::from_db_str(&r.get::<_, String>(1)?),
-                            nome_principal: r.get(2)?,
-                            sede: r.get(3)?,
-                            cae: r.get(4)?,
-                            is_startup: r.get::<_, i64>(5)? != 0,
-                        })
-                    },
-                )
-                .optional()?
+    /// Pesquisa entidades por nome/NIF combinada com filtros estruturados (`sede`, `cae`, `pme`, `startup`, `fonte`).
+    /// Permite também pesquisa apenas por filtros (quando `query` está ausente/vazia mas há pelo menos um filtro ativo).
+    pub fn search_entities_filtered(&self, filter: &SearchFilter) -> Result<Vec<SearchHit>> {
+        let limit = filter.limit.clamp(1, 200);
+        let trimmed = filter.query.as_deref().map(str::trim).unwrap_or("");
+
+        let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
+        let mut conds: Vec<String> = Vec::new();
+
+        if let Some(sede) = filter
+            .sede
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
         {
-            return Ok(vec![hit]);
+            params_vec.push(rusqlite::types::Value::Text(format!(
+                "%{}%",
+                fold_pt_text(sede)
+            )));
+            conds.push(format!(
+                "nifrs_fold(COALESCE(e.sede, '')) LIKE ?{}",
+                params_vec.len()
+            ));
+        }
+        if let Some(cae) = filter
+            .cae
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            params_vec.push(rusqlite::types::Value::Text(format!("{cae}%")));
+            conds.push(format!("COALESCE(e.cae, '') LIKE ?{}", params_vec.len()));
+        }
+        if let Some(pme) = filter.pme {
+            params_vec.push(rusqlite::types::Value::Integer(if pme { 1 } else { 0 }));
+            conds.push(format!("e.pme = ?{}", params_vec.len()));
+        }
+        if filter.only_startup {
+            conds.push("EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)".to_string());
+        }
+        if let Some(src) = filter.fonte {
+            match src {
+                SearchSourceFilter::Prr => conds.push(
+                    "(EXISTS(SELECT 1 FROM prr_entidades p WHERE p.nif = e.nif) OR EXISTS(SELECT 1 FROM prr_contratualizacao c WHERE c.nif = e.nif))"
+                        .to_string(),
+                ),
+                SearchSourceFilter::Pt2030 => conds.push(
+                    "EXISTS(SELECT 1 FROM pt2030_entidades p WHERE p.nif = e.nif)".to_string(),
+                ),
+                SearchSourceFilter::Pt2020 => conds.push(
+                    "EXISTS(SELECT 1 FROM pt2020_beneficiarios b WHERE b.nif = e.nif)".to_string(),
+                ),
+                SearchSourceFilter::Base => conds.push(
+                    "(EXISTS(SELECT 1 FROM base_entidades_resumo b WHERE b.nif = e.nif) OR EXISTS(SELECT 1 FROM base_contrato_partes bp WHERE bp.nif = e.nif))"
+                        .to_string(),
+                ),
+                SearchSourceFilter::BaseModificacoes => {
+                    if !self.table_exists("base_modificacoes")? {
+                        return Ok(Vec::new());
+                    }
+                    conds.push(
+                        "EXISTS(SELECT 1 FROM base_contrato_partes bp JOIN base_modificacoes m ON m.id_contrato = bp.id_contrato WHERE bp.nif = e.nif)"
+                            .to_string(),
+                    );
+                }
+                SearchSourceFilter::BaseAnuncios => {
+                    if !self.table_exists("base_anuncios")? {
+                        return Ok(Vec::new());
+                    }
+                    conds.push(
+                        "EXISTS(SELECT 1 FROM base_anuncios a WHERE a.nif_entidade = e.nif)"
+                            .to_string(),
+                    );
+                }
+                SearchSourceFilter::Igf => conds.push(
+                    "(EXISTS(SELECT 1 FROM subvencoes s WHERE s.nif_beneficiario = e.nif) OR EXISTS(SELECT 1 FROM subvencoes s WHERE s.nif_concedente = e.nif))"
+                        .to_string(),
+                ),
+                SearchSourceFilter::Bf => {
+                    if !self.table_exists("beneficios_fiscais")? {
+                        return Ok(Vec::new());
+                    }
+                    conds.push(
+                        "EXISTS(SELECT 1 FROM beneficios_fiscais b WHERE b.nif = e.nif)"
+                            .to_string(),
+                    );
+                }
+                SearchSourceFilter::Startup => {
+                    conds.push("EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)".to_string());
+                }
+            }
         }
 
-        let fts_expr = build_fts_query(trimmed);
-        if fts_expr.is_empty() {
+        if trimmed.is_empty() && conds.is_empty() {
             return Ok(Vec::new());
         }
 
-        let mut stmt = self.conn.prepare(
-            r#"
-            SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae,
-                   EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)
-            FROM entidades_fts f
-            JOIN entidades e ON e.nif = f.nif
-            WHERE entidades_fts MATCH ?1
-            ORDER BY bm25(entidades_fts, 1.0, 5.0, 2.0)
-            LIMIT ?2
-            "#,
-        )?;
+        // Se o utilizador passou um NIF válido, devolve correspondência direta (respeitando filtros ativos)
+        if !trimmed.is_empty()
+            && let NifParseOutcome::Accepted { nif, .. } = parse_collective_nif(trimmed)
+        {
+            let mut nif_params = params_vec.clone();
+            let mut nif_conds = conds.clone();
+            nif_params.push(rusqlite::types::Value::Text(nif));
+            nif_conds.push(format!("e.nif = ?{}", nif_params.len()));
+            let sql = format!(
+                r#"
+                SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae,
+                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)
+                FROM entidades e
+                {}
+                LIMIT 1
+                "#,
+                join_where(&nif_conds)
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            let hits = stmt
+                .query_map(params_from_iter(nif_params.iter()), |r| {
+                    Ok(SearchHit {
+                        nif: r.get(0)?,
+                        kind: EntityKind::from_db_str(&r.get::<_, String>(1)?),
+                        nome_principal: r.get(2)?,
+                        sede: r.get(3)?,
+                        cae: r.get(4)?,
+                        is_startup: r.get::<_, i64>(5)? != 0,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            if !hits.is_empty() || !conds.is_empty() {
+                return Ok(hits);
+            }
+        }
 
+        let sql = if !trimmed.is_empty() {
+            let fts_expr = build_fts_query(trimmed);
+            if fts_expr.is_empty() {
+                return Ok(Vec::new());
+            }
+            params_vec.push(rusqlite::types::Value::Text(fts_expr));
+            conds.insert(0, format!("entidades_fts MATCH ?{}", params_vec.len()));
+            params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+            let lim_idx = params_vec.len();
+            format!(
+                r#"
+                SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae,
+                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)
+                FROM entidades_fts f
+                JOIN entidades e ON e.nif = f.nif
+                {}
+                ORDER BY bm25(entidades_fts, 1.0, 5.0, 2.0)
+                LIMIT ?{lim_idx}
+                "#,
+                join_where(&conds)
+            )
+        } else {
+            params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+            let lim_idx = params_vec.len();
+            format!(
+                r#"
+                SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae,
+                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)
+                FROM entidades e
+                {}
+                ORDER BY e.nome_principal ASC
+                LIMIT ?{lim_idx}
+                "#,
+                join_where(&conds)
+            )
+        };
+
+        let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt
-            .query_map(params![fts_expr, limit as i64], |r| {
+            .query_map(params_from_iter(params_vec.iter()), |r| {
                 Ok(SearchHit {
                     nif: r.get(0)?,
                     kind: EntityKind::from_db_str(&r.get::<_, String>(1)?),
@@ -176,6 +305,253 @@ impl Database {
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
         Ok(rows)
+    }
+
+    /// Calcula um resumo numérico compacto das 9 fontes oficiais para uma entidade coletiva já validada.
+    fn load_compact_summary(&self, nif: &str) -> Result<Option<EntityCompactSummary>> {
+        struct CompactHeader {
+            kind_str: String,
+            nome_principal: String,
+            sede: Option<String>,
+            cae: Option<String>,
+            pme_i: Option<i64>,
+            is_startup: bool,
+        }
+
+        let header = self
+            .conn
+            .query_row(
+                r#"
+                SELECT e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)
+                FROM entidades e
+                WHERE e.nif = ?1
+                "#,
+                [nif],
+                |r| {
+                    Ok(CompactHeader {
+                        kind_str: r.get(0)?,
+                        nome_principal: r.get(1)?,
+                        sede: r.get(2)?,
+                        cae: r.get(3)?,
+                        pme_i: r.get(4)?,
+                        is_startup: r.get::<_, i64>(5)? != 0,
+                    })
+                },
+            )
+            .optional()?;
+
+        let Some(CompactHeader {
+            kind_str,
+            nome_principal,
+            sede,
+            cae,
+            pme_i,
+            is_startup,
+        }) = header
+        else {
+            return Ok(None);
+        };
+
+        let (prr_projetos_count, prr_beneficiario_final_eur): (i64, f64) = self.conn.query_row(
+            r#"
+            SELECT COUNT(*), COALESCE(SUM(valor_contratado), 0.0)
+            FROM prr_entidades
+            WHERE nif = ?1 AND papel_entidade = 'Beneficiário Final'
+            "#,
+            [nif],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        let (pt2030_operacoes_count, pt2030_fundo_aprovado_eur): (i64, f64) =
+            self.conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(fundo_aprovado), 0.0) FROM pt2030_entidades WHERE nif = ?1",
+                [nif],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+
+        let (pt2020_operacoes_count, pt2020_quota_estimada_eur): (i64, f64) = self.conn.query_row(
+            r#"
+            SELECT COUNT(*),
+                   COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0)
+            FROM pt2020_beneficiarios b
+            LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
+            WHERE b.nif = ?1
+            "#,
+            [nif],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        let (
+            base_hist_adjudicatario_count,
+            base_hist_adjudicatario_eur,
+            base_hist_adjudicante_count,
+            base_hist_adjudicante_eur,
+        ): (i64, f64, i64, f64) = self
+            .conn
+            .query_row(
+                r#"
+                SELECT COALESCE(tot_adjudicatario, 0),
+                       COALESCE(tot_valor_adjudicatario, 0.0),
+                       COALESCE(tot_adjudicante, 0),
+                       COALESCE(tot_valor_adjudicante, 0.0)
+                FROM base_entidades_resumo
+                WHERE nif = ?1
+                "#,
+                [nif],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?
+            .unwrap_or((0, 0.0, 0, 0.0));
+
+        let (base_mod_count, base_mod_delta_preco_eur) =
+            if self.table_exists("base_modificacoes")? {
+                let m = self.load_base_modificacoes(nif, 0)?;
+                (m.total_modificacoes, m.delta_preco_total)
+            } else {
+                (0, 0.0)
+            };
+
+        let (base_anuncios_count, base_anuncios_preco_base_eur): (i64, f64) = if self
+            .table_exists("base_anuncios")?
+        {
+            self.conn.query_row(
+                    "SELECT COUNT(*), COALESCE(SUM(preco_base), 0.0) FROM base_anuncios WHERE nif_entidade = ?1",
+                    [nif],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?
+        } else {
+            (0, 0.0)
+        };
+
+        let (igf_recebido_count, igf_recebido_eur): (i64, f64) = self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(valor), 0.0) FROM subvencoes WHERE nif_beneficiario = ?1",
+            [nif],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        let (bf_registos_count, bf_total_eur): (i64, f64) =
+            if self.table_exists("beneficios_fiscais")? {
+                self.conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(valor), 0.0) FROM beneficios_fiscais WHERE nif = ?1",
+                [nif],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            } else {
+                (0, 0.0)
+            };
+
+        Ok(Some(EntityCompactSummary {
+            nif: nif.to_string(),
+            kind: EntityKind::from_db_str(&kind_str),
+            nome_principal,
+            sede,
+            cae,
+            pme: pme_i.map(|v| v != 0),
+            is_startup,
+            prr_projetos_count: prr_projetos_count as u64,
+            prr_beneficiario_final_eur,
+            pt2030_operacoes_count: pt2030_operacoes_count as u64,
+            pt2030_fundo_aprovado_eur,
+            pt2020_operacoes_count: pt2020_operacoes_count as u64,
+            pt2020_quota_estimada_eur,
+            base_hist_adjudicatario_count: base_hist_adjudicatario_count as u64,
+            base_hist_adjudicatario_eur,
+            base_hist_adjudicante_count: base_hist_adjudicante_count as u64,
+            base_hist_adjudicante_eur,
+            base_mod_count,
+            base_mod_delta_preco_eur,
+            base_anuncios_count: base_anuncios_count as u64,
+            base_anuncios_preco_base_eur,
+            igf_recebido_count: igf_recebido_count as u64,
+            igf_recebido_eur,
+            bf_registos_count: bf_registos_count as u64,
+            bf_total_eur,
+        }))
+    }
+
+    /// Compara entre 2 e 10 entidades coletivas lado-a-lado através de todas as fontes oficiais.
+    pub fn compare_nifs(&self, raw_nifs: &[String]) -> Result<Vec<CompareEntityItem>> {
+        let mut unique_nifs = Vec::new();
+        for raw in raw_nifs {
+            let nif = match parse_collective_nif(raw) {
+                NifParseOutcome::Accepted { nif, .. } => nif,
+                NifParseOutcome::FilteredPersonal | NifParseOutcome::InvalidOrNonPt => {
+                    return Err(NifrsError::InvalidOrFilteredNif(raw.clone()));
+                }
+            };
+            if !unique_nifs.contains(&nif) {
+                unique_nifs.push(nif);
+            }
+        }
+        if unique_nifs.len() < 2 {
+            return Err(NifrsError::Other(
+                "Indica pelo menos 2 NIFs coletivos distintos para comparar.".into(),
+            ));
+        }
+        if unique_nifs.len() > 10 {
+            return Err(NifrsError::Other(
+                "A comparação suporta no máximo 10 NIFs de cada vez.".into(),
+            ));
+        }
+
+        let mut out = Vec::with_capacity(unique_nifs.len());
+        for nif in unique_nifs {
+            let summary = self.load_compact_summary(&nif)?;
+            out.push(CompareEntityItem {
+                found: summary.is_some(),
+                nif,
+                summary,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Enriquece em lote uma lista de NIFs (respeitando estritamente o filtro RGPD — NIFs pessoais são mascarados).
+    pub fn batch_summaries(&self, raw_nifs: &[String]) -> Result<Vec<BatchEntityRow>> {
+        let mut seen_collective: HashSet<String> = HashSet::new();
+        let mut out = Vec::with_capacity(raw_nifs.len());
+
+        for raw in raw_nifs {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            match parse_collective_nif(trimmed) {
+                NifParseOutcome::Accepted { nif, .. } => {
+                    if !seen_collective.insert(nif.clone()) {
+                        continue;
+                    }
+                    match self.load_compact_summary(&nif)? {
+                        Some(summary) => out.push(BatchEntityRow {
+                            nif,
+                            status: BatchStatus::Ok,
+                            summary: Some(summary),
+                        }),
+                        None => out.push(BatchEntityRow {
+                            nif,
+                            status: BatchStatus::NotFound,
+                            summary: None,
+                        }),
+                    }
+                }
+                NifParseOutcome::FilteredPersonal => {
+                    out.push(BatchEntityRow {
+                        nif: "[NIF-RGPD]".to_string(),
+                        status: BatchStatus::FilteredRgpd,
+                        summary: None,
+                    });
+                }
+                NifParseOutcome::InvalidOrNonPt => {
+                    out.push(BatchEntityRow {
+                        nif: redact_personal_nifs_in_text(trimmed),
+                        status: BatchStatus::Invalid,
+                        summary: None,
+                    });
+                }
+            }
+        }
+        Ok(out)
     }
 
     pub fn sources_status(&self) -> Result<DatabaseStatus> {
@@ -537,6 +913,7 @@ impl Database {
             .optional()?;
 
         let has_mod_table = self.table_exists("base_modificacoes")?;
+        let has_anuncios_table = self.table_exists("base_anuncios")?;
         let como_adjudicatario =
             self.load_base_contracts_by_role(nif, "adjudicatario", limit, has_mod_table)?;
         let como_adjudicante =
@@ -546,12 +923,76 @@ impl Database {
         } else {
             BaseModificacoesSummary::default()
         };
+        let anuncios = if has_anuncios_table {
+            self.load_base_anuncios(nif, limit)?
+        } else {
+            BaseAnunciosSummary::default()
+        };
 
         Ok(PortalBaseSummary {
             resumo_historico,
             como_adjudicatario,
             como_adjudicante,
             modificacoes,
+            anuncios,
+        })
+    }
+
+    fn load_base_anuncios(&self, nif: &str, limit: usize) -> Result<BaseAnunciosSummary> {
+        let (total_anuncios, preco_base_total): (i64, f64) = self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(preco_base), 0.0) FROM base_anuncios WHERE nif_entidade = ?1",
+            [nif],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        if total_anuncios == 0 || limit == 0 {
+            return Ok(BaseAnunciosSummary {
+                total_anuncios: total_anuncios as u64,
+                preco_base_total,
+                registos: Vec::new(),
+            });
+        }
+
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id_anuncio, n_anuncio, ano, modelo_anuncio, tipo_ato, tipos_contrato,
+                   descricao, data_publicacao, data_limite_propostas, prazo_propostas,
+                   preco_base, cpv, acordo_quadro, criterio_ambiental, sistema_dinamico,
+                   url_dr, link_pecas
+            FROM base_anuncios
+            WHERE nif_entidade = ?1
+            ORDER BY COALESCE(data_publicacao, '') DESC, COALESCE(preco_base, 0.0) DESC
+            LIMIT ?2
+            "#,
+        )?;
+        let registos = stmt
+            .query_map(params![nif, limit as i64], |r| {
+                Ok(BaseAnuncioItem {
+                    id_anuncio: r.get(0)?,
+                    n_anuncio: r.get(1)?,
+                    ano: r.get(2)?,
+                    modelo_anuncio: r.get(3)?,
+                    tipo_ato: r.get(4)?,
+                    tipos_contrato: r.get(5)?,
+                    descricao: r.get(6)?,
+                    data_publicacao: r.get(7)?,
+                    data_limite_propostas: r.get(8)?,
+                    prazo_propostas: r.get(9)?,
+                    preco_base: r.get(10)?,
+                    cpv: r.get(11)?,
+                    acordo_quadro: r.get::<_, Option<i64>>(12)?.map(|v| v != 0),
+                    criterio_ambiental: r.get::<_, Option<i64>>(13)?.map(|v| v != 0),
+                    sistema_dinamico: r.get::<_, Option<i64>>(14)?.map(|v| v != 0),
+                    url_dr: r.get(15)?,
+                    link_pecas: r.get(16)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        Ok(BaseAnunciosSummary {
+            total_anuncios: total_anuncios as u64,
+            preco_base_total,
+            registos,
         })
     }
 
@@ -1295,6 +1736,41 @@ impl Database {
                     },
                 )
             }
+            RankingSource::BaseAnuncios => {
+                if !self.table_exists("base_anuncios")? {
+                    return Ok(RankingResult {
+                        fonte: filter.source.as_str().to_string(),
+                        metrica: "Preço base acumulado em anúncios BASE (EUR)".to_string(),
+                        entries: Vec::new(),
+                    });
+                }
+                let mut conds = ent_conds;
+                if let Some(ano) = filter.ano {
+                    params_vec.push(rusqlite::types::Value::Integer(ano));
+                    conds.push(format!("a.ano = ?{}", params_vec.len()));
+                }
+                let where_clause = join_where(&conds);
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                let lim_idx = params_vec.len();
+                (
+                    format!(
+                        r#"
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups st WHERE st.nif = e.nif),
+                               COUNT(*),
+                               COALESCE(SUM(a.preco_base), 0.0),
+                               NULL
+                        FROM base_anuncios a
+                        JOIN entidades e ON e.nif = a.nif_entidade
+                        {where_clause}
+                        GROUP BY e.nif
+                        ORDER BY COALESCE(SUM(a.preco_base), 0.0) DESC, COUNT(*) DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    ),
+                    "Preço base acumulado em anúncios BASE (EUR)",
+                )
+            }
         };
 
         let mut stmt = self.conn.prepare(&sql)?;
@@ -1585,6 +2061,51 @@ pub struct PortalBaseSummary {
     pub como_adjudicante: BaseRoleContracts,
     #[serde(default)]
     pub modificacoes: BaseModificacoesSummary,
+    #[serde(default)]
+    pub anuncios: BaseAnunciosSummary,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BaseAnunciosSummary {
+    pub total_anuncios: u64,
+    pub preco_base_total: f64,
+    pub registos: Vec<BaseAnuncioItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaseAnuncioItem {
+    pub id_anuncio: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n_anuncio: Option<String>,
+    pub ano: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modelo_anuncio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tipo_ato: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tipos_contrato: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descricao: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_publicacao: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_limite_propostas: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prazo_propostas: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preco_base: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpv: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acordo_quadro: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub criterio_ambiental: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sistema_dinamico: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url_dr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_pecas: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1788,10 +2309,120 @@ pub struct SourceSyncInfo {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum SearchSourceFilter {
+    Prr,
+    Pt2030,
+    Pt2020,
+    Base,
+    BaseModificacoes,
+    BaseAnuncios,
+    Igf,
+    Bf,
+    Startup,
+}
+
+impl SearchSourceFilter {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_lowercase().as_str() {
+            "prr" => Some(Self::Prr),
+            "pt2030" => Some(Self::Pt2030),
+            "pt2020" | "mar2020" => Some(Self::Pt2020),
+            "base" | "portal-base" | "contratos" => Some(Self::Base),
+            "base-mod" | "modificacoes" | "derrapagens" | "base-modificacoes" => {
+                Some(Self::BaseModificacoes)
+            }
+            "base-anuncios" | "anuncios" => Some(Self::BaseAnuncios),
+            "igf" | "subvencoes" => Some(Self::Igf),
+            "bf" | "beneficios" | "beneficios-fiscais" | "at" => Some(Self::Bf),
+            "startup" | "startups" => Some(Self::Startup),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SearchFilter {
+    pub query: Option<String>,
+    pub sede: Option<String>,
+    pub cae: Option<String>,
+    pub pme: Option<bool>,
+    pub only_startup: bool,
+    pub fonte: Option<SearchSourceFilter>,
+    pub limit: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EntityCompactSummary {
+    pub nif: String,
+    pub kind: EntityKind,
+    pub nome_principal: String,
+    pub sede: Option<String>,
+    pub cae: Option<String>,
+    pub pme: Option<bool>,
+    pub is_startup: bool,
+    pub prr_projetos_count: u64,
+    pub prr_beneficiario_final_eur: f64,
+    pub pt2030_operacoes_count: u64,
+    pub pt2030_fundo_aprovado_eur: f64,
+    pub pt2020_operacoes_count: u64,
+    pub pt2020_quota_estimada_eur: f64,
+    pub base_hist_adjudicatario_count: u64,
+    pub base_hist_adjudicatario_eur: f64,
+    pub base_hist_adjudicante_count: u64,
+    pub base_hist_adjudicante_eur: f64,
+    pub base_mod_count: u64,
+    pub base_mod_delta_preco_eur: f64,
+    pub base_anuncios_count: u64,
+    pub base_anuncios_preco_base_eur: f64,
+    pub igf_recebido_count: u64,
+    pub igf_recebido_eur: f64,
+    pub bf_registos_count: u64,
+    pub bf_total_eur: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompareEntityItem {
+    pub nif: String,
+    pub found: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<EntityCompactSummary>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BatchStatus {
+    Ok,
+    NotFound,
+    FilteredRgpd,
+    Invalid,
+}
+
+impl BatchStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::NotFound => "not_found",
+            Self::FilteredRgpd => "filtered_rgpd",
+            Self::Invalid => "invalid",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchEntityRow {
+    pub nif: String,
+    pub status: BatchStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<EntityCompactSummary>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum RankingSource {
     Bf,
     Base,
     BaseModificacoes,
+    BaseAnuncios,
     Prr,
     Pt2030,
     Pt2020,
@@ -1804,6 +2435,7 @@ impl RankingSource {
             Self::Bf => "bf",
             Self::Base => "base",
             Self::BaseModificacoes => "base-mod",
+            Self::BaseAnuncios => "base-anuncios",
             Self::Prr => "prr",
             Self::Pt2030 => "pt2030",
             Self::Pt2020 => "pt2020",
@@ -1818,6 +2450,7 @@ impl RankingSource {
             "base-mod" | "modificacoes" | "derrapagens" | "base-modificacoes" => {
                 Some(Self::BaseModificacoes)
             }
+            "base-anuncios" | "anuncios" => Some(Self::BaseAnuncios),
             "prr" => Some(Self::Prr),
             "pt2030" => Some(Self::Pt2030),
             "pt2020" | "mar2020" => Some(Self::Pt2020),
@@ -2149,5 +2782,114 @@ mod tests {
             prof.portal_base.como_adjudicatario.contratos[0].preco_base,
             None
         );
+    }
+
+    #[test]
+    fn filtered_search_compare_batch_and_anuncios_work_together() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        register_sql_helpers(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais)
+            VALUES
+                ('501373357', 'pessoa_coletiva', 'EMPRESA ALFA SA', '62010', 'Évora', 1, 'Portugal'),
+                ('504615947', 'pessoa_coletiva', 'MUNICÍPIO BETA', '84113', 'Porto', 0, 'Portugal');
+            INSERT INTO entidade_nomes (nif, nome, fonte, prioridade)
+            VALUES
+                ('501373357', 'EMPRESA ALFA SA', 'startup', 10),
+                ('504615947', 'MUNICÍPIO BETA', 'base', 15);
+            INSERT INTO startups (nif, firma, estatuto, file_date)
+            VALUES ('501373357', 'EMPRESA ALFA SA', 'StartUp', '2025-01-01');
+            INSERT INTO base_anuncios (
+                id_anuncio, n_anuncio, ano, nif_entidade, designacao_entidade,
+                modelo_anuncio, descricao, data_publicacao, preco_base
+            ) VALUES (
+                '404565', '9969/2026', 2026, '504615947', 'MUNICÍPIO BETA',
+                'Concurso público', 'Obra municipal', '2026-04-17', 250000.0
+            );
+            "#,
+        )
+        .unwrap();
+        crate::schema::finalize_canonical_and_fts(&conn).unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        // Pesquisa só por filtros (sem query textual): startup em Évora
+        let hits = db
+            .search_entities_filtered(&SearchFilter {
+                query: None,
+                sede: Some("evora".into()),
+                cae: Some("620".into()),
+                pme: Some(true),
+                only_startup: true,
+                fonte: Some(SearchSourceFilter::Startup),
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].nif, "501373357");
+
+        // Pesquisa filtrada por fonte base-anuncios
+        let an_hits = db
+            .search_entities_filtered(&SearchFilter {
+                fonte: Some(SearchSourceFilter::BaseAnuncios),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(an_hits.len(), 1);
+        assert_eq!(an_hits[0].nif, "504615947");
+
+        // Lookup inclui anúncios BASE
+        let p_mun = db.lookup_nif("504615947", 10).unwrap().unwrap();
+        assert_eq!(p_mun.portal_base.anuncios.total_anuncios, 1);
+        assert!((p_mun.portal_base.anuncios.preco_base_total - 250000.0).abs() < 1e-6);
+
+        // Ranking de anúncios BASE
+        let rk = db
+            .top_entities(&RankingFilter {
+                source: RankingSource::BaseAnuncios,
+                ano: Some(2026),
+                imposto: None,
+                papel: None,
+                sede: None,
+                cae: None,
+                pme: None,
+                only_startup: false,
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(rk.entries.len(), 1);
+        assert_eq!(rk.entries[0].nif, "504615947");
+
+        // Comparação entre 2 NIFs
+        let cmp = db
+            .compare_nifs(&["501373357".into(), "504615947".into()])
+            .unwrap();
+        assert_eq!(cmp.len(), 2);
+        assert!(cmp[0].found && cmp[1].found);
+        assert_eq!(cmp[1].summary.as_ref().unwrap().base_anuncios_count, 1);
+
+        // Batch com NIF válido, inexistente, singular (mascarado RGPD) e inválido com NIF pessoal em texto
+        let batch = db
+            .batch_summaries(&[
+                "501373357".into(),
+                "500391670".into(),
+                "215123140".into(),
+                "NIF 215 123 140".into(),
+            ])
+            .unwrap();
+        assert_eq!(batch.len(), 4);
+        assert_eq!(batch[0].status, BatchStatus::Ok);
+        assert_eq!(batch[1].status, BatchStatus::NotFound);
+        assert_eq!(batch[2].status, BatchStatus::FilteredRgpd);
+        assert_eq!(batch[2].nif, "[NIF-RGPD]");
+        assert_eq!(batch[3].status, BatchStatus::Invalid);
+        assert_eq!(batch[3].nif, "NIF [NIF-RGPD]");
     }
 }
