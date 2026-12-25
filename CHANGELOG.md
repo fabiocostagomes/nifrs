@@ -6,7 +6,7 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ### Adicionado
 - **Sinais analíticos de contratação pública (Portal BASE) & Rede de Parceiros (100% compatível com snapshots `v1`–`v5`, sem rebuild):**
-  - **Indicadores de contratação por papel (Adjudicatário e Adjudicante):** distribuição de contratos e valor por tipo de procedimento (`Ajuste direto`, `Consulta prévia`, `Concurso público`), variação média vs. preço base (`%`), médias de concorrentes e convidados, taxa de contratos modificados, contratos ecológicos, regimes especiais e concentração de clientes/fornecedores (`Top-1 %` e `Top-3 %` calculado por união exata de contratos sem dupla contagem em consórcios).
+  - **Indicadores de contratação por papel (Adjudicatário e Adjudicante):** distribuição de contratos e valor por tipo de procedimento (`Ajuste direto`, `Consulta prévia`, `Concursos`), variação média vs. preço base (`%`), médias de concorrentes e convidados, taxa de contratos modificados, contratos ecológicos, regimes especiais e concentração de clientes/fornecedores (`Top-1 %` e `Top-3 %` calculado por união exata de contratos sem dupla contagem em consórcios).
   - **Rede de parceiros:** principais compradores e fornecedores no Portal BASE, principais parceiros recorrentes em consórcios (PRR filtrando estritamente `Beneficiário Final` + PT2030 + PT2020/MAR2020) e principais concedentes em subvenções IGF.
   - **CLI:** novo comando `nifrs analyze <NIF> [--top 10] [--json]` e resumo analítico no perfil `nifrs <NIF>`.
   - **API HTTP:** novo endpoint `GET /api/v1/entities/{nif}/analytics?top=10` + inclusão do bloco `analise` em `GET /api/v1/entities/{nif}`.

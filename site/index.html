@@ -795,7 +795,7 @@
           ["Contratos analisados", `${num(s.total_contratos)} (${eur(s.valor_total)})`],
           ["Ajuste direto", `${percent(s.ajustes_diretos_pct)} (${num(s.ajustes_diretos_count)} · ${percent(s.ajustes_diretos_valor_pct)} €)`],
           ["Consulta prévia", `${percent(s.consultas_previas_pct)} (${num(s.consultas_previas_count)} · ${percent(s.consultas_previas_valor_pct)} €)`],
-          ["Concursos públicos", `${percent(s.concursos_pct)} (${num(s.concursos_count)} · ${percent(s.concursos_valor_pct)} €)`]
+          ["Concursos", `${percent(s.concursos_pct)} (${num(s.concursos_count)} · ${percent(s.concursos_valor_pct)} €)`]
         ];
         if (s.variacao_media_vs_base_pct != null) pairs.push(["Var. média vs base", `${s.variacao_media_vs_base_pct >= 0 ? "+" : ""}${num(s.variacao_media_vs_base_pct)} %`]);
         if (s.media_concorrentes != null) pairs.push(["Média concorrentes", num(s.media_concorrentes)]);
@@ -811,13 +811,22 @@
         if (!list?.length) return "";
         return `<h3>${esc(title)} · ${num(list.length)}</h3>` + table(
           ["NIF", "Entidade", "Registos", "Valor"],
-          list.map(it => [
-            `<button class="link-btn mono" data-open-nif="${esc(it.nif)}">${esc(it.nif)}</button>`,
-            `<button class="link-btn" data-open-nif="${esc(it.nif)}">${esc(it.nome)}</button>` +
-              (it.fontes?.length ? `<small>${esc(it.fontes.join(", "))}</small>` : ""),
-            num(it.contagem),
-            eur(it.valor_total) + (it.quota_valor_pct != null ? `<small>${percent(it.quota_valor_pct)}</small>` : "")
-          ]),
+          list.map(it => {
+            const canOpen = state.live || !!demo?.profiles?.[it.nif];
+            const nifCell = canOpen
+              ? `<button class="link-btn mono" data-open-nif="${esc(it.nif)}">${esc(it.nif)}</button>`
+              : `<span class="mono" title="Disponível ao ligar à API local (nifrs serve)">${esc(it.nif)}</span>`;
+            const nameCell = (canOpen
+              ? `<button class="link-btn" data-open-nif="${esc(it.nif)}">${esc(it.nome)}</button>`
+              : `<span title="Disponível ao ligar à API local (nifrs serve)">${esc(it.nome)}</span>`) +
+              (it.fontes?.length ? `<small>${esc(it.fontes.join(", "))}</small>` : "");
+            return [
+              nifCell,
+              nameCell,
+              num(it.contagem),
+              eur(it.valor_total) + (it.quota_valor_pct != null ? `<small>${percent(it.quota_valor_pct)}</small>` : "")
+            ];
+          }),
           [2, 3],
           "compact"
         );

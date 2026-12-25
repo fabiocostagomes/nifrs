@@ -3597,4 +3597,53 @@ mod tests {
             Some(100.0)
         );
     }
+
+    #[test]
+    fn computes_top3_concentration_union_independently_of_top_limit() {
+        let conn = Connection::open_in_memory().unwrap();
+        register_sql_helpers(&conn).unwrap();
+        crate::schema::init_schema(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal) VALUES
+                ('501373357', 'pessoa_coletiva', 'FORNECEDOR ALFA SA'),
+                ('500051054', 'entidade_publica', 'COMPRADOR A'),
+                ('504615947', 'pessoa_coletiva', 'COMPRADOR B'),
+                ('500391670', 'pessoa_coletiva', 'COMPRADOR C'),
+                ('516010085', 'pessoa_coletiva', 'COMPRADOR D');
+
+            -- C1 (60€) tem dois compradores em conjunto (A + B), C2 (30€) tem C, C3 (10€) tem D. Total = 100€.
+            INSERT INTO base_contratos (id_contrato, ano, tipo_procedimento, preco_contratual)
+            VALUES
+                ('C1', 2026, 'Concurso público', 60.0),
+                ('C2', 2026, 'Concurso limitado por prévia qualificação', 30.0),
+                ('C3', 2026, 'Ajuste Direto', 10.0);
+
+            INSERT INTO base_contrato_partes (id_contrato, nif, papel) VALUES
+                ('C1', '501373357', 'adjudicatario'),
+                ('C1', '500051054', 'adjudicante'),
+                ('C1', '504615947', 'adjudicante'),
+                ('C2', '501373357', 'adjudicatario'),
+                ('C2', '500391670', 'adjudicante'),
+                ('C3', '501373357', 'adjudicatario'),
+                ('C3', '516010085', 'adjudicante');
+            "#,
+        )
+        .unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        // Com top = 1, a lista visível devolve apenas 1 comprador, mas Top-3 deve continuar a ser
+        // a união exata de {A, B, C} sobre C1 + C2 = 90% (nunca 100% por dupla contagem nem 60% por truncar a top=1).
+        let report = db.entity_analytics("501373357", 1).unwrap().unwrap();
+        assert_eq!(report.analise.top_compradores_base.len(), 1);
+        let sig = report.analise.base_como_adjudicatario.as_ref().unwrap();
+        assert_eq!(sig.concursos_count, 2);
+        assert_eq!(sig.concentracao_top1_pct, Some(60.0));
+        assert_eq!(sig.concentracao_top3_pct, Some(90.0));
+    }
 }
