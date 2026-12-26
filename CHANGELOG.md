@@ -2,6 +2,21 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.8.0] — 2026-12-26
+
+### Adicionado
+- **Indicadores objetivos de contratação pública (Portal BASE — 100% compatível com snapshots `v1`–`v8`, sem alteração de esquema):**
+  - Deteção factual de **ajustes diretos sucessivos** abaixo do limiar CCP (`20 000 €` bens/serviços; `30 000 €` empreitadas; excluindo critérios materiais) entre o mesmo par adjudicante↔adjudicatário no mesmo ano civil cuja soma ultrapassa esse limiar.
+  - Identificação de **modificações contratuais com derrapagem relevante** (`Δ preço ≥ +25%` ou `Δ prazo ≥ +180 dias`, utilizando o último valor alterado por contrato sem dupla contagem).
+  - Estatísticas de **concursos públicos com concorrente único** (`num_concorrentes = 1`) separadas por papel (adjudicatário vs. adjudicante) e **alertas factuais de concentração elevada** (`≥ 70%` do valor num único parceiro com `≥ 3` contratos).
+  - Integrado no bloco `analise.indicadores_contratacao` em CLI (`nifrs <NIF>`, `nifrs analyze`), TUI (separador **`Análise`**), API HTTP, MCP e Web UI (zero novos separadores).
+- **Dossiê / Relatório exportável por NIF (`nifrs-core::report`):**
+  - Novo subcomando `nifrs report <NIF> [--format md|html] [--limit 15] [-o ficheiro]` que gera um relatório completo em **Markdown** (GFM) ou **HTML autónomo imprimível em PDF** (`@media print`, escape XSS rigoroso e zero dependências externas).
+  - Novo endpoint HTTP `GET /api/v1/entities/{nif}/report?format=html|md&limit=15` (com `Content-Disposition`, `X-Content-Type-Options: nosniff` e `CSP`), 8.ª ferramenta MCP `generate_entity_report` e botões **"Relatório PDF/HTML"** e **"Relatório MD"** na Web UI.
+- **Análise agregada por Setor (CAE) e Concelho/Sede:**
+  - Novos subcomandos `nifrs sector [CAE] [--top 15]` e `nifrs region [CONCELHO] [--top 15]` (sem argumento listam os maiores setores/concelhos; com argumento agregam todas as fontes oficiais, top entidades, benchmark oficial BPstat por setor e Finanças Municipais INE por concelho, agrupando sedes sem acentos/maiúsculas).
+  - Novos endpoints HTTP (`GET /api/v1/sectors`, `/api/v1/sectors/{cae}`, `/api/v1/regions`, `/api/v1/regions/{sede}`), 9.ª e 10.ª ferramentas MCP (`sector_summary` e `region_summary`) e modo **`Setores & Concelhos`** na Web UI (`/ui` + GitHub Pages).
+
 ## [0.7.0] — 2026-12-26
 
 ### Adicionado

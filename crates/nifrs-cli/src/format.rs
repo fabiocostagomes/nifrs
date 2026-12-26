@@ -1,7 +1,8 @@
 use nifrs_core::query::{
-    BaseProcurementSignals, BatchEntityRow, BpstatBenchmarkInfo, CompareEntityItem, DatabaseStatus,
-    EntityAnalytics, EntityAnalyticsReport, EntityProfile, GleifGroupInfo, GleifRelationNode,
-    IneFinancasMunicipaisSummary, PartnerSummary, RankingResult, SearchHit,
+    BaseProcurementSignals, BatchEntityRow, BpstatBenchmarkInfo, CohortTotals, CompareEntityItem,
+    DatabaseStatus, EntityAnalytics, EntityAnalyticsReport, EntityProfile, GleifGroupInfo,
+    GleifRelationNode, IneFinancasMunicipaisSummary, PartnerSummary, ProcurementIndicators,
+    RankingResult, RegionRankEntry, RegionSummary, SearchHit, SectorRankEntry, SectorSummary,
 };
 use nifrs_core::vies::{ViesCheckResult, ViesStatus};
 
@@ -725,6 +726,9 @@ fn print_analytics_body(a: &EntityAnalytics, max_partners: usize) {
     if let Some(sig) = &a.base_como_adjudicante {
         print_base_signals("Portal BASE como Adjudicante (Comprador)", sig);
     }
+    if let Some(ind) = &a.indicadores_contratacao {
+        print_procurement_indicators(ind, max_partners);
+    }
     print_partner_list(
         "Principais Compradores (Portal BASE — Adjudicantes)",
         &a.top_compradores_base,
@@ -856,6 +860,240 @@ fn print_financas_municipais(fm: &IneFinancasMunicipaisSummary) {
     }
     if !fiscal.is_empty() {
         println!("  Impostos municipais: {}", fiscal.join(" | "));
+    }
+}
+
+fn print_procurement_indicators(ind: &ProcurementIndicators, max_items: usize) {
+    if ind.is_empty() {
+        return;
+    }
+    println!(
+        "  • Indicadores Objetivos de Contratação Pública (Portal BASE · sinais factuais, sem juízo de ilegalidade):"
+    );
+    if let Some(sb) = &ind.concursos_concorrente_unico_adjudicatario {
+        println!(
+            "      Concursos c/ 1 concorrente (adjudicatário): {} de {} ({:.1}%) · {}",
+            sb.concursos_1_concorrente,
+            sb.total_concursos_com_dados,
+            sb.pct_1_concorrente,
+            fmt_eur(sb.valor_1_concorrente),
+        );
+    }
+    if let Some(sb) = &ind.concursos_concorrente_unico_adjudicante {
+        println!(
+            "      Concursos c/ 1 concorrente (adjudicante):   {} de {} ({:.1}%) · {}",
+            sb.concursos_1_concorrente,
+            sb.total_concursos_com_dados,
+            sb.pct_1_concorrente,
+            fmt_eur(sb.valor_1_concorrente),
+        );
+    }
+    for c in &ind.concentracoes_elevadas {
+        println!(
+            "      Concentração elevada ({}): {:.1}% ({} de {} contratos · {}) com {} ({})",
+            c.papel_entidade,
+            c.quota_valor_pct,
+            c.num_contratos_parceiro,
+            c.total_contratos_papel,
+            fmt_eur(c.valor_parceiro),
+            c.contraparte_nif,
+            truncate(&c.contraparte_nome, 44),
+        );
+    }
+    if !ind.ajustes_diretos_acima_limiar.is_empty() {
+        println!(
+            "      Ajustes diretos sucessivos abaixo do limiar CCP cuja soma anual o ultrapassa ({}):",
+            ind.ajustes_diretos_acima_limiar.len()
+        );
+        for cl in ind.ajustes_diretos_acima_limiar.iter().take(max_items) {
+            let cat = if cl.categoria == "empreitada" {
+                "empreitada >30k€"
+            } else {
+                "bens/serv. >20k€"
+            };
+            println!(
+                "        - [{} | {} | {}] {}x {} ({}) com {} {}",
+                cl.ano,
+                cl.papel_entidade,
+                cat,
+                cl.num_contratos,
+                fmt_eur(cl.valor_total),
+                fmt_eur(cl.valor_medio),
+                cl.contraparte_nif,
+                truncate(&cl.contraparte_nome, 36),
+            );
+        }
+    }
+    if !ind.derrapagens_relevantes.is_empty() {
+        println!(
+            "      Modificações c/ derrapagem relevante (Δ preço ≥ +25% ou Δ prazo ≥ +180d) ({}):",
+            ind.derrapagens_relevantes.len()
+        );
+        for d in ind.derrapagens_relevantes.iter().take(max_items) {
+            let mut tags = Vec::new();
+            if let (Some(dp), Some(pct)) = (d.delta_preco, d.delta_preco_pct) {
+                tags.push(format!("{} ({pct:+.1}%)", fmt_eur(dp)));
+            }
+            if let Some(dd) = d.delta_prazo_dias {
+                tags.push(format!("prazo {dd:+}d"));
+            }
+            println!(
+                "        - #{} ({}, {}) [{}] — {}",
+                d.id_contrato,
+                d.ano.map(|a| a.to_string()).unwrap_or_else(|| "-".into()),
+                d.papel_entidade,
+                tags.join(" · "),
+                truncate(d.objeto.as_deref().unwrap_or("-"), 50),
+            );
+        }
+    }
+}
+
+pub fn print_sector_list(list: &[SectorRankEntry]) {
+    println!("Setores económicos (divisões CAE) mais representados");
+    println!("================================================================================");
+    if list.is_empty() {
+        println!("Nenhum setor encontrado.");
+        return;
+    }
+    for (idx, s) in list.iter().enumerate() {
+        println!(
+            "{:>3}. CAE {}  {:<48} | {:>6} ent. ({:>5} PME) | BASE: {:>16}",
+            idx + 1,
+            s.cae_divisao,
+            truncate(&s.designacao, 48),
+            s.total_entidades,
+            s.entidades_pme,
+            fmt_eur(s.base_adjudicatario_eur),
+        );
+    }
+}
+
+pub fn print_region_list(list: &[RegionRankEntry]) {
+    println!("Concelhos / Sedes mais representados");
+    println!("================================================================================");
+    if list.is_empty() {
+        println!("Nenhum concelho encontrado.");
+        return;
+    }
+    for (idx, r) in list.iter().enumerate() {
+        println!(
+            "{:>3}. {:<34} | {:>6} ent. ({:>5} PME) | BASE adjudicat.: {:>16}",
+            idx + 1,
+            truncate(&r.sede, 34),
+            r.total_entidades,
+            r.entidades_pme,
+            fmt_eur(r.base_adjudicatario_eur),
+        );
+    }
+}
+
+fn print_cohort_totals(t: &CohortTotals) {
+    println!(
+        "  Entidades: {} (PME: {} | Não-PME: {} | Startups: {} | Consignação IRS: {} | LEI GLEIF: {})",
+        t.total_entidades,
+        t.entidades_pme,
+        t.entidades_nao_pme,
+        t.entidades_startup,
+        t.entidades_consignacao_irs,
+        t.entidades_gleif,
+    );
+    println!(
+        "  Portal BASE: Adjudicatário {} ({} contr.) | Adjudicante {} ({} contr.)",
+        fmt_eur(t.base_adjudicatario_eur),
+        t.base_adjudicatario_contratos,
+        fmt_eur(t.base_adjudicante_eur),
+        t.base_adjudicante_contratos,
+    );
+    println!(
+        "  Fundos:      PRR {} ({} ent.) | PT2030 {} ({} ent.) | PT2020 {} ({} ent.) | EU FTS {} ({} ent.)",
+        fmt_eur(t.prr_contratado_eur),
+        t.prr_entidades,
+        fmt_eur(t.pt2030_fundo_aprovado_eur),
+        t.pt2030_entidades,
+        fmt_eur(t.pt2020_quota_estimada_eur),
+        t.pt2020_entidades,
+        fmt_eur(t.eu_fts_contratado_eur),
+        t.eu_fts_entidades,
+    );
+    println!(
+        "  Fiscal/IGF:  Benefícios Fiscais AT {} ({} ent.) | Subvenções IGF {} ({} ent.)",
+        fmt_eur(t.bf_total_eur),
+        t.bf_entidades,
+        fmt_eur(t.igf_recebido_eur),
+        t.igf_entidades,
+    );
+}
+
+pub fn print_sector_summary(s: &SectorSummary) {
+    println!("================================================================================");
+    println!("SETOR CAE {} — {}", s.cae_prefixo, s.designacao_divisao);
+    println!("================================================================================");
+    print_cohort_totals(&s.totais);
+    if let Some(bm) = &s.benchmark_setor {
+        println!();
+        print_bpstat_benchmark(bm);
+    }
+    if !s.top_sedes.is_empty() {
+        let parts: Vec<String> = s
+            .top_sedes
+            .iter()
+            .take(8)
+            .map(|b| format!("{} ({})", b.designacao, b.contagem))
+            .collect();
+        println!("\n[Principais Sedes/Concelhos]\n  {}", parts.join(" | "));
+    }
+    if !s.top_entidades.is_empty() {
+        println!("\n[Principais Entidades no Setor]");
+        for (idx, e) in s.top_entidades.iter().enumerate() {
+            println!(
+                "  {:>2}. {}  {:<42} | BASE: {:>14} | PRR: {:>14} | BF: {:>13}",
+                idx + 1,
+                e.nif,
+                truncate(&e.nome_principal, 42),
+                fmt_eur(e.base_hist_adjudicatario_eur),
+                fmt_eur(e.prr_beneficiario_final_eur),
+                fmt_eur(e.bf_total_eur),
+            );
+        }
+    }
+}
+
+pub fn print_region_summary(r: &RegionSummary) {
+    println!("================================================================================");
+    println!(
+        "CONCELHO / SEDE: {} (correspondência {})",
+        r.sede_canonica, r.correspondencia
+    );
+    println!("================================================================================");
+    print_cohort_totals(&r.totais);
+    if let Some(fm) = &r.financas_municipais {
+        print_financas_municipais(fm);
+    }
+    if !r.top_caes.is_empty() {
+        println!("\n[Principais Divisões CAE no Concelho]");
+        for b in r.top_caes.iter().take(8) {
+            println!(
+                "  - CAE {} ({:>5} ent.) — {}",
+                b.chave,
+                b.contagem,
+                truncate(&b.designacao, 54)
+            );
+        }
+    }
+    if !r.top_entidades.is_empty() {
+        println!("\n[Principais Entidades no Concelho]");
+        for (idx, e) in r.top_entidades.iter().enumerate() {
+            println!(
+                "  {:>2}. {}  {:<42} | BASE: {:>14} | PRR: {:>14} | BF: {:>13}",
+                idx + 1,
+                e.nif,
+                truncate(&e.nome_principal, 42),
+                fmt_eur(e.base_hist_adjudicatario_eur),
+                fmt_eur(e.prr_beneficiario_final_eur),
+                fmt_eur(e.bf_total_eur),
+            );
+        }
     }
 }
 

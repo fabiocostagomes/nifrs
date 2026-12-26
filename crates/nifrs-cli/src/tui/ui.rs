@@ -1548,6 +1548,103 @@ fn build_analise_lines(p: &EntityProfile) -> Vec<Line<'static>> {
         lines.push(Line::from(""));
     }
 
+    if let Some(ind) = &a.indicadores_contratacao
+        && !ind.is_empty()
+    {
+        lines.push(section_header(
+            "Indicadores Objetivos de Contratação (BASE · sinais factuais)",
+        ));
+        if let Some(sb) = &ind.concursos_concorrente_unico_adjudicatario {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    "  Concursos 1 conc. (adj.): ",
+                    Style::default().fg(Color::Yellow),
+                ),
+                Span::raw(format!(
+                    "{} de {} ({:.1}%) · {}",
+                    sb.concursos_1_concorrente,
+                    sb.total_concursos_com_dados,
+                    sb.pct_1_concorrente,
+                    fmt_eur(sb.valor_1_concorrente)
+                )),
+            ]));
+        }
+        if let Some(sb) = &ind.concursos_concorrente_unico_adjudicante {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    "  Concursos 1 conc. (comp.): ",
+                    Style::default().fg(Color::Yellow),
+                ),
+                Span::raw(format!(
+                    "{} de {} ({:.1}%) · {}",
+                    sb.concursos_1_concorrente,
+                    sb.total_concursos_com_dados,
+                    sb.pct_1_concorrente,
+                    fmt_eur(sb.valor_1_concorrente)
+                )),
+            ]));
+        }
+        for c in &ind.concentracoes_elevadas {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  Concentração ({}): ", c.papel_entidade),
+                    Style::default().fg(Color::Yellow),
+                ),
+                Span::raw(format!(
+                    "{:.1}% ({}/{} · {}) com {} {}",
+                    c.quota_valor_pct,
+                    c.num_contratos_parceiro,
+                    c.total_contratos_papel,
+                    fmt_eur(c.valor_parceiro),
+                    c.contraparte_nif,
+                    c.contraparte_nome
+                )),
+            ]));
+        }
+        for cl in ind.ajustes_diretos_acima_limiar.iter().take(6) {
+            let lim = if cl.categoria == "empreitada" {
+                ">30k€"
+            } else {
+                ">20k€"
+            };
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  AD sucessivos [{} {lim}]: ", cl.ano),
+                    Style::default().fg(Color::LightRed),
+                ),
+                Span::raw(format!(
+                    "{}x {} ({}) com {} {}",
+                    cl.num_contratos,
+                    fmt_eur(cl.valor_total),
+                    cl.papel_entidade,
+                    cl.contraparte_nif,
+                    cl.contraparte_nome
+                )),
+            ]));
+        }
+        for d in ind.derrapagens_relevantes.iter().take(6) {
+            let mut tags = Vec::new();
+            if let (Some(dp), Some(pct)) = (d.delta_preco, d.delta_preco_pct) {
+                tags.push(format!("{} ({pct:+.1}%)", fmt_eur(dp)));
+            }
+            if let Some(dd) = d.delta_prazo_dias {
+                tags.push(format!("{dd:+}d"));
+            }
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  Derrapagem #{}: ", d.id_contrato),
+                    Style::default().fg(Color::LightRed),
+                ),
+                Span::raw(format!(
+                    "{} — {}",
+                    tags.join(" · "),
+                    d.objeto.as_deref().unwrap_or("-")
+                )),
+            ]));
+        }
+        lines.push(Line::from(""));
+    }
+
     for (title, partners) in [
         (
             "Principais Compradores (Portal BASE)",

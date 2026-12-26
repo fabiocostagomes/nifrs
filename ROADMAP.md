@@ -120,9 +120,17 @@
 
 ---
 
+## v0.8 — Inteligência de Contratação, Relatórios Exportáveis & Agregação Setorial/Territorial
+
+- [x] **Indicadores objetivos de contratação pública (Portal BASE, zero alteração de esquema SQLite):** deteção factual de ajustes diretos sucessivos abaixo dos limiares CCP cuja soma anual os ultrapassa (`20 000 €` bens/serviços; `30 000 €` empreitadas; excluindo critérios materiais), modificações com derrapagem relevante (`Δ preço ≥ +25%` ou `Δ prazo ≥ +180d`), concursos públicos com `1` concorrente e concentrações elevadas (`≥ 70%`) — integrado no separador **`Análise`** (CLI, TUI, API HTTP, MCP e Web UI)
+- [x] **Dossiê / Relatório exportável por NIF (`nifrs report <NIF> --format md|html`):** gera dossiê completo em Markdown ou HTML autónomo imprimível em PDF (`@media print`, escape XSS rigoroso) na CLI, `GET /api/v1/entities/{nif}/report`, MCP `generate_entity_report` e botões na Web UI
+- [x] **Análise agregada por Setor (CAE) e Concelho (`nifrs sector` / `nifrs region`):** agregação multi-fonte de entidades, contratação BASE, fundos PRR/PT2030/EU FTS, benefícios fiscais AT, subvenções IGF, benchmark setorial BPstat e Finanças Municipais INE em CLI, API HTTP (`/api/v1/sectors`, `/api/v1/regions`), MCP (`sector_summary`, `region_summary`) e modo **`Setores & Concelhos`** na Web UI
+
+---
+
 ## Futuro — Publicação Externa & Automação
 
-- [x] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** repositório criado com `Formula/nifrs.rb` (`v0.7.0`, `brew install fabiocostagomes/tap/nifrs`) e suporte `--push-tap` em [scripts/update-packaging-sums.sh](./scripts/update-packaging-sums.sh)
-- [ ] **Publicação no `crates.io` (`nifrs-core` + `nifrs-cli`):** `cargo publish -p nifrs-core --dry-run` validado; falta apenas token de API `crates.io` (`cargo login`) para publicar ambos os crates
-- [ ] **Arch Linux AUR (`nifrs-bin`):** [contrib/aur/PKGBUILD](./contrib/aur/PKGBUILD) e `.SRCINFO` validados com `makepkg -f` (0 avisos); falta apenas conta/chave SSH em `aur.archlinux.org` para publicar
-- [x] **Automação de snapshots (`systemd --user`):** timer semanal `nifrs-sync.timer` (`data-latest`) + timer mensal opcional `nifrs-sync-full.timer` (`data-full`) em [contrib/systemd/](./contrib/systemd/) via `./scripts/install-systemd-timer.sh --with-full`
+- [x] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** repositório criado com `Formula/nifrs.rb` (`brew install fabiocostagomes/tap/nifrs`) e suporte `--push-tap` em [scripts/update-packaging-sums.sh](./scripts/update-packaging-sums.sh)
+- [ ] **Publicação no `crates.io` (`nifrs-core` + `nifrs-cli`):** *to-do futuro* — `cargo publish --dry-run` validado; falta apenas configurar token de API (`cargo login`) para publicar `nifrs-core` e `nifrs-cli`
+- [ ] **Arch Linux AUR (`nifrs-bin`):** *to-do futuro* — [contrib/aur/PKGBUILD](./contrib/aur/PKGBUILD) e `.SRCINFO` validados com `makepkg -f` (0 avisos); falta apenas configurar conta/chave SSH em `aur.archlinux.org` para publicar
+- [x] **Automação de snapshots (`systemd --user`):** timer semanal `nifrs-sync.timer` (`data-latest`) + timer mensal `nifrs-sync-full.timer` (`data-full`) em [contrib/systemd/](./contrib/systemd/) via `./scripts/install-systemd-timer.sh --with-full`

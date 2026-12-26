@@ -2,6 +2,7 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
+use nifrs_core::report::{ReportFormat, render_entity_report};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -143,7 +144,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "analyze_entity",
-                        "description": "Calcula indicadores de contratação pública no Portal BASE (% ajustes diretos, consultas prévias, concursos, variação média vs preço base, média de concorrentes, taxa de modificações, concentração Top-1/Top-3), árvore de grupo económico (GLEIF Level 2), benchmark financeiro setorial por CAE (Banco de Portugal / BPstat) e a rede de principais parceiros (BASE, consórcios PRR/PT2030/PT2020/EU FTS e concedentes IGF).",
+                        "description": "Calcula indicadores de contratação pública no Portal BASE (% ajustes diretos, consultas prévias, concursos, variação média vs preço base, média de concorrentes, taxa de modificações, concentração Top-1/Top-3), indicadores objetivos de padrões contratuais (ajustes diretos sucessivos acima dos limiares CCP, derrapagens relevantes em modificações, concursos com 1 concorrente e concentrações elevadas), árvore de grupo económico (GLEIF Level 2), benchmark financeiro setorial por CAE (Banco de Portugal / BPstat) e a rede de principais parceiros (BASE, consórcios PRR/PT2030/PT2020/EU FTS e concedentes IGF).",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -244,6 +245,67 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                                 }
                             },
                             "required": ["fonte"]
+                        }
+                    },
+                    {
+                        "name": "generate_entity_report",
+                        "description": "Gera um dossiê completo exportável para uma pessoa coletiva ou entidade pública portuguesa em formato Markdown ('md') ou HTML autónomo imprimível em PDF ('html'), consolidando todas as fontes oficiais, indicadores objetivos de contratação BASE, grupo económico GLEIF, benchmark BdP e finanças municipais.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "nif": {
+                                    "type": "string",
+                                    "description": "NIF português de 9 dígitos de uma pessoa coletiva ou entidade pública."
+                                },
+                                "format": {
+                                    "type": "string",
+                                    "enum": ["md", "html"],
+                                    "description": "Formato do relatório: 'md' (Markdown, predefinido) ou 'html' (HTML autónomo imprimível).",
+                                    "default": "md"
+                                },
+                                "limit": {
+                                    "type": "integer",
+                                    "description": "Máximo de registos detalhados por fonte (predefinido: 15, máximo: 100).",
+                                    "default": 15
+                                }
+                            },
+                            "required": ["nif"]
+                        }
+                    },
+                    {
+                        "name": "sector_summary",
+                        "description": "Análise agregada por setor económico (prefixo CAE de 2 a 5 dígitos, ex.: '62', '620', '11071'): total de entidades, PME, startups, contratação BASE, fundos PRR/PT2030/EU FTS, benefícios fiscais AT, subvenções IGF, top sedes, top entidades e benchmark financeiro oficial do Banco de Portugal (BPstat). Se 'cae' for omitido, lista as maiores divisões CAE.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "cae": {
+                                    "type": "string",
+                                    "description": "Prefixo de código CAE (2 a 5 dígitos). Opcional: omitir para listar as maiores divisões CAE."
+                                },
+                                "top": {
+                                    "type": "integer",
+                                    "description": "Número máximo de entidades ou divisões devolvidas (predefinido: 15, máximo: 50).",
+                                    "default": 15
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "name": "region_summary",
+                        "description": "Análise agregada por concelho/sede (ex.: 'Lisboa', 'Porto', 'Braga'): total de entidades, PME, startups, contratação BASE, fundos PRR/PT2030/EU FTS, benefícios fiscais AT, subvenções IGF, principais divisões CAE, top entidades e Finanças Municipais do INE do respetivo município. Se 'sede' for omitido, lista os maiores concelhos.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "sede": {
+                                    "type": "string",
+                                    "description": "Nome do concelho ou sede (insensível a acentos). Opcional: omitir para listar os maiores concelhos."
+                                },
+                                "top": {
+                                    "type": "integer",
+                                    "description": "Número máximo de entidades ou concelhos devolvidos (predefinido: 15, máximo: 50).",
+                                    "default": 15
+                                }
+                            }
                         }
                     }
                 ]
@@ -417,6 +479,47 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             };
             let res = db.top_entities(&filter).map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+        }
+        "generate_entity_report" => {
+            let nif = args
+                .get("nif")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "Parâmetro obrigatório em falta ou inválido: 'nif'".to_string())?;
+            let fmt_raw = optional_str(args, "format")?.unwrap_or_else(|| "md".to_string());
+            let fmt = ReportFormat::parse(&fmt_raw).map_err(|e| e.to_string())?;
+            let limit = optional_u64(args, "limit")?.unwrap_or(15).clamp(1, 100) as usize;
+            match db.lookup_nif(nif, limit).map_err(|e| e.to_string())? {
+                Some(profile) => Ok(render_entity_report(&profile, fmt)),
+                None => Err(format!("Nenhum registo encontrado para o NIF {nif}")),
+            }
+        }
+        "sector_summary" => {
+            let cae = optional_str(args, "cae")?;
+            let top = optional_u64(args, "top")?.unwrap_or(15).clamp(1, 50) as usize;
+            match cae.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(prefix) => {
+                    let res = db.sector_summary(prefix, top).map_err(|e| e.to_string())?;
+                    serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+                }
+                None => {
+                    let res = db.list_sectors(top).map_err(|e| e.to_string())?;
+                    serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+                }
+            }
+        }
+        "region_summary" => {
+            let sede = optional_str(args, "sede")?;
+            let top = optional_u64(args, "top")?.unwrap_or(15).clamp(1, 50) as usize;
+            match sede.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(name) => {
+                    let res = db.region_summary(name, top).map_err(|e| e.to_string())?;
+                    serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+                }
+                None => {
+                    let res = db.list_regions(top).map_err(|e| e.to_string())?;
+                    serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+                }
+            }
         }
         _ => Err(format!("Ferramenta MCP desconhecida: {name}")),
     }

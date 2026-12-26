@@ -16,6 +16,7 @@ const WEB_FAVICON_SVG: &str = include_str!(concat!(env!("OUT_DIR"), "/site/favic
 use nifrs_core::error::NifrsError;
 use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
+use nifrs_core::report::{ReportFormat, render_entity_report};
 use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
 use serde::Deserialize;
 use serde_json::json;
@@ -40,6 +41,18 @@ struct LookupQuery {
 
 #[derive(Debug, Deserialize)]
 struct AnalyticsQuery {
+    top: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReportQuery {
+    format: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TopListQuery {
+    limit: Option<usize>,
     top: Option<usize>,
 }
 
@@ -122,7 +135,12 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
         .route("/api/v1/entities/{nif}/analytics", get(entity_analytics))
+        .route("/api/v1/entities/{nif}/report", get(entity_report))
         .route("/api/v1/entities/{nif}/vies", get(entity_vies))
+        .route("/api/v1/sectors", get(list_sectors))
+        .route("/api/v1/sectors/{cae}", get(sector_summary))
+        .route("/api/v1/regions", get(list_regions))
+        .route("/api/v1/regions/{sede}", get(region_summary))
         .route("/api/v1/search", get(search_entities))
         .route("/api/v1/rankings", get(rankings))
         .route("/api/v1/compare", get(compare_entities))
@@ -160,8 +178,13 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
         eprintln!("  GET http://{addr}/api/v1/status");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}?limit=15");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}/analytics?top=10");
+        eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}/report?format=html|md&limit=15");
         eprintln!(
             "  GET http://{addr}/api/v1/entities/{{nif}}/vies  (validação IVA UE em tempo real)"
+        );
+        eprintln!("  GET http://{addr}/api/v1/sectors?limit=20  e  /api/v1/sectors/{{cae}}?top=15");
+        eprintln!(
+            "  GET http://{addr}/api/v1/regions?limit=20  e  /api/v1/regions/{{sede}}?top=15"
         );
         eprintln!("  GET http://{addr}/api/v1/search?q={{termo}}&limit=20");
         eprintln!("  GET http://{addr}/api/v1/rankings?fonte=bf&ano=2025&limit=20");
@@ -210,7 +233,12 @@ async fn index() -> impl IntoResponse {
             "/api/v1/status",
             "/api/v1/entities/{nif}?limit=15",
             "/api/v1/entities/{nif}/analytics?top=10",
+            "/api/v1/entities/{nif}/report?format=html|md&limit=15",
             "/api/v1/entities/{nif}/vies",
+            "/api/v1/sectors?limit=20",
+            "/api/v1/sectors/{cae}?top=15",
+            "/api/v1/regions?limit=20",
+            "/api/v1/regions/{sede}?top=15",
             "/api/v1/search?q={termo}&limit=20",
             "/api/v1/rankings?fonte=bf&ano=2025&limit=20",
             "/api/v1/compare?nifs={nif1},{nif2}"
@@ -281,6 +309,118 @@ async fn entity_analytics(
             format!("Nenhum registo encontrado para o NIF {nif}"),
         )),
     }
+}
+
+async fn entity_report(
+    State(state): State<AppState>,
+    AxumPath(nif): AxumPath<String>,
+    Query(q): Query<ReportQuery>,
+) -> Result<Response, ApiError> {
+    let fmt_raw = q.format.as_deref().unwrap_or("md");
+    let fmt = ReportFormat::parse(fmt_raw)
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let limit = q.limit.unwrap_or(15).clamp(1, 200);
+    let db_path = state.db_path.clone();
+    let nif_clone = nif.clone();
+
+    let found = tokio::task::spawn_blocking(move || {
+        Database::open_readonly(&db_path)?.lookup_nif(&nif_clone, limit)
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+
+    let Some(profile) = found else {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            format!("Nenhum registo encontrado para o NIF {nif}"),
+        ));
+    };
+
+    let filename = format!("nifrs-{}.{}", profile.nif, fmt.extension());
+    let body = render_entity_report(&profile, fmt);
+    let disposition = format!("inline; filename=\"{filename}\"");
+    let mut resp = (
+        [
+            (header::CONTENT_TYPE, fmt.content_type().to_string()),
+            (header::CONTENT_DISPOSITION, disposition),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+        body,
+    )
+        .into_response();
+    if fmt == ReportFormat::Html {
+        resp.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            header::HeaderValue::from_static(
+                "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'none'",
+            ),
+        );
+    }
+    Ok(resp)
+}
+
+async fn list_sectors(
+    State(state): State<AppState>,
+    Query(q): Query<TopListQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let limit = q.limit.or(q.top).unwrap_or(20).clamp(1, 200);
+    let db_path = state.db_path.clone();
+    let res =
+        tokio::task::spawn_blocking(move || Database::open_readonly(&db_path)?.list_sectors(limit))
+            .await
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(res))
+}
+
+async fn sector_summary(
+    State(state): State<AppState>,
+    AxumPath(cae): AxumPath<String>,
+    Query(q): Query<TopListQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let top = q.top.or(q.limit).unwrap_or(15).clamp(1, 50);
+    let db_path = state.db_path.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        Database::open_readonly(&db_path)?.sector_summary(&cae, top)
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| match e {
+        NifrsError::Other(msg) => ApiError::new(StatusCode::BAD_REQUEST, msg),
+        other => ApiError::from(other),
+    })?;
+    Ok(Json(res))
+}
+
+async fn list_regions(
+    State(state): State<AppState>,
+    Query(q): Query<TopListQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let limit = q.limit.or(q.top).unwrap_or(20).clamp(1, 200);
+    let db_path = state.db_path.clone();
+    let res =
+        tokio::task::spawn_blocking(move || Database::open_readonly(&db_path)?.list_regions(limit))
+            .await
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(res))
+}
+
+async fn region_summary(
+    State(state): State<AppState>,
+    AxumPath(sede): AxumPath<String>,
+    Query(q): Query<TopListQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let top = q.top.or(q.limit).unwrap_or(15).clamp(1, 50);
+    let db_path = state.db_path.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        Database::open_readonly(&db_path)?.region_summary(&sede, top)
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| match e {
+        NifrsError::Other(msg) => ApiError::new(StatusCode::BAD_REQUEST, msg),
+        other => ApiError::from(other),
+    })?;
+    Ok(Json(res))
 }
 
 async fn entity_vies(
