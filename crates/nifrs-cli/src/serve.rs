@@ -148,9 +148,39 @@ impl Drop for PooledDb {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum CacheKey {
+    Status,
+    SectorsList {
+        limit: usize,
+    },
+    SectorSummary {
+        cae: String,
+        top: usize,
+    },
+    RegionsList {
+        limit: usize,
+    },
+    RegionSummary {
+        sede: String,
+        top: usize,
+    },
+    Rankings {
+        source: &'static str,
+        ano: Option<i64>,
+        imposto: String,
+        papel: String,
+        sede: String,
+        cae: String,
+        pme: Option<bool>,
+        startup: bool,
+        limit: usize,
+    },
+}
+
 struct ResponseCacheInner {
     fingerprint: Option<DbFingerprint>,
-    entries: HashMap<String, (Instant, Arc<str>)>,
+    entries: HashMap<CacheKey, (Instant, Arc<str>)>,
 }
 
 /// Cache em memória para respostas JSON agregadas (`status`, `sectors`, `regions`, `rankings`),
@@ -173,7 +203,7 @@ impl ResponseCache {
         }
     }
 
-    fn get(&self, key: &str, fp: Option<DbFingerprint>) -> Option<Arc<str>> {
+    fn get(&self, key: &CacheKey, fp: Option<DbFingerprint>) -> Option<Arc<str>> {
         let mut guard = self
             .inner
             .lock()
@@ -192,14 +222,24 @@ impl ResponseCache {
         None
     }
 
-    fn insert(&self, key: String, fp: Option<DbFingerprint>, body: Arc<str>) {
+    fn insert(
+        &self,
+        key: CacheKey,
+        computed_fp: Option<DbFingerprint>,
+        current_fp: Option<DbFingerprint>,
+        body: Arc<str>,
+    ) {
+        // Nunca publicar numa geração mais recente uma resposta calculada sobre um snapshot anterior
+        if computed_fp != current_fp {
+            return;
+        }
         let mut guard = self
             .inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if guard.fingerprint != fp {
+        if guard.fingerprint != computed_fp {
             guard.entries.clear();
-            guard.fingerprint = fp;
+            guard.fingerprint = computed_fp;
         }
         if guard.entries.len() >= self.max_entries {
             let ttl = self.ttl;
@@ -462,7 +502,7 @@ fn json_raw_response(body: Arc<str>) -> Response {
 
 async fn cached_json_query<T, F>(
     state: &AppState,
-    cache_key: String,
+    cache_key: CacheKey,
     bad_request_on_other: bool,
     compute: F,
 ) -> Result<Response, ApiError>
@@ -476,11 +516,12 @@ where
     }
 
     let pool = Arc::clone(&state.db_pool);
-    let computed = tokio::task::spawn_blocking(move || {
+    let (conn_fp, computed) = tokio::task::spawn_blocking(move || {
         let db = pool.checkout()?;
+        let conn_fp = db.fingerprint;
         let val = compute(&db)?;
         let json_str = serde_json::to_string(&val)?;
-        Ok::<String, NifrsError>(json_str)
+        Ok::<(Option<DbFingerprint>, String), NifrsError>((conn_fp, json_str))
     })
     .await
     .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -492,18 +533,15 @@ where
     })?;
 
     let arc_body: Arc<str> = Arc::from(computed);
-    let fp_after = state.db_pool.current_fingerprint();
+    let fp_now = state.db_pool.current_fingerprint();
     state
         .resp_cache
-        .insert(cache_key, fp_after.or(fp), Arc::clone(&arc_body));
+        .insert(cache_key, conn_fp, fp_now, Arc::clone(&arc_body));
     Ok(json_raw_response(arc_body))
 }
 
 async fn status(State(state): State<AppState>) -> Result<Response, ApiError> {
-    cached_json_query(&state, "status".to_string(), false, |db| {
-        db.sources_status()
-    })
-    .await
+    cached_json_query(&state, CacheKey::Status, false, |db| db.sources_status()).await
 }
 
 async fn lookup_entity(
@@ -602,7 +640,7 @@ async fn list_sectors(
     Query(q): Query<TopListQuery>,
 ) -> Result<Response, ApiError> {
     let limit = q.limit.or(q.top).unwrap_or(20).clamp(1, 200);
-    cached_json_query(&state, format!("sectors:{limit}"), false, move |db| {
+    cached_json_query(&state, CacheKey::SectorsList { limit }, false, move |db| {
         db.list_sectors(limit)
     })
     .await
@@ -614,7 +652,10 @@ async fn sector_summary(
     Query(q): Query<TopListQuery>,
 ) -> Result<Response, ApiError> {
     let top = q.top.or(q.limit).unwrap_or(15).clamp(1, 50);
-    let cache_key = format!("sector:{}:{top}", cae.trim().to_ascii_lowercase());
+    let cache_key = CacheKey::SectorSummary {
+        cae: cae.trim().to_ascii_lowercase(),
+        top,
+    };
     cached_json_query(&state, cache_key, true, move |db| {
         db.sector_summary(&cae, top)
     })
@@ -626,7 +667,7 @@ async fn list_regions(
     Query(q): Query<TopListQuery>,
 ) -> Result<Response, ApiError> {
     let limit = q.limit.or(q.top).unwrap_or(20).clamp(1, 200);
-    cached_json_query(&state, format!("regions:{limit}"), false, move |db| {
+    cached_json_query(&state, CacheKey::RegionsList { limit }, false, move |db| {
         db.list_regions(limit)
     })
     .await
@@ -638,7 +679,11 @@ async fn region_summary(
     Query(q): Query<TopListQuery>,
 ) -> Result<Response, ApiError> {
     let top = q.top.or(q.limit).unwrap_or(15).clamp(1, 50);
-    let cache_key = format!("region:{}:{top}", sede.trim().to_lowercase());
+    // Preserva a grafia aparada de `sede` porque `RegionSummary.sede_pesquisada` devolve esse texto
+    let cache_key = CacheKey::RegionSummary {
+        sede: sede.trim().to_string(),
+        top,
+    };
     cached_json_query(&state, cache_key, true, move |db| {
         db.region_summary(&sede, top)
     })
@@ -808,18 +853,22 @@ async fn rankings(
         )
     })?;
     let limit = q.limit.unwrap_or(20).clamp(1, 200);
-    let cache_key = format!(
-        "rankings:{}:{:?}:{}:{}:{}:{}:{:?}:{}:{}",
-        source.as_str(),
-        q.ano,
-        q.imposto.as_deref().unwrap_or("").trim().to_uppercase(),
-        q.papel.as_deref().unwrap_or("").trim().to_lowercase(),
-        q.sede.as_deref().unwrap_or("").trim().to_lowercase(),
-        q.cae.as_deref().unwrap_or("").trim(),
-        q.pme,
-        q.startup.unwrap_or(false),
+    let papel_key = match source {
+        // `prr_entidades.papel_entidade` é comparado preservando maiúsculas/minúsculas
+        RankingSource::Prr => q.papel.as_deref().unwrap_or("").trim().to_string(),
+        _ => q.papel.as_deref().unwrap_or("").trim().to_lowercase(),
+    };
+    let cache_key = CacheKey::Rankings {
+        source: source.as_str(),
+        ano: q.ano,
+        imposto: q.imposto.as_deref().unwrap_or("").trim().to_uppercase(),
+        papel: papel_key,
+        sede: q.sede.as_deref().unwrap_or("").trim().to_lowercase(),
+        cae: q.cae.as_deref().unwrap_or("").trim().to_string(),
+        pme: q.pme,
+        startup: q.startup.unwrap_or(false),
         limit,
-    );
+    };
     let filter = RankingFilter {
         source,
         ano: q.ano,
@@ -873,8 +922,46 @@ mod tests {
 
         let cache = ResponseCache::new(Duration::from_secs(60), 16);
         let fp1 = pool.current_fingerprint();
-        cache.insert("status".into(), fp1, Arc::from("{\"ok\":1}"));
-        assert_eq!(cache.get("status", fp1).as_deref(), Some("{\"ok\":1}"));
+        cache.insert(CacheKey::Status, fp1, fp1, Arc::from("{\"ok\":1}"));
+        assert_eq!(
+            cache.get(&CacheKey::Status, fp1).as_deref(),
+            Some("{\"ok\":1}")
+        );
+
+        // Chaves estruturadas não colidem com ':' nem confundem grafias distintas de sede ou papel PRR
+        let k_papel_colon = CacheKey::Rankings {
+            source: "bf",
+            ano: None,
+            imposto: String::new(),
+            papel: ":".into(),
+            sede: String::new(),
+            cae: String::new(),
+            pme: None,
+            startup: false,
+            limit: 20,
+        };
+        let k_sede_colon = CacheKey::Rankings {
+            source: "bf",
+            ano: None,
+            imposto: String::new(),
+            papel: String::new(),
+            sede: ":".into(),
+            cae: String::new(),
+            pme: None,
+            startup: false,
+            limit: 20,
+        };
+        assert_ne!(k_papel_colon, k_sede_colon);
+        assert_ne!(
+            CacheKey::RegionSummary {
+                sede: "Lisboa".into(),
+                top: 15
+            },
+            CacheKey::RegionSummary {
+                sede: "LISBOA".into(),
+                top: 15
+            }
+        );
 
         // Substitui ficheiro SQLite atomicamente (simula `nifrs update`) -> novo fingerprint
         let db_path_new = dir.join("test.sqlite.new");
@@ -891,7 +978,10 @@ mod tests {
 
         let fp2 = pool.current_fingerprint();
         assert_ne!(fp1, fp2);
-        assert_eq!(cache.get("status", fp2), None);
+        assert_eq!(cache.get(&CacheKey::Status, fp2), None);
+        // Resposta calculada sobre fp1 não pode ser publicada quando a geração atual já é fp2
+        cache.insert(CacheKey::Status, fp1, fp2, Arc::from("{\"stale\":true}"));
+        assert_eq!(cache.get(&CacheKey::Status, fp2), None);
         {
             let db = pool.checkout().unwrap();
             assert_eq!(db.sources_status().unwrap().total_entities, 2);

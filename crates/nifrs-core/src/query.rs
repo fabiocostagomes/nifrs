@@ -4092,11 +4092,11 @@ impl Database {
                 if let Some(raw_s) = sede.filter(|s| !s.trim().is_empty()) {
                     *raw_sedes_count.entry(raw_s).or_insert(0) += 1;
                 }
-                if let Some(c_str) = cae.as_deref()
-                    && c_str.len() >= 2
-                {
-                    let div = &c_str[..2];
-                    *caes_map.entry(div.to_string()).or_insert(0) += 1;
+                if let Some(c_str) = cae.as_deref() {
+                    let div: String = c_str.chars().take(2).collect();
+                    if div.chars().count() == 2 {
+                        *caes_map.entry(div).or_insert(0) += 1;
+                    }
                 }
             }
 
@@ -6536,6 +6536,17 @@ mod tests {
         assert_eq!(reg_p.correspondencia, "parcial");
         assert_eq!(reg_p.totais.total_entidades, 1);
         assert_eq!(reg_p.sede_canonica, "Vila Nova de Gaia");
+
+        // Garante ausência de panic quando `entidades.cae` contém texto UTF-8 multi-byte (ex.: "Não aplicável")
+        db.conn
+            .execute(
+                "INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais) VALUES ('500100144', 'pessoa_coletiva', 'UTF8 CAE SA', 'Não aplicável', 'Vila Nova de Gaia', 0, 'Portugal')",
+                [],
+            )
+            .unwrap();
+        let reg_utf8 = db.region_summary("Gaia", 5).unwrap();
+        assert_eq!(reg_utf8.totais.total_entidades, 2);
+        assert!(reg_utf8.top_caes.iter().any(|c| c.chave == "Nã"));
     }
 
     #[test]
