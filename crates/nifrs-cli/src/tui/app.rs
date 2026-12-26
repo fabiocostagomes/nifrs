@@ -18,6 +18,7 @@ pub enum DetailTab {
     Prr,
     Pt2030,
     Pt2020,
+    FundosUe,
     Base,
     Igf,
     BeneficiosFiscais,
@@ -26,11 +27,12 @@ pub enum DetailTab {
 }
 
 impl DetailTab {
-    pub const ALL: [DetailTab; 9] = [
+    pub const ALL: [DetailTab; 10] = [
         DetailTab::Resumo,
         DetailTab::Prr,
         DetailTab::Pt2030,
         DetailTab::Pt2020,
+        DetailTab::FundosUe,
         DetailTab::Base,
         DetailTab::Igf,
         DetailTab::BeneficiosFiscais,
@@ -48,11 +50,12 @@ impl DetailTab {
             Self::Prr => "2 PRR",
             Self::Pt2030 => "3 PT2030",
             Self::Pt2020 => "4 PT2020",
-            Self::Base => "5 BASE",
-            Self::Igf => "6 IGF",
-            Self::BeneficiosFiscais => "7 Benef. Fiscais",
-            Self::Analise => "8 Análise",
-            Self::Fontes => "9 Fontes",
+            Self::FundosUe => "5 Fundos UE",
+            Self::Base => "6 BASE",
+            Self::Igf => "7 IGF",
+            Self::BeneficiosFiscais => "8 Benef. Fiscais",
+            Self::Analise => "9 Análise",
+            Self::Fontes => "0 Fontes",
         }
     }
 
@@ -232,11 +235,12 @@ impl App {
             KeyCode::Char('2') => self.set_tab(DetailTab::Prr),
             KeyCode::Char('3') => self.set_tab(DetailTab::Pt2030),
             KeyCode::Char('4') => self.set_tab(DetailTab::Pt2020),
-            KeyCode::Char('5') => self.set_tab(DetailTab::Base),
-            KeyCode::Char('6') => self.set_tab(DetailTab::Igf),
-            KeyCode::Char('7') => self.set_tab(DetailTab::BeneficiosFiscais),
-            KeyCode::Char('8') => self.set_tab(DetailTab::Analise),
-            KeyCode::Char('9') => self.set_tab(DetailTab::Fontes),
+            KeyCode::Char('5') => self.set_tab(DetailTab::FundosUe),
+            KeyCode::Char('6') => self.set_tab(DetailTab::Base),
+            KeyCode::Char('7') => self.set_tab(DetailTab::Igf),
+            KeyCode::Char('8') => self.set_tab(DetailTab::BeneficiosFiscais),
+            KeyCode::Char('9') => self.set_tab(DetailTab::Analise),
+            KeyCode::Char('0') => self.set_tab(DetailTab::Fontes),
             KeyCode::Char('a') if self.tab == DetailTab::Base => {
                 self.base_role = match self.base_role {
                     BaseRoleFilter::Adjudicatario => BaseRoleFilter::Adjudicante,

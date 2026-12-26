@@ -46,6 +46,37 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         );
     }
 
+    if let Some(cons) = &profile.consignacao_irs {
+        let anos: Vec<String> = cons.anos_autorizados.iter().map(i64::to_string).collect();
+        let estado = if cons.ativo_ultimo_ano_disponivel {
+            format!("Autorizada ({})", cons.ultimo_ano)
+        } else {
+            format!("Histórico (último ano: {})", cons.ultimo_ano)
+        };
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "AT Consignação IRS/IVA",
+                &cons.ultimo_ano.to_string(),
+                "Entidade Autorizada",
+                "",
+                "",
+                "",
+                cons.ultima_atualizacao.as_deref().unwrap_or(""),
+                &estado,
+                &cons.designacao,
+                cons.localidade.as_deref().unwrap_or(""),
+                "",
+                "",
+                "",
+                "",
+                &format!("Anos: {}", anos.join(" ")),
+            ],
+        );
+    }
+
     for p in &profile.prr.projetos {
         push_csv_row(
             &mut out,
@@ -174,6 +205,65 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 "",
                 "",
                 &meta,
+            ],
+        );
+    }
+
+    for g in &profile.eu_fts.registos {
+        let mut meta = Vec::new();
+        if let Some(prog) = g.programa.as_deref() {
+            meta.push(format!("Programa: {prog}"));
+        }
+        if let Some(dept) = g.departamento.as_deref() {
+            meta.push(format!("Departamento: {dept}"));
+        }
+        if g.coordenador == Some(true) {
+            meta.push("Coordenador".to_string());
+        }
+        if g.nfpo == Some(true) {
+            meta.push("NFPO".to_string());
+        }
+        if g.ngo == Some(true) {
+            meta.push("NGO".to_string());
+        }
+        if let Some(cons) = g.montante_consumido {
+            meta.push(format!("Consumido: {cons:.2}"));
+        }
+        let loc_parts: Vec<&str> = [
+            g.cidade.as_deref(),
+            g.codigo_postal.as_deref(),
+            g.nuts2.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "EU FTS",
+                g.project_id
+                    .as_deref()
+                    .or(g.ref_compromisso_legal.as_deref())
+                    .unwrap_or(""),
+                if g.coordenador == Some(true) {
+                    "Coordenador"
+                } else {
+                    "Beneficiário"
+                },
+                "",
+                &opt_f64(g.montante_contratado.or(g.montante_estimado)),
+                &opt_f64(g.compromisso_total),
+                g.data_inicio.as_deref().unwrap_or(&g.ano.to_string()),
+                g.tipo_contrato.as_deref().unwrap_or(""),
+                g.assunto.as_deref().or(g.acronimo.as_deref()).unwrap_or(""),
+                &loc_parts.join(" / "),
+                "",
+                "",
+                "",
+                "",
+                &meta.join(" | "),
             ],
         );
     }

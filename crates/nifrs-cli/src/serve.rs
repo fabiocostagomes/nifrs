@@ -275,7 +275,7 @@ async fn search_entities(
             ApiError::new(
                 StatusCode::BAD_REQUEST,
                 format!(
-                    "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup"
+                    "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao"
                 ),
             )
         })?),
@@ -372,7 +372,7 @@ async fn rankings(
         ApiError::new(
             StatusCode::BAD_REQUEST,
             format!(
-                "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf"
+                "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, eu-fts, igf"
             ),
         )
     })?;

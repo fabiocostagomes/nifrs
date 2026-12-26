@@ -72,6 +72,29 @@ pub fn print_profile(p: &EntityProfile) {
             st.file_date.as_deref().unwrap_or("-")
         );
     }
+    if let Some(cons) = &p.consignacao_irs {
+        let min_y = cons
+            .anos_autorizados
+            .iter()
+            .min()
+            .copied()
+            .unwrap_or(cons.ultimo_ano);
+        let span = if min_y == cons.ultimo_ano {
+            format!("{}", cons.ultimo_ano)
+        } else {
+            format!("{min_y}–{}", cons.ultimo_ano)
+        };
+        let estado = if cons.ativo_ultimo_ano_disponivel {
+            format!("Autorizada ({})", cons.ultimo_ano)
+        } else {
+            format!("Histórico (último ano: {})", cons.ultimo_ano)
+        };
+        println!(
+            "Consignação IRS/IVA (AT): {} | {} ano(s) ({span})",
+            estado,
+            cons.anos_autorizados.len()
+        );
+    }
     println!("================================================================================");
 
     // PRR
@@ -168,6 +191,79 @@ pub fn print_profile(p: &EntityProfile) {
                 geo,
                 fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
                 op.estado.as_deref().unwrap_or("-"),
+            );
+        }
+    }
+
+    // EU FTS (Fundos Europeus de gestão direta)
+    if p.eu_fts.total_registos > 0 {
+        let fts = &p.eu_fts;
+        let years_label = if fts.anos_abrangidos.is_empty() {
+            String::new()
+        } else {
+            let min_y = fts.anos_abrangidos.iter().min().copied().unwrap_or(0);
+            let max_y = fts.anos_abrangidos.iter().max().copied().unwrap_or(0);
+            if min_y == max_y {
+                format!(" ({min_y})")
+            } else {
+                format!(" ({min_y}–{max_y})")
+            }
+        };
+        println!("\n[Fundos UE — EU FTS (Comissão Europeia){years_label}]");
+        println!(
+            "  Registos: {} ({} projetos) | contratado: {} | consumido: {}",
+            fts.total_registos,
+            fts.total_projetos_distintos,
+            fmt_eur(fts.montante_contratado_total),
+            fmt_eur(fts.montante_consumido_total),
+        );
+        if !fts.totais_por_programa.is_empty() {
+            let progs: Vec<String> = fts
+                .totais_por_programa
+                .iter()
+                .take(5)
+                .map(|pr| {
+                    format!(
+                        "{}: {} ({})",
+                        truncate(&pr.programa, 34),
+                        fmt_eur(pr.montante_contratado),
+                        pr.num_registos
+                    )
+                })
+                .collect();
+            println!("  Programas: {}", progs.join(" | "));
+        }
+        for g in &fts.registos {
+            let mut tags = Vec::new();
+            if g.coordenador == Some(true) {
+                tags.push("COORD");
+            }
+            if g.nfpo == Some(true) {
+                tags.push("NFPO");
+            }
+            if g.ngo == Some(true) {
+                tags.push("NGO");
+            }
+            let tag_str = if tags.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", tags.join(" · "))
+            };
+            let title = g
+                .acronimo
+                .as_deref()
+                .or(g.assunto.as_deref())
+                .or(g.programa.as_deref())
+                .unwrap_or("-");
+            let val = g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0);
+            println!(
+                "    - [{} | {}] {} | {} (consumido: {}){}",
+                g.ano,
+                truncate(g.programa.as_deref().unwrap_or("-"), 32),
+                truncate(title, 52),
+                fmt_eur(val),
+                fmt_eur(g.montante_consumido.unwrap_or(0.0)),
+                tag_str,
             );
         }
     }
@@ -431,7 +527,7 @@ pub fn print_profile(p: &EntityProfile) {
     }
 
     println!(
-        "\nFontes oficiais: dados.gov.pt & AT (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal, AT) | snapshot: {}",
+        "\nFontes oficiais: dados.gov.pt, AT & Comissão Europeia (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal, AT, EU FTS) | snapshot: {}",
         p.built_at.as_deref().unwrap_or("-")
     );
 }
@@ -445,6 +541,9 @@ pub fn print_search_hits(hits: &[SearchHit]) {
         let mut tags = Vec::new();
         if h.is_startup {
             tags.push("Startup".to_string());
+        }
+        if h.is_consignacao_irs {
+            tags.push("Consignação IRS".to_string());
         }
         if let Some(sede) = &h.sede {
             tags.push(sede.clone());
@@ -585,7 +684,7 @@ fn print_analytics_body(a: &EntityAnalytics, max_partners: usize) {
         max_partners,
     );
     print_partner_list(
-        "Principais Parceiros em Consórcios (PRR / PT2030 / PT2020)",
+        "Principais Parceiros em Consórcios (PRR / PT2030 / PT2020 / EU FTS)",
         &a.top_parceiros_consorcio,
         max_partners,
     );
@@ -701,6 +800,9 @@ pub fn print_comparison(items: &[CompareEntityItem]) {
                 if s.is_startup {
                     tags.push("Startup".to_string());
                 }
+                if s.is_consignacao_irs {
+                    tags.push("Consignação IRS".to_string());
+                }
                 let meta = if tags.is_empty() {
                     String::new()
                 } else {
@@ -716,6 +818,14 @@ pub fn print_comparison(items: &[CompareEntityItem]) {
                     fmt_eur(s.pt2020_quota_estimada_eur),
                     s.pt2020_operacoes_count,
                 );
+                if s.eu_fts_registos_count > 0 {
+                    println!(
+                        "  Fundos UE (FTS):  {:>16} ({:>3}) | Consumido UE: {:>16}",
+                        fmt_eur(s.eu_fts_contratado_eur),
+                        s.eu_fts_registos_count,
+                        fmt_eur(s.eu_fts_consumido_eur),
+                    );
+                }
                 println!(
                     "  BASE Adjudicat.:  {:>16} ({:>4}) | BASE Adjudic.: {:>16} ({:>4}) | Mod Δ: {:>14} ({:>3})",
                     fmt_eur(s.base_hist_adjudicatario_eur),
@@ -774,9 +884,9 @@ pub fn print_batch_table(rows: &[BatchEntityRow]) {
 
 pub fn format_batch_csv(rows: &[BatchEntityRow]) -> String {
     let mut out = String::from(
-        "nif,status,nome_principal,sede,cae,pme,startup,prr_beneficiario_final_eur,pt2030_fundo_aprovado_eur,pt2020_quota_estimada_eur,base_hist_adjudicatario_eur,base_hist_adjudicante_eur,base_mod_delta_preco_eur,base_anuncios_count,base_anuncios_preco_base_eur,igf_recebido_eur,bf_total_eur\n",
+        "nif,status,nome_principal,sede,cae,pme,startup,consignacao_irs,prr_beneficiario_final_eur,pt2030_fundo_aprovado_eur,pt2020_quota_estimada_eur,eu_fts_contratado_eur,base_hist_adjudicatario_eur,base_hist_adjudicante_eur,base_mod_delta_preco_eur,base_anuncios_count,base_anuncios_preco_base_eur,igf_recebido_eur,bf_total_eur\n",
     );
-    const NUM_COLS: [usize; 10] = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    const NUM_COLS: [usize; 11] = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 
     for r in rows {
         let cols: Vec<String> = match &r.summary {
@@ -790,9 +900,16 @@ pub fn format_batch_csv(rows: &[BatchEntityRow]) -> String {
                     .map(|v| if v { "true" } else { "false" }.to_string())
                     .unwrap_or_default(),
                 if s.is_startup { "true" } else { "false" }.to_string(),
+                if s.is_consignacao_irs {
+                    "true"
+                } else {
+                    "false"
+                }
+                .to_string(),
                 format!("{:.2}", s.prr_beneficiario_final_eur),
                 format!("{:.2}", s.pt2030_fundo_aprovado_eur),
                 format!("{:.2}", s.pt2020_quota_estimada_eur),
+                format!("{:.2}", s.eu_fts_contratado_eur),
                 format!("{:.2}", s.base_hist_adjudicatario_eur),
                 format!("{:.2}", s.base_hist_adjudicante_eur),
                 format!("{:.2}", s.base_mod_delta_preco_eur),
@@ -804,6 +921,8 @@ pub fn format_batch_csv(rows: &[BatchEntityRow]) -> String {
             None => vec![
                 r.nif.clone(),
                 r.status.as_str().to_string(),
+                String::new(),
+                String::new(),
                 String::new(),
                 String::new(),
                 String::new(),

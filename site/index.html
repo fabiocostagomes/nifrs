@@ -396,6 +396,7 @@
             <option value="prr">PRR</option>
             <option value="pt2030">PT2030</option>
             <option value="pt2020">PT2020 / MAR2020</option>
+            <option value="eu-fts">Fundos UE (EU FTS)</option>
             <option value="igf">Subvenções IGF</option>
           </select>
         </div>
@@ -481,7 +482,7 @@
       </button>
     </div>
     <div class="split">
-      <span>Dados de <a href="https://dados.gov.pt/" target="_blank" rel="noopener noreferrer">dados.gov.pt</a> e <a href="https://info.portaldasfinancas.gov.pt/pt/dgci/divulgacao/Area_Beneficios_Fiscais/Paginas/default.aspx" target="_blank" rel="noopener noreferrer">AT</a> · Apenas pessoas coletivas e entidades públicas</span>
+      <span>Dados de <a href="https://dados.gov.pt/" target="_blank" rel="noopener noreferrer">dados.gov.pt</a>, <a href="https://info.portaldasfinancas.gov.pt/pt/dgci/divulgacao/Area_Beneficios_Fiscais/Paginas/default.aspx" target="_blank" rel="noopener noreferrer">AT</a> e <a href="https://ec.europa.eu/budget/financial-transparency-system/" target="_blank" rel="noopener noreferrer">Comissão Europeia</a> · Apenas pessoas coletivas e entidades públicas</span>
       <span class="mono">Rust · MIT / Apache-2.0</span>
     </div>
   </footer>
@@ -494,7 +495,7 @@
     const apiBase = embedded ? "" : "http://127.0.0.1:8080";
     const demo = window.NIFRS_DEMO;
     const examples = [...document.querySelectorAll(".examples button")];
-    const views = ["Resumo", "PRR", "PT2030", "PT2020", "BASE", "IGF", "Benef. Fiscais", "Análise", "Fontes"];
+    const views = ["Resumo", "PRR", "PT2030", "PT2020", "Fundos UE", "BASE", "IGF", "Benef. Fiscais", "Análise", "Fontes"];
     const sourcesTab = views.length - 1;
     const kinds = {
       pessoa_coletiva: "Pessoa coletiva",
@@ -565,7 +566,9 @@
 
     function overview(p) {
       const { prr, pt2030: a, pt2020: b, portal_base: base, subvencoes: igf, startup } = p;
+      const fts = p.eu_fts || { total_registos: 0, total_projetos_distintos: 0, montante_contratado_total: 0, montante_consumido_total: 0, anos_abrangidos: [], totais_por_programa: [], registos: [] };
       const bf = p.beneficios_fiscais || { total_registos: 0, valor_total: 0, anos_abrangidos: [], totais_por_ano: [], totais_por_imposto: [], registos: [] };
+      const cons = p.consignacao_irs;
       const rows = [];
       function add(tab, title, metric, count, amount, sub = "") {
         const name = tab ? `<button data-tab="${tab}">${title}${arrow}</button>` : title;
@@ -579,27 +582,42 @@
         a.total_operacoes ? "Pago " + eur(a.entidade_fundo_pago_total) : "");
       add(3, "PT2020 / MAR2020", "Quota aprovada estimada", b.total_operacoes, b.apoio_aprovado_proporcional_estimado,
         b.total_operacoes ? "Executado " + eur(b.apoio_executado_proporcional_estimado) : "");
+      add(4, "Fundos UE", "EU FTS · Contratado", fts.total_registos, fts.montante_contratado_total,
+        fts.total_registos ? "Consumido " + eur(fts.montante_consumido_total) : "");
 
       const h = base.resumo_historico;
       const supplier = base.como_adjudicatario, buyer = base.como_adjudicante;
       function contracts(label, n1, v1, n2, v2) {
-        if (!n1 && !n2) add(4, "Portal BASE", label, 0);
-        if (n1) add(4, "Portal BASE", label + "<small>Adjudicatário</small>", n1, v1);
-        if (n2) add(4, "Portal BASE", label + "<small>Adjudicante</small>", n2, v2);
+        if (!n1 && !n2) add(5, "Portal BASE", label, 0);
+        if (n1) add(5, "Portal BASE", label + "<small>Adjudicatário</small>", n1, v1);
+        if (n2) add(5, "Portal BASE", label + "<small>Adjudicante</small>", n2, v2);
       }
       contracts("Histórico", h?.tot_adjudicatario, h?.tot_valor_adjudicatario, h?.tot_adjudicante, h?.tot_valor_adjudicante);
       contracts(`<span class="mono">${period()}</span>`, supplier.total_no_periodo, supplier.valor_total_contratos_no_periodo,
         buyer.total_no_periodo, buyer.valor_total_contratos_no_periodo);
-      add(5, "IGF", "Verbas recebidas", igf.total_recebidas, igf.valor_total_recebido);
-      if (igf.total_concedidas) add(5, "IGF", "Verbas concedidas", igf.total_concedidas, igf.valor_total_concedido);
+      add(6, "IGF", "Verbas recebidas", igf.total_recebidas, igf.valor_total_recebido);
+      if (igf.total_concedidas) add(6, "IGF", "Verbas concedidas", igf.total_concedidas, igf.valor_total_concedido);
       const bfYears = bf.anos_abrangidos?.length
         ? (bf.anos_abrangidos.length === 1 ? String(bf.anos_abrangidos[0]) : `${Math.min(...bf.anos_abrangidos)}–${Math.max(...bf.anos_abrangidos)}`)
         : "";
-      add(6, "Benefícios Fiscais", "AT · Art.º 15.º-A EBF" + (bfYears ? `<small class="mono">${esc(bfYears)}</small>` : ""),
+      add(7, "Benefícios Fiscais", "AT · Art.º 15.º-A EBF" + (bfYears ? `<small class="mono">${esc(bfYears)}</small>` : ""),
         bf.total_registos, bf.valor_total,
         bf.totais_por_imposto?.length ? bf.totais_por_imposto.map(i => esc(i.imposto)).join(", ") : "");
       rows.push(["Startup Portugal", startup ? esc(startup.estatuto) +
         (startup.file_date ? `<small><time>${esc(date(startup.file_date))}</time></small>` : "") : "Sem registo", startup ? "1" : "0", "—"]);
+      if (cons) {
+        const minY = Math.min(...cons.anos_autorizados);
+        const span = minY === cons.ultimo_ano ? String(cons.ultimo_ano) : `${minY}–${cons.ultimo_ano}`;
+        const stLabel = cons.ativo_ultimo_ano_disponivel
+          ? `Autorizada (${cons.ultimo_ano})`
+          : `Histórico (último: ${cons.ultimo_ano})`;
+        rows.push([
+          "Consignação IRS/IVA",
+          esc(stLabel) + `<small class="mono">${esc(span)}${cons.localidade ? " · " + esc(cons.localidade) : ""}</small>`,
+          num(cons.anos_autorizados.length),
+          "—"
+        ]);
+      }
 
       const aliases = p.nomes_alternativos;
       return table(["Fonte", "Indicador", "Registos", "Valor"], rows, [2, 3], "overview") +
@@ -663,6 +681,52 @@
           ["Operação · aprovado", eur(op.operacao_apoio_aprovado)],
           ["Operação · executado", eur(op.operacao_apoio_executado)]
         ], share(op)), p.total_operacoes);
+    }
+
+    function euFtsView(p) {
+      const fts = p.eu_fts || { total_registos: 0, total_projetos_distintos: 0, montante_contratado_total: 0, montante_consumido_total: 0, anos_abrangidos: [], totais_por_programa: [], registos: [] };
+      if (!fts.total_registos) return empty("Sem fundos europeus de gestão direta registados no EU FTS.");
+      const yearsSpan = fts.anos_abrangidos.length === 1
+        ? String(fts.anos_abrangidos[0])
+        : `${Math.min(...fts.anos_abrangidos)}–${Math.max(...fts.anos_abrangidos)}`;
+      let html = values([
+        ["Montante contratado", eur(fts.montante_contratado_total)],
+        ["Montante consumido", eur(fts.montante_consumido_total)],
+        ["Registos / Projetos", `${num(fts.total_registos)} / ${num(fts.total_projetos_distintos)}`],
+        ["Período", yearsSpan]
+      ]);
+      if (fts.totais_por_programa?.length) {
+        html += "<h3>Por programa europeu</h3>" + table(
+          ["Programa", "Registos", "Contratado", "Consumido"],
+          fts.totais_por_programa.map(pr => [esc(pr.programa), num(pr.num_registos), eur(pr.montante_contratado), eur(pr.montante_consumido)]),
+          [1, 2, 3]
+        );
+      }
+      return html + records("Projetos e contratos UE (EU FTS)", fts.registos, g => {
+        const val = g.montante_contratado ?? g.montante_estimado;
+        const extra = (g.coordenador ? tag("Coordenador") : "") +
+          (g.nfpo ? tag("NFPO") : "") +
+          (g.ngo ? tag("NGO") : "") +
+          dated(g.data_inicio, "Início") +
+          dated(g.data_fim, "Fim") +
+          (val != null ? `<strong>${eur(val)}</strong>` : "");
+        return record(
+          [g.ano, g.project_id || g.ref_compromisso_legal, g.programa].filter(Boolean).join(" · "),
+          g.acronimo || g.assunto,
+          [
+            g.acronimo && g.assunto && g.acronimo !== g.assunto ? g.assunto : "",
+            g.departamento,
+            g.tipo_contrato,
+            g.tipo_gestao,
+            [g.cidade, g.codigo_postal, g.nuts2].filter(Boolean).join(" · ")
+          ],
+          [
+            ["Contratado", eur(val)],
+            ["Consumido", eur(g.montante_consumido)]
+          ],
+          extra
+        );
+      }, fts.total_registos);
     }
 
     function baseView({ portal_base: b }) {
@@ -835,7 +899,7 @@
       html += renderSignals("Portal BASE · Adjudicante (Comprador)", a.base_como_adjudicante);
       html += renderPartners("Principais Compradores (Portal BASE)", a.top_compradores_base);
       html += renderPartners("Principais Fornecedores (Portal BASE)", a.top_fornecedores_base);
-      html += renderPartners("Parceiros em Consórcios (PRR / PT2030 / PT2020)", a.top_parceiros_consorcio);
+      html += renderPartners("Parceiros em Consórcios (PRR / PT2030 / PT2020 / EU FTS)", a.top_parceiros_consorcio);
       html += renderPartners("Principais Concedentes (Subvenções IGF)", a.top_concedentes_igf);
       return html;
     }
@@ -843,7 +907,7 @@
     function sourcesView() {
       const s = state.status;
       if (!s) return empty("Sem informação sobre as fontes.");
-      return `<h3>Fontes oficiais · dados.gov.pt &amp; AT</h3>
+      return `<h3>Fontes oficiais · dados.gov.pt, AT &amp; Comissão Europeia</h3>
         <p class="note">${num(s.sources.length)} fontes · ${num(s.total_entities)} entidades na base integral
         ${s.built_at ? " · Atualização <time>" + esc(date(s.built_at)) + "</time>" : ""}</p>` +
         table(["Fonte", "Licença", "Mantidas", "Filtro RGPD", "Órfãs"], s.sources.map(source => [
@@ -852,14 +916,15 @@
         ]), [2, 3, 4], "sources");
     }
 
-    const renderers = [overview, prrView, pt2030View, pt2020View, baseView, igfView, bfView, analyticsView, sourcesView];
+    const renderers = [overview, prrView, pt2030View, pt2020View, euFtsView, baseView, igfView, bfView, analyticsView, sourcesView];
     const tabs = views.map((label, index) => {
+      const key = index === 9 ? "0" : String(index + 1);
       const button = document.createElement("button");
       button.id = "view-" + index;
       button.setAttribute("role", "tab");
       button.setAttribute("aria-controls", "content");
-      button.setAttribute("aria-keyshortcuts", index + 1);
-      button.innerHTML = `<kbd aria-hidden="true">${index + 1}</kbd>${label}`;
+      button.setAttribute("aria-keyshortcuts", key);
+      button.innerHTML = `<kbd aria-hidden="true">${key}</kbd>${label}`;
       button.onclick = () => showTab(index, true);
       $("tabs").append(button);
       return button;
@@ -917,7 +982,8 @@
         $("meta").innerHTML = [
           esc(kinds[p.kind] || p.kind), esc(p.sede), p.cae && `<code>CAE ${esc(p.cae)}</code>`,
           p.pme == null ? "" : (p.pme ? "PME" : "Não PME"),
-          p.startup && `<span class="accent">${esc(p.startup.estatuto)}</span>`
+          p.startup && `<span class="accent">${esc(p.startup.estatuto)}</span>`,
+          p.consignacao_irs && `<span class="accent">${esc(p.consignacao_irs.ativo_ultimo_ano_disponivel ? `Consignação IRS/IVA (${p.consignacao_irs.ultimo_ano})` : `Consignação IRS/IVA (até ${p.consignacao_irs.ultimo_ano})`)}</span>`
         ].filter(Boolean).map(item => `<span>${item}</span>`).join("");
       }
       showTab(state.tab);
@@ -939,7 +1005,7 @@
         <li><button class="hit" data-nif="${esc(h.nif)}">
           <span class="split"><code>${esc(h.nif)}</code>${arrow}</span>
           <span class="hit-name">${esc(h.nome_principal)}</span>
-          <small>${join([h.sede, (h.is_startup || h.startup) && "Startup"])}</small>
+          <small>${join([h.sede, (h.is_startup || h.startup) && "Startup", (h.is_consignacao_irs || h.consignacao_irs) && "Consignação IRS"])}</small>
         </button></li>`).join("");
       $("results").scrollTop = 0;
     }
@@ -1134,6 +1200,9 @@
       } else if (/^[1-9]$/.test(event.key)) {
         event.preventDefault();
         showTab(Number(event.key) - 1, true);
+      } else if (event.key === "0" && tabs.length >= 10) {
+        event.preventDefault();
+        showTab(9, true);
       }
     });
 
@@ -1175,6 +1244,7 @@
     function profileToCompact(p) {
       const prrBf = (p.prr?.totais_por_papel || []).find(r => r.papel === "Beneficiário Final");
       const bf = p.beneficios_fiscais || { total_registos: 0, valor_total: 0 };
+      const fts = p.eu_fts || { total_registos: 0, montante_contratado_total: 0, montante_consumido_total: 0 };
       const mod = p.portal_base?.modificacoes || { total_modificacoes: 0, delta_preco_total: 0 };
       const an = p.portal_base?.anuncios || { total_anuncios: 0, preco_base_total: 0 };
       return {
@@ -1185,12 +1255,16 @@
         cae: p.cae,
         pme: p.pme,
         is_startup: !!p.startup,
+        is_consignacao_irs: !!p.consignacao_irs,
         prr_projetos_count: prrBf ? prrBf.num_projetos : 0,
         prr_beneficiario_final_eur: prrBf ? prrBf.valor_contratado : 0,
         pt2030_operacoes_count: p.pt2030?.total_operacoes || 0,
         pt2030_fundo_aprovado_eur: p.pt2030?.entidade_fundo_aprovado_total || 0,
         pt2020_operacoes_count: p.pt2020?.total_operacoes || 0,
         pt2020_quota_estimada_eur: p.pt2020?.apoio_aprovado_proporcional_estimado || 0,
+        eu_fts_registos_count: fts.total_registos || 0,
+        eu_fts_contratado_eur: fts.montante_contratado_total || 0,
+        eu_fts_consumido_eur: fts.montante_consumido_total || 0,
         base_hist_adjudicatario_count: p.portal_base?.resumo_historico?.tot_adjudicatario || 0,
         base_hist_adjudicatario_eur: p.portal_base?.resumo_historico?.tot_valor_adjudicatario || 0,
         base_hist_adjudicante_count: p.portal_base?.resumo_historico?.tot_adjudicante || 0,
@@ -1247,6 +1321,11 @@
         prr: ["Valor contratado PRR — Beneficiário Final (EUR)", (_p, c) => [c.prr_projetos_count, c.prr_beneficiario_final_eur]],
         pt2030: ["Fundo aprovado PT2030 (EUR)", (_p, c) => [c.pt2030_operacoes_count, c.pt2030_fundo_aprovado_eur]],
         pt2020: ["Quota proporcional estimada PT2020 (EUR)", (_p, c) => [c.pt2020_operacoes_count, c.pt2020_quota_estimada_eur]],
+        "eu-fts": ["Montante contratado em Fundos UE — EU FTS (EUR)", (p, c) => {
+          if (!anoNum) return [c.eu_fts_registos_count, c.eu_fts_contratado_eur];
+          const regs = (p.eu_fts?.registos || []).filter(r => Number(r.ano) === anoNum);
+          return [regs.length, regs.reduce((s, r) => s + (Number(r.montante_contratado ?? r.montante_estimado) || 0), 0)];
+        }],
         igf: ["Subvenções recebidas IGF (EUR)", (p, c) => {
           if (!anoNum) return [c.igf_recebido_count, c.igf_recebido_eur];
           const regs = (p.subvencoes?.recebidas || []).filter(r => Number(r.ano) === anoNum);
@@ -1408,10 +1487,11 @@
         const val = (it, fn) => it.summary ? fn(it.summary) : "—";
         const metricRows = [
           ["Sede / CAE", ...items.map(it => val(it, s => join([s.sede, s.cae && "CAE " + s.cae]) || "—"))],
-          ["PME / Startup", ...items.map(it => val(it, s => join([s.pme == null ? "" : (s.pme ? "PME" : "Não PME"), s.is_startup && "Startup"]) || "—"))],
+          ["PME / Startup / IRS", ...items.map(it => val(it, s => join([s.pme == null ? "" : (s.pme ? "PME" : "Não PME"), s.is_startup && "Startup", s.is_consignacao_irs && "Consignação IRS"]) || "—"))],
           ["PRR (Benef. Final)", ...items.map(it => val(it, s => `${eur(s.prr_beneficiario_final_eur)}<small>${num(s.prr_projetos_count)} proj.</small>`))],
           ["PT2030 (Fundo aprovado)", ...items.map(it => val(it, s => `${eur(s.pt2030_fundo_aprovado_eur)}<small>${num(s.pt2030_operacoes_count)} op.</small>`))],
           ["PT2020 (Quota estimada)", ...items.map(it => val(it, s => `${eur(s.pt2020_quota_estimada_eur)}<small>${num(s.pt2020_operacoes_count)} op.</small>`))],
+          ["Fundos UE (EU FTS)", ...items.map(it => val(it, s => `${eur(s.eu_fts_contratado_eur)}<small>${num(s.eu_fts_registos_count)} reg.</small>`))],
           ["BASE (Adjudicatário)", ...items.map(it => val(it, s => `${eur(s.base_hist_adjudicatario_eur)}<small>${num(s.base_hist_adjudicatario_count)} contr.</small>`))],
           ["BASE (Adjudicante)", ...items.map(it => val(it, s => `${eur(s.base_hist_adjudicante_eur)}<small>${num(s.base_hist_adjudicante_count)} contr.</small>`))],
           ["BASE (Derrapagem mod.)", ...items.map(it => val(it, s => `${eur(s.base_mod_delta_preco_eur)}<small>${num(s.base_mod_count)} mod.</small>`))],

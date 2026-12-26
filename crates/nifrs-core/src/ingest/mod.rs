@@ -1,6 +1,8 @@
 pub mod at_bf;
+pub mod at_consignacao;
 pub mod base;
 pub mod common;
+pub mod eu_fts;
 pub mod igf;
 pub mod prr;
 pub mod pt2020;
@@ -15,11 +17,11 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{
-    ResolvedResource, at_bf_url_and_filename, build_resolved, fetch_dataset,
-    is_explicit_open_license, pick_resource, slugs,
+    ResolvedResource, at_bf_url_and_filename, at_consignacao_url_and_filename, build_resolved,
+    eu_fts_url_and_filename, fetch_dataset, is_explicit_open_license, pick_resource, slugs,
 };
 use crate::error::Result;
-use crate::http::{DadosGovClient, sha256_file};
+use crate::http::{DadosGovClient, RemoteMetadata, sha256_file};
 use crate::ingest::common::{IngestStats, record_source_sync};
 use crate::schema::{compact_database, finalize_canonical_and_fts, init_schema};
 
@@ -36,6 +38,10 @@ pub struct BuildOptions {
     pub igf_years: Vec<u16>,
     /// Anos de Benefícios Fiscais da AT a incluir (default: 2019..=2025; suporta também 2015..=2018).
     pub bf_years: Vec<u16>,
+    /// Anos do EU Financial Transparency System (FTS) a incluir (default: 2019..=2025; suporta 2007..=2025).
+    pub eu_fts_years: Vec<u16>,
+    /// Anos da lista AT de Consignação IRS/IVA a incluir (default: 2015..=2025).
+    pub consignacao_years: Vec<u16>,
     /// Se `true`, exclui datasets cuja licença na API seja `notspecified`.
     pub only_explicit_licenses: bool,
 }
@@ -49,6 +55,8 @@ impl Default for BuildOptions {
             base_years: vec![2024, 2025, 2026],
             igf_years: vec![2020, 2021, 2022, 2023, 2024, 2025],
             bf_years: vec![2019, 2020, 2021, 2022, 2023, 2024, 2025],
+            eu_fts_years: vec![2019, 2020, 2021, 2022, 2023, 2024, 2025],
+            consignacao_years: (2015..=2025).collect(),
             only_explicit_licenses: false,
         }
     }
@@ -86,6 +94,8 @@ enum SourceJob {
     IgfSubvencoes(u16),
     IgfDoacoes(u16),
     AtBeneficiosFiscais(u16),
+    EuFts(u16),
+    AtConsignacao(u16),
 }
 
 struct PlannedFile {
@@ -174,6 +184,10 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
             SourceJob::AtBeneficiosFiscais(year) => {
                 at_bf::ingest_at_beneficios_xlsx(&mut conn, &item.path, year)?
             }
+            SourceJob::EuFts(year) => eu_fts::ingest_eu_fts_csv(&mut conn, &item.path, year)?,
+            SourceJob::AtConsignacao(year) => {
+                at_consignacao::ingest_at_consignacao_excel(&mut conn, &item.path, year)?
+            }
         };
 
         eprintln!(
@@ -218,6 +232,7 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
 
 fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
     let client = DadosGovClient::new()?;
+    let ext_client = DadosGovClient::new_external()?;
     let mut out = Vec::new();
 
     let mut push_res = |job: SourceJob, meta: ResolvedResource| -> Result<()> {
@@ -230,18 +245,13 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         }
         let dest = opts.cache_dir.join(&meta.local_filename);
         let meta_path = cache_validator_path(&dest);
-        let size_ok = meta
-            .filesize
-            .and_then(|sz| fs::metadata(&dest).ok().map(|m| m.len() == sz))
-            .unwrap_or(false);
-        let version_ok = match meta.last_modified.as_deref() {
-            Some(remote_lm) => fs::read_to_string(&meta_path)
-                .ok()
-                .map(|saved| saved.trim() == remote_lm.trim())
-                .unwrap_or(false),
-            None => true,
-        };
-        let cache_hit = size_ok && version_ok;
+        let cache_hit = is_cache_valid(
+            &dest,
+            &meta_path,
+            meta.filesize,
+            meta.last_modified.as_deref(),
+            meta.etag.as_deref(),
+        );
         let sha256 = if cache_hit {
             eprintln!(
                 "==> Cache válido [{}] -> {}",
@@ -256,11 +266,11 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
                 dest.display()
             );
             let hash = client.download_file(&meta.resource_url, &dest)?;
-            if let Some(remote_lm) = meta.last_modified.as_deref() {
-                let _ = fs::write(&meta_path, remote_lm.trim());
-            } else {
-                let _ = fs::remove_file(&meta_path);
-            }
+            write_cache_validator(
+                &meta_path,
+                meta.last_modified.as_deref(),
+                meta.etag.as_deref(),
+            );
             hash
         };
         out.push(PlannedFile {
@@ -503,13 +513,14 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
             eprintln!("==> Aviso: ano {year} não suportado para Benefícios Fiscais da AT.");
             continue;
         };
-        let (filesize, last_modified) = client.head_metadata(&url).unwrap_or((None, None));
         let remote_title = url
             .rsplit('/')
             .next()
             .unwrap_or(&local_filename)
             .to_string();
-        push_res(
+        if let Some(planned) = resolve_secondary_url(
+            &ext_client,
+            opts,
             SourceJob::AtBeneficiosFiscais(year),
             ResolvedResource {
                 fonte_key: format!("at_beneficios_fiscais_{year}"),
@@ -518,14 +529,205 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
                 resource_title: remote_title,
                 resource_url: url,
                 license: "cc-by".to_string(),
-                last_modified,
-                filesize,
+                last_modified: None,
+                etag: None,
+                filesize: None,
                 local_filename,
             },
-        )?;
+        )? {
+            out.push(planned);
+        }
+    }
+
+    // 8. EU Financial Transparency System (FTS — Comissão Europeia)
+    for year in dedup_years(&opts.eu_fts_years) {
+        let Some((url, local_filename)) = eu_fts_url_and_filename(year) else {
+            eprintln!("==> Aviso: ano {year} não suportado para EU FTS.");
+            continue;
+        };
+        let remote_title = url
+            .rsplit('/')
+            .next()
+            .unwrap_or(&local_filename)
+            .to_string();
+        if let Some(planned) = resolve_secondary_url(
+            &ext_client,
+            opts,
+            SourceJob::EuFts(year),
+            ResolvedResource {
+                fonte_key: format!("eu_fts_{year}"),
+                entidade_oficial: "Comissão Europeia (EU FTS)".to_string(),
+                dataset_slug: format!("eu-fts-{year}"),
+                resource_title: remote_title,
+                resource_url: url,
+                license: "cc-by-4.0".to_string(),
+                last_modified: None,
+                etag: None,
+                filesize: None,
+                local_filename,
+            },
+        )? {
+            out.push(planned);
+        }
+    }
+
+    // 9. AT — Entidades Autorizadas à Consignação de IRS/IVA
+    for year in dedup_years(&opts.consignacao_years) {
+        let Some((url, local_filename)) = at_consignacao_url_and_filename(year) else {
+            eprintln!("==> Aviso: ano {year} não suportado para AT Consignação IRS/IVA.");
+            continue;
+        };
+        let remote_title = url
+            .rsplit('/')
+            .next()
+            .unwrap_or(&local_filename)
+            .to_string();
+        if let Some(planned) = resolve_secondary_url(
+            &ext_client,
+            opts,
+            SourceJob::AtConsignacao(year),
+            ResolvedResource {
+                fonte_key: format!("at_consignacao_{year}"),
+                entidade_oficial: "Autoridade Tributária e Aduaneira (AT)".to_string(),
+                dataset_slug: format!("at-consignacao-irs-{year}"),
+                resource_title: remote_title,
+                resource_url: url,
+                license: "other-pd".to_string(),
+                last_modified: None,
+                etag: None,
+                filesize: None,
+                local_filename,
+            },
+        )? {
+            out.push(planned);
+        }
     }
 
     Ok(out)
+}
+
+/// Resolve uma fonte secundária externa via HTTP `HEAD` (`ETag` / `Last-Modified` / `Content-Length`)
+/// com cache `.meta` incremental e fallback resiliente para o ficheiro local já em cache caso o portal
+/// externo falhe temporariamente durante a sincronização.
+fn resolve_secondary_url(
+    client: &DadosGovClient,
+    opts: &BuildOptions,
+    job: SourceJob,
+    mut meta: ResolvedResource,
+) -> Result<Option<PlannedFile>> {
+    if opts.only_explicit_licenses && !is_explicit_open_license(&meta.license) {
+        eprintln!(
+            "==> A ignorar [{}] (licença '{}' excluída por --only-explicit-licenses)",
+            meta.fonte_key, meta.license
+        );
+        return Ok(None);
+    }
+
+    let dest = opts.cache_dir.join(&meta.local_filename);
+    let meta_path = cache_validator_path(&dest);
+    let has_non_empty_cache = fs::metadata(&dest).ok().is_some_and(|m| m.len() > 0);
+
+    let restore_cached_meta = |meta: &mut ResolvedResource| {
+        let saved = read_cache_validator(&meta_path);
+        meta.last_modified = saved.as_ref().and_then(|s| s.last_modified.clone());
+        meta.etag = saved.as_ref().and_then(|s| s.etag.clone());
+        meta.filesize = fs::metadata(&dest).ok().map(|m| m.len());
+    };
+
+    let remote_opt: Option<RemoteMetadata> = match client.head_validators(&meta.resource_url) {
+        Ok(Some(remote)) => Some(remote),
+        Ok(None) => {
+            eprintln!(
+                "==> Recurso não disponível remotamente (404) [{}] — a ignorar.",
+                meta.fonte_key
+            );
+            return Ok(None);
+        }
+        Err(err) => {
+            if has_non_empty_cache {
+                eprintln!(
+                    "==> Aviso: falha ao contactar [{}] ({err}) — a reutilizar cache local {}.",
+                    meta.fonte_key,
+                    dest.display()
+                );
+                restore_cached_meta(&mut meta);
+                let sha256 = sha256_file(&dest)?;
+                return Ok(Some(PlannedFile {
+                    job,
+                    meta,
+                    path: dest,
+                    sha256,
+                }));
+            }
+            eprintln!(
+                "==> Aviso: HEAD falhou para [{}] ({err}) — a tentar descarregar diretamente.",
+                meta.fonte_key
+            );
+            None
+        }
+    };
+
+    if let Some(remote) = remote_opt {
+        meta.filesize = remote.content_length;
+        meta.last_modified = remote.last_modified;
+        meta.etag = remote.etag;
+    }
+
+    let cache_hit = is_cache_valid(
+        &dest,
+        &meta_path,
+        meta.filesize,
+        meta.last_modified.as_deref(),
+        meta.etag.as_deref(),
+    );
+
+    let sha256 = if cache_hit {
+        eprintln!(
+            "==> Cache válido [{}] -> {}",
+            meta.fonte_key,
+            dest.display()
+        );
+        sha256_file(&dest)?
+    } else {
+        eprintln!(
+            "==> A descarregar [{}] -> {}",
+            meta.fonte_key,
+            dest.display()
+        );
+        match client.download_file(&meta.resource_url, &dest) {
+            Ok(hash) => {
+                write_cache_validator(
+                    &meta_path,
+                    meta.last_modified.as_deref(),
+                    meta.etag.as_deref(),
+                );
+                hash
+            }
+            Err(err) if has_non_empty_cache => {
+                eprintln!(
+                    "==> Aviso: download falhou para [{}] ({err}) — a reutilizar cache local {}.",
+                    meta.fonte_key,
+                    dest.display()
+                );
+                restore_cached_meta(&mut meta);
+                sha256_file(&dest)?
+            }
+            Err(err) => {
+                eprintln!(
+                    "==> Aviso: download falhou para fonte secundária [{}] ({err}) e sem cache local — a ignorar.",
+                    meta.fonte_key
+                );
+                return Ok(None);
+            }
+        }
+    };
+
+    Ok(Some(PlannedFile {
+        job,
+        meta,
+        path: dest,
+        sha256,
+    }))
 }
 
 /// Resolve ficheiros já existentes em `cache_dir` (modo offline / reprodutível sem rede).
@@ -558,6 +760,7 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
                 resource_url: format!("https://dados.gov.pt/pt/datasets/{slug}/"),
                 license: license.to_string(),
                 last_modified: None,
+                etag: None,
                 filesize: None,
                 local_filename: filename.to_string(),
             },
@@ -758,6 +961,87 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
                 resource_url: url,
                 license: "cc-by".to_string(),
                 last_modified: None,
+                etag: None,
+                filesize: None,
+                local_filename: chosen_filename,
+            },
+            path,
+            sha256,
+        });
+    }
+
+    for year in dedup_years(&opts.eu_fts_years) {
+        let Some((url, local_filename)) = eu_fts_url_and_filename(year) else {
+            continue;
+        };
+        let remote_name = url
+            .rsplit('/')
+            .next()
+            .unwrap_or(&local_filename)
+            .to_string();
+        let chosen_filename = if dir.join(&local_filename).is_file() {
+            local_filename
+        } else if dir.join(&remote_name).is_file() {
+            remote_name.clone()
+        } else {
+            continue;
+        };
+        if opts.only_explicit_licenses && !is_explicit_open_license("cc-by-4.0") {
+            continue;
+        }
+        let path = dir.join(&chosen_filename);
+        let sha256 = sha256_file(&path)?;
+        out.push(PlannedFile {
+            job: SourceJob::EuFts(year),
+            meta: ResolvedResource {
+                fonte_key: format!("eu_fts_{year}"),
+                entidade_oficial: "Comissão Europeia (EU FTS)".to_string(),
+                dataset_slug: format!("eu-fts-{year}"),
+                resource_title: remote_name,
+                resource_url: url,
+                license: "cc-by-4.0".to_string(),
+                last_modified: None,
+                etag: None,
+                filesize: None,
+                local_filename: chosen_filename,
+            },
+            path,
+            sha256,
+        });
+    }
+
+    for year in dedup_years(&opts.consignacao_years) {
+        let Some((url, local_filename)) = at_consignacao_url_and_filename(year) else {
+            continue;
+        };
+        let remote_name = url
+            .rsplit('/')
+            .next()
+            .unwrap_or(&local_filename)
+            .to_string();
+        let chosen_filename = if dir.join(&local_filename).is_file() {
+            local_filename
+        } else if dir.join(&remote_name).is_file() {
+            remote_name.clone()
+        } else {
+            continue;
+        };
+        if opts.only_explicit_licenses && !is_explicit_open_license("other-pd") {
+            continue;
+        }
+        let path = dir.join(&chosen_filename);
+        let sha256 = sha256_file(&path)?;
+        out.push(PlannedFile {
+            job: SourceJob::AtConsignacao(year),
+            meta: ResolvedResource {
+                fonte_key: format!("at_consignacao_{year}"),
+                entidade_oficial: "Autoridade Tributária e Aduaneira (AT)".to_string(),
+                dataset_slug: format!("at-consignacao-irs-{year}"),
+                resource_title: remote_name,
+                resource_url: url,
+                license: "other-pd".to_string(),
+                last_modified: None,
+                etag: None,
                 filesize: None,
                 local_filename: chosen_filename,
             },
@@ -786,11 +1070,106 @@ fn dedup_years(years: &[u16]) -> Vec<u16> {
     out
 }
 
-/// Caminho do ficheiro sidecar `.meta` que guarda o validador remoto (`Last-Modified`) da cache local.
+/// Caminho do ficheiro sidecar `.meta` que guarda validadores remotos (`ETag` / `Last-Modified`).
 fn cache_validator_path(dest: &Path) -> PathBuf {
     let mut os = dest.as_os_str().to_os_string();
     os.push(".meta");
     PathBuf::from(os)
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct CacheValidator {
+    #[serde(default)]
+    last_modified: Option<String>,
+    #[serde(default)]
+    etag: Option<String>,
+}
+
+/// Lê o ficheiro sidecar `.meta`, com retrocompatibilidade total para ficheiros legados em texto simples
+/// (que guardavam apenas a string `Last-Modified`).
+fn read_cache_validator(meta_path: &Path) -> Option<CacheValidator> {
+    let raw = fs::read_to_string(meta_path).ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with('{')
+        && let Ok(parsed) = serde_json::from_str::<CacheValidator>(trimmed)
+    {
+        return Some(parsed);
+    }
+    Some(CacheValidator {
+        last_modified: Some(trimmed.to_string()),
+        etag: None,
+    })
+}
+
+fn write_cache_validator(meta_path: &Path, last_modified: Option<&str>, etag: Option<&str>) {
+    let lm = last_modified
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let et = etag
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if lm.is_none() && et.is_none() {
+        let _ = fs::remove_file(meta_path);
+        return;
+    }
+    let val = CacheValidator {
+        last_modified: lm,
+        etag: et,
+    };
+    if let Ok(json) = serde_json::to_string(&val) {
+        let _ = fs::write(meta_path, json);
+    }
+}
+
+fn is_cache_valid(
+    dest: &Path,
+    meta_path: &Path,
+    remote_size: Option<u64>,
+    remote_lm: Option<&str>,
+    remote_etag: Option<&str>,
+) -> bool {
+    let Ok(fmeta) = fs::metadata(dest) else {
+        return false;
+    };
+    if fmeta.len() == 0 {
+        return false;
+    }
+    if let Some(sz) = remote_size
+        && fmeta.len() != sz
+    {
+        return false;
+    }
+
+    let remote_etag = remote_etag.map(str::trim).filter(|s| !s.is_empty());
+    let remote_lm = remote_lm.map(str::trim).filter(|s| !s.is_empty());
+
+    if remote_etag.is_none() && remote_lm.is_none() {
+        return remote_size.is_some();
+    }
+
+    let Some(saved) = read_cache_validator(meta_path) else {
+        return false;
+    };
+
+    let saved_etag = saved
+        .etag
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let (Some(re), Some(se)) = (remote_etag, saved_etag) {
+        return re == se;
+    }
+    if let Some(rlm) = remote_lm
+        && saved.last_modified.as_deref().map(str::trim) == Some(rlm)
+    {
+        return true;
+    }
+    false
 }
 
 #[cfg(test)]
@@ -803,5 +1182,63 @@ mod tests {
             dedup_years(&[2025, 2024, 2025, 2023, 2024]),
             vec![2025, 2024, 2023]
         );
+    }
+
+    #[test]
+    fn cache_validator_supports_etag_last_modified_and_legacy_plaintext() {
+        let dir = std::env::temp_dir().join(format!("nifrs_meta_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.csv");
+        let meta = cache_validator_path(&file);
+        fs::write(&file, b"1234567890").unwrap();
+
+        // Legado texto simples (apenas Last-Modified)
+        fs::write(&meta, "Fri, 18 Dec 2026 14:08:05 GMT").unwrap();
+        assert!(is_cache_valid(
+            &file,
+            &meta,
+            Some(10),
+            Some("Fri, 18 Dec 2026 14:08:05 GMT"),
+            None
+        ));
+        assert!(!is_cache_valid(
+            &file,
+            &meta,
+            Some(11),
+            Some("Fri, 18 Dec 2026 14:08:05 GMT"),
+            None
+        ));
+
+        // JSON com ETag + Last-Modified
+        write_cache_validator(
+            &meta,
+            Some("Fri, 18 Dec 2026 14:08:05 GMT"),
+            Some("\"abc-123\""),
+        );
+        assert!(is_cache_valid(
+            &file,
+            &meta,
+            Some(10),
+            None,
+            Some("\"abc-123\"")
+        ));
+        assert!(!is_cache_valid(
+            &file,
+            &meta,
+            Some(10),
+            Some("Sat, 19 Dec 2026 00:00:00 GMT"),
+            Some("\"def-456\"")
+        ));
+        // ETag divergente invalida mesmo quando Last-Modified e tamanho coincidem
+        assert!(!is_cache_valid(
+            &file,
+            &meta,
+            Some(10),
+            Some("Fri, 18 Dec 2026 14:08:05 GMT"),
+            Some("\"def-456\"")
+        ));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
