@@ -283,3 +283,56 @@ pub fn fetch_gleif_latest(client: &DadosGovClient) -> Result<GleifGoldenCopyInfo
         rr_size: rr_csv.and_then(|r| r.size),
     })
 }
+
+/// Metadados do Domínio 169 da BPstat API (Banco de Portugal — Central de Balanços).
+pub const BPSTAT_DOMAIN_169_META_URL: &str =
+    "https://bpstat.bportugal.pt/data/v1/domains/169/?lang=PT";
+/// Dataset de indicadores económico-financeiros anuais das empresas (Domain 169).
+pub const BPSTAT_D169_INDICATORS_URL: &str = "https://bpstat.bportugal.pt/data/v1/domains/169/datasets/626d05f424a651dac45b8f81f6150ffd/?lang=PT&page_size=100";
+/// Dataset de rubricas anuais de Balanço/DR das empresas (Domain 169, Milhares €).
+pub const BPSTAT_D169_RUBRICAS_URL: &str = "https://bpstat.bportugal.pt/data/v1/domains/169/datasets/ff99fb59e7ab2b6801a86a2e089721dc/?lang=PT&page_size=100";
+
+/// Indicadores oficiais de Finanças Municipais do INE (NUTS 2024, `2021–2025`, licença `cc-by`).
+/// Cada tuplo é `(varcd, slug_dados_gov, local_filename)`.
+pub const INE_FINANCAS_MUNICIPAIS_SERIES: &[(&str, &str, &str)] = &[
+    (
+        "0013908",
+        "receitas-eur-das-camaras-municipais-1",
+        "ine_financas_0013908.json",
+    ),
+    (
+        "0013909",
+        "despesas-eur-das-camaras-municipais-1",
+        "ine_financas_0013909.json",
+    ),
+    (
+        "0013902",
+        "proporcao-de-receitas-proprias-no-total-de-receitas-das-camaras-municipais",
+        "ine_financas_0013902.json",
+    ),
+    (
+        "0013906",
+        "proporcao-de-despesas-com-pessoal-no-total-de-despesas-das-camaras-municipais-1",
+        "ine_financas_0013906.json",
+    ),
+    (
+        "0013900",
+        "relacao-entre-receitas-e-despesas-das-operacoes-nao-financeiras-das-camaras-municipais-1",
+        "ine_financas_0013900.json",
+    ),
+    (
+        "0013903",
+        "proporcao-dos-impostos-nas-receitas-das-operacoes-nao-financeiras-das-camaras-municipais-1",
+        "ine_financas_0013903.json",
+    ),
+    (
+        "0013899",
+        "receitas-das-operacoes-nao-financeiras-das-camaras-municipais-por-habitante-eur-hab-1",
+        "ine_financas_0013899.json",
+    ),
+];
+
+/// Devolve o URL oficial da API JSON multi-ano (`Dim1=T`) do INE para um `varcd`.
+pub fn ine_json_indicator_url(varcd: &str) -> String {
+    format!("https://www.ine.pt/ine/json_indicador/pindica.jsp?op=2&varcd={varcd}&Dim1=T&lang=PT")
+}

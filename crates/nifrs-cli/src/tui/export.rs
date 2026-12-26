@@ -157,6 +157,46 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         }
     }
 
+    if let Some(fm) = &profile.financas_municipais {
+        for y in &fm.evolucao_anual {
+            let mut meta = Vec::new();
+            if let Some(v) = y.receitas_proprias_pct {
+                meta.push(format!("Receitas próprias: {v:.1}%"));
+            }
+            if let Some(v) = y.despesas_pessoal_pct {
+                meta.push(format!("Despesas pessoal: {v:.1}%"));
+            }
+            if let Some(v) = y.racio_rec_desp_nf_pct {
+                meta.push(format!("Rácio NF: {v:.1}%"));
+            }
+            if let Some(v) = y.receita_nf_por_habitante_eur {
+                meta.push(format!("Rec./hab.: {v:.2}"));
+            }
+            push_csv_row(
+                &mut out,
+                &[
+                    nif,
+                    ent,
+                    "INE Finanças Municipais",
+                    &fm.dico,
+                    "Município",
+                    &opt_f64(y.receitas_proprias_pct),
+                    &opt_f64(y.receitas_total_eur),
+                    &opt_f64(y.despesas_total_eur),
+                    &y.ano.to_string(),
+                    "Execução Orçamental",
+                    &fm.municipio_nome,
+                    &fm.municipio_nome,
+                    "",
+                    "",
+                    "",
+                    "",
+                    &meta.join(" | "),
+                ],
+            );
+        }
+    }
+
     for p in &profile.prr.projetos {
         push_csv_row(
             &mut out,

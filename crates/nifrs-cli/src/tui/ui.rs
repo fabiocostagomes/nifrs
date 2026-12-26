@@ -417,6 +417,40 @@ fn build_resumo_lines(p: &EntityProfile) -> Vec<Line<'static>> {
         lines.push(Line::from(""));
     }
 
+    if let Some(fm) = &p.financas_municipais {
+        let u = &fm.ultimo;
+        lines.push(section_header("Finanças Municipais — INE"));
+        lines.push(Line::from(format!(
+            "  {} (DICO {} · {}) | Receitas: {} | Despesas: {}",
+            fm.municipio_nome,
+            fm.dico,
+            fm.ultimo_ano,
+            u.receitas_total_eur
+                .map(fmt_eur)
+                .unwrap_or_else(|| "-".into()),
+            u.despesas_total_eur
+                .map(fmt_eur)
+                .unwrap_or_else(|| "-".into()),
+        )));
+        let mut r_parts = Vec::new();
+        if let Some(v) = u.receitas_proprias_pct {
+            r_parts.push(format!("Rec. próprias: {v:.1}%"));
+        }
+        if let Some(v) = u.despesas_pessoal_pct {
+            r_parts.push(format!("Pessoal: {v:.1}%"));
+        }
+        if let Some(v) = u.racio_rec_desp_nf_pct {
+            r_parts.push(format!("Rec./Desp. NF: {v:.1}%"));
+        }
+        if let Some(v) = u.receita_nf_por_habitante_eur {
+            r_parts.push(format!("Rec./hab.: {}", fmt_eur(v)));
+        }
+        if !r_parts.is_empty() {
+            lines.push(Line::from(format!("  {}", r_parts.join(" | "))));
+        }
+        lines.push(Line::from(""));
+    }
+
     // PRR
     lines.push(section_header("PRR — Recuperar Portugal"));
     if p.prr.totais_por_papel.is_empty() && p.prr.contratualizacao.is_empty() {
@@ -1430,7 +1464,7 @@ fn build_bf_lines(p: &EntityProfile) -> Vec<Line<'static>> {
 fn build_analise_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     let a = &p.analise;
     let mut lines = vec![section_header("Análise de Contratação & Rede de Parceiros")];
-    if a.is_empty() {
+    if a.is_empty() && p.financas_municipais.is_none() {
         lines.push(Line::from(Span::styled(
             "Sem indicadores de contratação BASE nem relações de parceiros suficientes.",
             Style::default().fg(Color::DarkGray),
@@ -1617,6 +1651,100 @@ fn build_analise_lines(p: &EntityProfile) -> Vec<Line<'static>> {
         lines.push(Line::from(""));
     }
 
+    if let Some(bm) = &a.benchmark_setor {
+        let s = &bm.setor;
+        let nat = bm.media_nacional_snf.as_ref();
+        lines.push(section_header(
+            "Benchmark do Setor (Banco de Portugal · CAE)",
+        ));
+        lines.push(Line::from(format!(
+            "  {} (CAE {} · ano {} · {} empresas)",
+            bm.setor_nome,
+            bm.cae_entidade,
+            bm.ano,
+            s.num_empresas
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "-".into()),
+        )));
+        let fmt_cmp = |lbl: &str, v: Option<f64>, nv: Option<f64>| -> Option<String> {
+            let val = v?;
+            match nv {
+                Some(n) => Some(format!("{lbl}: {val:.1}% (SNF {n:.1}%)")),
+                None => Some(format!("{lbl}: {val:.1}%")),
+            }
+        };
+        let row1: Vec<String> = [
+            fmt_cmp(
+                "Margem EBITDA",
+                s.margem_ebitda_pct,
+                nat.and_then(|n| n.margem_ebitda_pct),
+            ),
+            fmt_cmp(
+                "Autonomia fin.",
+                s.autonomia_financeira_pct,
+                nat.and_then(|n| n.autonomia_financeira_pct),
+            ),
+            fmt_cmp(
+                "ROE",
+                s.rendibilidade_cp_pct,
+                nat.and_then(|n| n.rendibilidade_cp_pct),
+            ),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !row1.is_empty() {
+            lines.push(Line::from(format!("  {}", row1.join(" | "))));
+        }
+        let row2: Vec<String> = [
+            fmt_cmp(
+                "Endividamento",
+                s.endividamento_pct,
+                nat.and_then(|n| n.endividamento_pct),
+            ),
+            fmt_cmp(
+                "Gastos pessoal",
+                s.peso_gastos_pessoal_pct,
+                nat.and_then(|n| n.peso_gastos_pessoal_pct),
+            ),
+            s.volume_negocios_medio_eur
+                .map(|v| format!("VN médio: {}", fmt_eur(v))),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !row2.is_empty() {
+            lines.push(Line::from(format!("  {}", row2.join(" | "))));
+        }
+        lines.push(Line::from(""));
+    }
+
+    if let Some(fm) = &p.financas_municipais {
+        lines.push(section_header("Finanças Municipais (INE · Evolução Anual)"));
+        for y in &fm.evolucao_anual {
+            lines.push(Line::from(format!(
+                "  [{}] Rec.: {} | Desp.: {} | Rec. próprias: {} | Pessoal: {} | Rácio NF: {}",
+                y.ano,
+                y.receitas_total_eur
+                    .map(fmt_eur)
+                    .unwrap_or_else(|| "-".into()),
+                y.despesas_total_eur
+                    .map(fmt_eur)
+                    .unwrap_or_else(|| "-".into()),
+                y.receitas_proprias_pct
+                    .map(|v| format!("{v:.1}%"))
+                    .unwrap_or_else(|| "-".into()),
+                y.despesas_pessoal_pct
+                    .map(|v| format!("{v:.1}%"))
+                    .unwrap_or_else(|| "-".into()),
+                y.racio_rec_desp_nf_pct
+                    .map(|v| format!("{v:.1}%"))
+                    .unwrap_or_else(|| "-".into()),
+            )));
+        }
+        lines.push(Line::from(""));
+    }
+
     lines
 }
 
@@ -1704,6 +1832,7 @@ mod tests {
             }),
             consignacao_irs: None,
             gleif: None,
+            financas_municipais: None,
             pt2030: Pt2030Summary {
                 total_operacoes: 1,
                 entidade_valor_contratualizado_total: 100_000.0,

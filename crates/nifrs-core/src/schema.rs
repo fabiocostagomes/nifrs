@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 
 /// Inicializa o esquema SQLite em 3 camadas (canónica + fontes relacionais + proveniência).
 pub fn init_schema(conn: &Connection) -> Result<()> {
@@ -420,6 +420,61 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_gleif_rel_child  ON gleif_relacoes(child_lei);
         CREATE INDEX IF NOT EXISTS idx_gleif_rel_parent ON gleif_relacoes(parent_lei);
 
+        -- 2.11 Banco de Portugal — BPstat Central de Balanços (Domain 169 — Benchmarks por CAE)
+        CREATE TABLE IF NOT EXISTS bpstat_setor_benchmarks (
+            cae_cat_id                  TEXT NOT NULL,
+            setor_nome                  TEXT NOT NULL,
+            ano                         INTEGER NOT NULL,
+            num_empresas                INTEGER,
+            num_pessoas                 INTEGER,
+            autonomia_financeira_pct    REAL,
+            rendibilidade_ativo_pct     REAL,
+            rendibilidade_cp_pct        REAL,
+            cobertura_gastos_fin        REAL,
+            financiamentos_ativo_pct    REAL,
+            financiamentos_passivo_pct  REAL,
+            prazo_medio_receb_dias      REAL,
+            prazo_medio_pag_dias        REAL,
+            pct_cp_negativo             REAL,
+            pct_rl_negativo             REAL,
+            pct_gastos_fin_gt_ebitda    REAL,
+            margem_ebitda_pct           REAL,
+            margem_liquida_pct          REAL,
+            peso_gastos_pessoal_pct     REAL,
+            endividamento_pct           REAL,
+            custo_financiamento_pct     REAL,
+            volume_negocios_medio_eur   REAL,
+            PRIMARY KEY (cae_cat_id, ano)
+        );
+        CREATE INDEX IF NOT EXISTS idx_bpstat_ano ON bpstat_setor_benchmarks(ano);
+
+        -- 2.12 INE — Finanças Municipais (308 câmaras municipais, NUTS 2024, cc-by)
+        CREATE TABLE IF NOT EXISTS ine_financas_municipais (
+            nif                          TEXT NOT NULL,
+            dico                         TEXT NOT NULL,
+            municipio_nome               TEXT NOT NULL,
+            ano                          INTEGER NOT NULL,
+            receitas_total_eur           REAL,
+            receitas_correntes_eur       REAL,
+            receitas_capital_eur         REAL,
+            imi_eur                      REAL,
+            imt_eur                      REAL,
+            iuc_eur                      REAL,
+            derrama_eur                  REAL,
+            despesas_total_eur           REAL,
+            despesas_correntes_eur       REAL,
+            despesas_pessoal_eur         REAL,
+            despesas_capital_eur         REAL,
+            investimento_bens_cap_eur    REAL,
+            receitas_proprias_pct        REAL,
+            despesas_pessoal_pct         REAL,
+            racio_rec_desp_nf_pct        REAL,
+            peso_impostos_pct            REAL,
+            receita_nf_por_habitante_eur REAL,
+            PRIMARY KEY (nif, ano)
+        );
+        CREATE INDEX IF NOT EXISTS idx_ine_mun_ano ON ine_financas_municipais(ano);
+
         -- =====================================================
         -- CAMADA 3: PROVENIÊNCIA, LICENÇAS E INTEGRIDADE
         -- =====================================================
@@ -524,6 +579,11 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
             (SELECT b.pais FROM base_entidades_resumo b WHERE b.nif = entidades.nif AND b.pais IS NOT NULL AND b.pais != '' LIMIT 1),
             'Portugal'
         );
+
+        -- Normaliza códigos CAE de 4 dígitos que perderam o zero à esquerda no Excel do PRR (ex.: '1111' -> '01111')
+        UPDATE entidades
+        SET cae = '0' || cae
+        WHERE cae IS NOT NULL AND length(cae) = 4 AND cae GLOB '[0-9][0-9][0-9][0-9]';
 
         -- Escolhe nome_principal segundo prioridade da fonte (menor número = mais prioritário)
         UPDATE entidades

@@ -86,7 +86,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                 "tools": [
                     {
                         "name": "lookup_nif",
-                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Fundos UE diretos EU FTS, Portal BASE + Modificações Contratuais + Anúncios, Subvenções IGF, Benefícios Fiscais AT, Consignação IRS/IVA AT, GLEIF LEI + grupo económico e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
+                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Fundos UE diretos EU FTS, Portal BASE + Modificações + Anúncios, Subvenções IGF, Benefícios Fiscais AT, Consignação IRS/IVA AT, GLEIF LEI + grupo económico, Benchmark setorial Banco de Portugal por CAE, Finanças Municipais INE e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -131,7 +131,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                                 },
                                 "fonte": {
                                     "type": "string",
-                                    "description": "Filtro opcional por presença numa fonte oficial: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif."
+                                    "description": "Filtro opcional por presença numa fonte oficial: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios."
                                 },
                                 "limit": {
                                     "type": "integer",
@@ -143,7 +143,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "analyze_entity",
-                        "description": "Calcula indicadores de contratação pública no Portal BASE (% ajustes diretos, consultas prévias, concursos, variação média vs preço base, média de concorrentes, taxa de modificações, concentração Top-1/Top-3), árvore de grupo económico (GLEIF Level 2 — empresa-mãe direta/última e subsidiárias) e a rede de principais parceiros (BASE, consórcios PRR/PT2030/PT2020/EU FTS e concedentes IGF).",
+                        "description": "Calcula indicadores de contratação pública no Portal BASE (% ajustes diretos, consultas prévias, concursos, variação média vs preço base, média de concorrentes, taxa de modificações, concentração Top-1/Top-3), árvore de grupo económico (GLEIF Level 2), benchmark financeiro setorial por CAE (Banco de Portugal / BPstat) e a rede de principais parceiros (BASE, consórcios PRR/PT2030/PT2020/EU FTS e concedentes IGF).",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -318,7 +318,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 Some(raw) if !raw.trim().is_empty() => Some(
                     SearchSourceFilter::parse(&raw).ok_or_else(|| {
                         format!(
-                            "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif"
+                            "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios"
                         )
                     })?,
                 ),

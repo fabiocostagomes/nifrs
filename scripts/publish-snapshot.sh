@@ -41,6 +41,8 @@ if [ "$ONLY_EXPLICIT" = "true" ]; then
 fi
 
 echo "==> A construir base de dados SQLite e bundle zstd..."
+mkdir -p "$(dirname "$OUT_DB")"
+export SQLITE_TMPDIR="${SQLITE_TMPDIR:-$(cd "$(dirname "$OUT_DB")" && pwd)}"
 ./target/release/nifrs build \
   --from-source \
   --cache-dir "$CACHE_DIR" \
@@ -91,7 +93,7 @@ INGESTED_EU_FTS_YEARS="${INGESTED_EU_FTS_YEARS:-nenhum}"
 INGESTED_CONSIG_YEARS="$(jq -r '[.sources[].fonte | select(startswith("at_consignacao_")) | sub("^at_consignacao_"; "")] | sort | join(",")' "$MANIFEST")"
 INGESTED_CONSIG_YEARS="${INGESTED_CONSIG_YEARS:-nenhum}"
 
-NOTES="Snapshot gerado a partir de dados abertos oficiais do [dados.gov.pt](https://dados.gov.pt), Portal das Finanças (AT) e Comissão Europeia (EU FTS).
+NOTES="Snapshot gerado a partir de dados abertos oficiais do [dados.gov.pt](https://dados.gov.pt), Portal das Finanças (AT), Comissão Europeia (EU FTS), GLEIF, Banco de Portugal (BPstat) e INE.
 
 - **Gerado em:** \`$BUILT_AT\`
 - **Entidades coletivas e públicas:** \`$ENTITIES\`
@@ -101,7 +103,7 @@ NOTES="Snapshot gerado a partir de dados abertos oficiais do [dados.gov.pt](http
 - **Benefícios Fiscais (AT — Art.º 15.º-A EBF):** \`$INGESTED_BF_YEARS\`
 - **Fundos UE diretos (EU FTS):** \`$INGESTED_EU_FTS_YEARS\`
 - **Consignação IRS/IVA (AT):** \`$INGESTED_CONSIG_YEARS\`
-- **Fontes oficiais:** AD&C (PT2030, PT2020/MAR2020), Recuperar Portugal (PRR), Comissão Europeia (EU FTS), IMPIC (Portal BASE), IGF (Subvenções & Doações), Autoridade Tributária (Benefícios Fiscais e Consignação IRS/IVA), GLEIF (LEI Level 1 & Level 2) e Startup Portugal.
+- **Fontes oficiais:** AD&C (PT2030, PT2020/MAR2020), Recuperar Portugal (PRR), Comissão Europeia (EU FTS), IMPIC (Portal BASE), IGF (Subvenções & Doações), Autoridade Tributária (Benefícios Fiscais e Consignação IRS/IVA), GLEIF (LEI Level 1 & Level 2), Banco de Portugal (BPstat Central de Balanços), INE (Finanças Municipais) e Startup Portugal.
 - **Privacidade / RGPD:** NIFs de pessoas singulares excluídos automaticamente.
 
 Para descarregar localmente:

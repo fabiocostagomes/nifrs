@@ -1,10 +1,13 @@
 pub mod at_bf;
 pub mod at_consignacao;
 pub mod base;
+pub mod bpstat;
 pub mod common;
 pub mod eu_fts;
 pub mod gleif;
 pub mod igf;
+pub mod ine_municipais;
+pub mod municipios_pt;
 pub mod prr;
 pub mod pt2020;
 pub mod pt2030;
@@ -18,9 +21,11 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{
-    GLEIF_BIC_LEI_URL, GLEIF_LATEST_URL, ResolvedResource, at_bf_url_and_filename,
-    at_consignacao_url_and_filename, build_resolved, eu_fts_url_and_filename, fetch_dataset,
-    fetch_gleif_latest, is_explicit_open_license, pick_resource, slugs,
+    BPSTAT_D169_INDICATORS_URL, BPSTAT_D169_RUBRICAS_URL, BPSTAT_DOMAIN_169_META_URL,
+    GLEIF_BIC_LEI_URL, GLEIF_LATEST_URL, INE_FINANCAS_MUNICIPAIS_SERIES, ResolvedResource,
+    at_bf_url_and_filename, at_consignacao_url_and_filename, build_resolved,
+    eu_fts_url_and_filename, fetch_dataset, fetch_gleif_latest, ine_json_indicator_url,
+    is_explicit_open_license, pick_resource, slugs,
 };
 use crate::error::Result;
 use crate::http::{DadosGovClient, RemoteMetadata, sha256_file};
@@ -46,6 +51,10 @@ pub struct BuildOptions {
     pub consignacao_years: Vec<u16>,
     /// Se `true`, inclui o dataset GLEIF Golden Copy (LEI Level 1 + Level 2 relações societárias).
     pub include_gleif: bool,
+    /// Se `true`, inclui benchmarks financeiros setoriais do Banco de Portugal (BPstat Domain 169).
+    pub include_bpstat: bool,
+    /// Se `true`, inclui Finanças Municipais do INE (`2021–2025`, 308 municípios, `cc-by`).
+    pub include_ine_municipais: bool,
     /// Se `true`, exclui datasets cuja licença na API seja `notspecified`.
     pub only_explicit_licenses: bool,
 }
@@ -62,6 +71,8 @@ impl Default for BuildOptions {
             eu_fts_years: vec![2019, 2020, 2021, 2022, 2023, 2024, 2025],
             consignacao_years: (2015..=2025).collect(),
             include_gleif: true,
+            include_bpstat: true,
+            include_ine_municipais: true,
             only_explicit_licenses: false,
         }
     }
@@ -104,6 +115,12 @@ enum SourceJob {
     GleifGoldenCopy {
         rr_path: Option<PathBuf>,
         bic_lei_path: Option<PathBuf>,
+    },
+    BpstatDomain169 {
+        rubricas_path: Option<PathBuf>,
+    },
+    IneFinancasMunicipais {
+        series_paths: Vec<(String, PathBuf)>,
     },
 }
 
@@ -206,6 +223,16 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
                 rr_path.as_deref(),
                 bic_lei_path.as_deref(),
             )?,
+            SourceJob::BpstatDomain169 { ref rubricas_path } => {
+                bpstat::ingest_bpstat_domain169(&mut conn, &item.path, rubricas_path.as_deref())?
+            }
+            SourceJob::IneFinancasMunicipais { ref series_paths } => {
+                let refs: Vec<(&str, &Path)> = series_paths
+                    .iter()
+                    .map(|(v, p)| (v.as_str(), p.as_path()))
+                    .collect();
+                ine_municipais::ingest_ine_financas_municipais(&mut conn, &refs)?
+            }
         };
 
         eprintln!(
@@ -629,7 +656,226 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         out.push(planned);
     }
 
+    // 11. Banco de Portugal — BPstat Central de Balanços (Domain 169)
+    if opts.include_bpstat
+        && (!opts.only_explicit_licenses || is_explicit_open_license("other-at"))
+        && let Some(planned) = resolve_bpstat_domain169(&ext_client, opts)?
+    {
+        out.push(planned);
+    }
+
+    // 12. INE — Finanças Municipais (NUTS 2024, 308 municípios, cc-by)
+    // Nota: www.ine.pt exige TLS 1.2 explícito (client = DadosGovClient::new())
+    if opts.include_ine_municipais
+        && (!opts.only_explicit_licenses || is_explicit_open_license("cc-by"))
+        && let Some(planned) = resolve_ine_financas_municipais(&client, opts)?
+    {
+        out.push(planned);
+    }
+
     Ok(out)
+}
+
+/// Descarrega (ou reutiliza cache local de forma resiliente) os 2 datasets do Domain 169 da BPstat.
+fn resolve_bpstat_domain169(
+    client: &DadosGovClient,
+    opts: &BuildOptions,
+) -> Result<Option<PlannedFile>> {
+    let ind_dest = opts.cache_dir.join("bpstat_d169_indicators.json");
+    let rub_dest = opts.cache_dir.join("bpstat_d169_rubricas.json");
+    let ind_meta = cache_validator_path(&ind_dest);
+    let rub_meta = cache_validator_path(&rub_dest);
+
+    let remote_updated = bpstat::fetch_bpstat_domain_updated_at(client, BPSTAT_DOMAIN_169_META_URL);
+    let has_ind_cache = fs::metadata(&ind_dest).ok().is_some_and(|m| m.len() > 0);
+    let has_rub_cache = fs::metadata(&rub_dest).ok().is_some_and(|m| m.len() > 0);
+
+    let ind_hit = remote_updated
+        .as_deref()
+        .is_some_and(|lm| is_cache_valid(&ind_dest, &ind_meta, None, Some(lm), None));
+    let rub_hit = remote_updated
+        .as_deref()
+        .is_some_and(|lm| is_cache_valid(&rub_dest, &rub_meta, None, Some(lm), None));
+
+    let (ind_sha, final_lm) = if ind_hit {
+        eprintln!(
+            "==> Cache válido [bpstat_d169_indicators] -> {}",
+            ind_dest.display()
+        );
+        (sha256_file(&ind_dest)?, remote_updated.clone())
+    } else {
+        eprintln!(
+            "==> A descarregar [bpstat_d169_indicators] -> {}",
+            ind_dest.display()
+        );
+        match bpstat::download_bpstat_dataset_pages(client, BPSTAT_D169_INDICATORS_URL, &ind_dest) {
+            Ok(sha) => {
+                write_cache_validator(&ind_meta, remote_updated.as_deref(), None);
+                (sha, remote_updated.clone())
+            }
+            Err(err) if has_ind_cache => {
+                eprintln!(
+                    "==> Aviso: falha ao contactar BPstat ({err}) — a reutilizar cache local {}.",
+                    ind_dest.display()
+                );
+                let saved = read_cache_validator(&ind_meta);
+                (sha256_file(&ind_dest)?, saved.and_then(|s| s.last_modified))
+            }
+            Err(err) => {
+                eprintln!(
+                    "==> Aviso: falha ao contactar BPstat ({err}) e sem cache local — a ignorar."
+                );
+                return Ok(None);
+            }
+        }
+    };
+
+    let rubricas_path = if rub_hit {
+        eprintln!(
+            "==> Cache válido [bpstat_d169_rubricas] -> {}",
+            rub_dest.display()
+        );
+        Some(rub_dest)
+    } else {
+        eprintln!(
+            "==> A descarregar [bpstat_d169_rubricas] -> {}",
+            rub_dest.display()
+        );
+        match bpstat::download_bpstat_dataset_pages(client, BPSTAT_D169_RUBRICAS_URL, &rub_dest) {
+            Ok(_) => {
+                write_cache_validator(&rub_meta, remote_updated.as_deref(), None);
+                Some(rub_dest)
+            }
+            Err(err) if has_rub_cache => {
+                eprintln!(
+                    "==> Aviso: falha ao descarregar rubricas BPstat ({err}) — a reutilizar cache local."
+                );
+                Some(rub_dest)
+            }
+            Err(err) => {
+                eprintln!(
+                    "==> Aviso: falha ao descarregar rubricas BPstat ({err}) — a continuar apenas com indicadores."
+                );
+                None
+            }
+        }
+    };
+
+    Ok(Some(PlannedFile {
+        job: SourceJob::BpstatDomain169 { rubricas_path },
+        meta: ResolvedResource {
+            fonte_key: "bpstat_central_balancos".to_string(),
+            entidade_oficial: "Banco de Portugal (BPstat — Central de Balanços)".to_string(),
+            dataset_slug: "bpstat-domain-169-empresas".to_string(),
+            resource_title: "bpstat_d169_indicators.json".to_string(),
+            resource_url: BPSTAT_D169_INDICATORS_URL.to_string(),
+            license: "other-at".to_string(),
+            last_modified: final_lm,
+            etag: None,
+            filesize: fs::metadata(&ind_dest).ok().map(|m| m.len()),
+            local_filename: "bpstat_d169_indicators.json".to_string(),
+        },
+        path: ind_dest,
+        sha256: ind_sha,
+    }))
+}
+
+/// Descarrega (ou reutiliza cache local) os 7 indicadores NUTS 2024 de Finanças Municipais do INE.
+fn resolve_ine_financas_municipais(
+    client: &DadosGovClient,
+    opts: &BuildOptions,
+) -> Result<Option<PlannedFile>> {
+    let mut series_paths: Vec<(String, PathBuf)> = Vec::new();
+    let mut primary_path: Option<PathBuf> = None;
+    let mut primary_sha: Option<String> = None;
+    let mut primary_series: Option<(&'static str, &'static str, &'static str)> = None;
+    let mut latest_lm: Option<String> = None;
+
+    for (idx, &(varcd, slug, local_filename)) in INE_FINANCAS_MUNICIPAIS_SERIES.iter().enumerate() {
+        let dest = opts.cache_dir.join(local_filename);
+        let meta_path = cache_validator_path(&dest);
+        let has_cache = fs::metadata(&dest).ok().is_some_and(|m| m.len() > 0);
+        let remote_lm = fetch_dataset(client, slug)
+            .ok()
+            .and_then(|ds| ds.last_modified);
+
+        let cache_hit = remote_lm
+            .as_deref()
+            .is_some_and(|lm| is_cache_valid(&dest, &meta_path, None, Some(lm), None));
+
+        let url = ine_json_indicator_url(varcd);
+        let used = if cache_hit {
+            eprintln!("==> Cache válido [ine_{varcd}] -> {}", dest.display());
+            if latest_lm.is_none() {
+                latest_lm = remote_lm.clone();
+            }
+            true
+        } else {
+            if idx > 0 {
+                // Pausa curta para respeitar o rate-limit do servidor www.ine.pt (HTTP 429)
+                std::thread::sleep(std::time::Duration::from_millis(450));
+            }
+            eprintln!("==> A descarregar [ine_{varcd}] -> {}", dest.display());
+            match client.download_file(&url, &dest) {
+                Ok(_) => {
+                    write_cache_validator(&meta_path, remote_lm.as_deref(), None);
+                    if latest_lm.is_none() {
+                        latest_lm = remote_lm.clone();
+                    }
+                    true
+                }
+                Err(err) if has_cache => {
+                    eprintln!(
+                        "==> Aviso: falha ao descarregar INE {varcd} ({err}) — a reutilizar cache local {}.",
+                        dest.display()
+                    );
+                    if latest_lm.is_none() {
+                        latest_lm = read_cache_validator(&meta_path).and_then(|s| s.last_modified);
+                    }
+                    true
+                }
+                Err(err) => {
+                    eprintln!(
+                        "==> Aviso: falha ao descarregar INE {varcd} ({err}) e sem cache local — a ignorar série."
+                    );
+                    false
+                }
+            }
+        };
+
+        if used {
+            if primary_path.is_none() {
+                primary_series = Some((varcd, slug, local_filename));
+                primary_sha = Some(sha256_file(&dest)?);
+                primary_path = Some(dest.clone());
+            }
+            series_paths.push((varcd.to_string(), dest));
+        }
+    }
+
+    let (Some(path), Some(sha256), Some((p_varcd, p_slug, p_local))) =
+        (primary_path, primary_sha, primary_series)
+    else {
+        return Ok(None);
+    };
+
+    Ok(Some(PlannedFile {
+        job: SourceJob::IneFinancasMunicipais { series_paths },
+        meta: ResolvedResource {
+            fonte_key: "ine_financas_municipais".to_string(),
+            entidade_oficial: "INE / DGAL (Finanças Municipais NUTS 2024)".to_string(),
+            dataset_slug: p_slug.to_string(),
+            resource_title: p_local.to_string(),
+            resource_url: ine_json_indicator_url(p_varcd),
+            license: "cc-by".to_string(),
+            last_modified: latest_lm,
+            etag: None,
+            filesize: fs::metadata(&path).ok().map(|m| m.len()),
+            local_filename: p_local.to_string(),
+        },
+        path,
+        sha256,
+    }))
 }
 
 /// Descarrega (ou reutiliza cache local de forma resiliente) os ficheiros GLEIF Golden Copy
@@ -1293,6 +1539,71 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
                     local_filename: "gleif_lei2.csv.zip".to_string(),
                 },
                 path: lei2_path,
+                sha256,
+            });
+        }
+    }
+
+    if opts.include_bpstat && (!opts.only_explicit_licenses || is_explicit_open_license("other-at"))
+    {
+        let ind_path = dir.join("bpstat_d169_indicators.json");
+        if ind_path.is_file() {
+            let rub_path = dir.join("bpstat_d169_rubricas.json");
+            let sha256 = sha256_file(&ind_path)?;
+            out.push(PlannedFile {
+                job: SourceJob::BpstatDomain169 {
+                    rubricas_path: rub_path.is_file().then_some(rub_path),
+                },
+                meta: ResolvedResource {
+                    fonte_key: "bpstat_central_balancos".to_string(),
+                    entidade_oficial: "Banco de Portugal (BPstat — Central de Balanços)"
+                        .to_string(),
+                    dataset_slug: "bpstat-domain-169-empresas".to_string(),
+                    resource_title: "bpstat_d169_indicators.json".to_string(),
+                    resource_url: BPSTAT_D169_INDICATORS_URL.to_string(),
+                    license: "other-at".to_string(),
+                    last_modified: None,
+                    etag: None,
+                    filesize: None,
+                    local_filename: "bpstat_d169_indicators.json".to_string(),
+                },
+                path: ind_path,
+                sha256,
+            });
+        }
+    }
+
+    if opts.include_ine_municipais
+        && (!opts.only_explicit_licenses || is_explicit_open_license("cc-by"))
+    {
+        let mut series_paths = Vec::new();
+        let mut primary_series: Option<(&'static str, &'static str, &'static str, PathBuf)> = None;
+        for &(varcd, slug, local_filename) in INE_FINANCAS_MUNICIPAIS_SERIES {
+            let p = dir.join(local_filename);
+            if p.is_file() {
+                if primary_series.is_none() {
+                    primary_series = Some((varcd, slug, local_filename, p.clone()));
+                }
+                series_paths.push((varcd.to_string(), p));
+            }
+        }
+        if let Some((p_varcd, p_slug, p_local, first_path)) = primary_series {
+            let sha256 = sha256_file(&first_path)?;
+            out.push(PlannedFile {
+                job: SourceJob::IneFinancasMunicipais { series_paths },
+                meta: ResolvedResource {
+                    fonte_key: "ine_financas_municipais".to_string(),
+                    entidade_oficial: "INE / DGAL (Finanças Municipais NUTS 2024)".to_string(),
+                    dataset_slug: p_slug.to_string(),
+                    resource_title: p_local.to_string(),
+                    resource_url: ine_json_indicator_url(p_varcd),
+                    license: "cc-by".to_string(),
+                    last_modified: None,
+                    etag: None,
+                    filesize: None,
+                    local_filename: p_local.to_string(),
+                },
+                path: first_path,
                 sha256,
             });
         }

@@ -84,7 +84,7 @@ enum Commands {
         /// Incluir apenas empresas com Estatuto Startup Portugal
         #[arg(long)]
         startup: bool,
-        /// Filtrar por presença numa fonte oficial (prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif)
+        /// Filtrar por presença numa fonte oficial (prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios)
         #[arg(long)]
         fonte: Option<String>,
         /// Número máximo de resultados
@@ -174,6 +174,12 @@ enum Commands {
         /// Omite o dataset GLEIF Golden Copy (LEI Level 1 + Level 2) durante a construção
         #[arg(long)]
         skip_gleif: bool,
+        /// Omite os benchmarks financeiros setoriais do Banco de Portugal (BPstat Domain 169)
+        #[arg(long)]
+        skip_bpstat: bool,
+        /// Omite as séries de Finanças Municipais do INE (NUTS 2024)
+        #[arg(long)]
+        skip_ine_municipais: bool,
         /// Exclui datasets marcados como `notspecified` na API do dados.gov.pt
         #[arg(long)]
         only_explicit_licenses: bool,
@@ -255,6 +261,8 @@ fn main() -> ExitCode {
             eu_fts_years,
             consignacao_years,
             skip_gleif,
+            skip_bpstat,
+            skip_ine_municipais,
             only_explicit_licenses,
             bundle_dir,
         }) => {
@@ -269,6 +277,8 @@ fn main() -> ExitCode {
                 eu_fts_years,
                 consignacao_years,
                 include_gleif: !skip_gleif,
+                include_bpstat: !skip_bpstat,
+                include_ine_municipais: !skip_ine_municipais,
                 only_explicit_licenses,
             };
             cmd_build(&opts, bundle_dir, cli.json)
@@ -400,7 +410,7 @@ fn cmd_search(
     let parsed_fonte = match fonte {
         Some(raw) => Some(SearchSourceFilter::parse(&raw).ok_or_else(|| {
             nifrs_core::error::NifrsError::Other(format!(
-                "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif"
+                "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios"
             ))
         })?),
         None => None,
