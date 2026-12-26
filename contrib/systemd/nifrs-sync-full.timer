@@ -1,0 +1,11 @@
+[Unit]
+Description=Timer mensal para atualizar o snapshot histórico completo do nifrs (data-full)
+
+[Timer]
+OnCalendar=Sun *-*-1..7 03:30:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=nifrs-sync-full.service
+
+[Install]
+WantedBy=timers.target

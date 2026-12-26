@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Atualiza versão e hashes SHA-256 em `contrib/aur/PKGBUILD` e `contrib/homebrew/nifrs.rb`
-# a partir do `SHA256SUMS.txt` publicado numa GitHub Release (ex.: `./scripts/update-packaging-sums.sh v0.4.0`).
+# Atualiza versão e hashes SHA-256 em `contrib/aur/PKGBUILD` (+ `.SRCINFO`) e `contrib/homebrew/nifrs.rb`
+# a partir do `SHA256SUMS.txt` publicado numa GitHub Release (ex.: `./scripts/update-packaging-sums.sh v0.7.0 [--push-tap]`).
 
 TAG="${1:-}"
+PUSH_TAP="false"
+if [ "${2:-}" = "--push-tap" ]; then
+  PUSH_TAP="true"
+fi
 if [ -z "$TAG" ]; then
-  echo "Uso: $0 <tag>  (ex.: $0 v0.4.0)" >&2
+  echo "Uso: $0 <tag> [--push-tap]  (ex.: $0 v0.7.0 --push-tap)" >&2
   exit 1
 fi
 VER="${TAG#v}"
@@ -45,6 +49,7 @@ url="https://github.com/fabiocostagomes/nifrs"
 license=('MIT' 'Apache-2.0')
 provides=('nifrs')
 conflicts=('nifrs')
+options=('!strip' '!debug')
 source_x86_64=("nifrs-v\${pkgver}-x86_64-unknown-linux-gnu.tar.gz::\${url}/releases/download/v\${pkgver}/nifrs-v\${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
 source_aarch64=("nifrs-v\${pkgver}-aarch64-unknown-linux-gnu.tar.gz::\${url}/releases/download/v\${pkgver}/nifrs-v\${pkgver}-aarch64-unknown-linux-gnu.tar.gz")
 # Atualizado automaticamente a partir de \`SHA256SUMS.txt\` via \`scripts/update-packaging-sums.sh <tag>\`
@@ -107,3 +112,28 @@ end
 EOF
 
 echo "Atualizados contrib/aur/PKGBUILD e contrib/homebrew/nifrs.rb para ${TAG} com SHA-256 verificados."
+
+if command -v makepkg >/dev/null 2>&1; then
+  (cd "$ROOT_DIR/contrib/aur" && makepkg --printsrcinfo > .SRCINFO)
+  echo "Atualizado contrib/aur/.SRCINFO via makepkg."
+fi
+
+if [ "$PUSH_TAP" = "true" ]; then
+  TAP_REPO="${HOMEBREW_TAP_REPO:-fabiocostagomes/homebrew-tap}"
+  TMP_TAP="$(mktemp -d)"
+  trap 'rm -f "$TMP_SUMS"; rm -rf "$TMP_TAP"' EXIT
+  gh repo clone "$TAP_REPO" "$TMP_TAP" -- --depth 1
+  mkdir -p "$TMP_TAP/Formula"
+  cp "$ROOT_DIR/contrib/homebrew/nifrs.rb" "$TMP_TAP/Formula/nifrs.rb"
+  (
+    cd "$TMP_TAP"
+    if git diff --quiet Formula/nifrs.rb; then
+      echo "Homebrew tap ($TAP_REPO) já está atualizado para ${TAG}."
+    else
+      git add Formula/nifrs.rb
+      git commit -m "chore: atualizar fórmula nifrs para ${TAG}"
+      git push origin main
+      echo "Homebrew tap ($TAP_REPO) atualizado para ${TAG}."
+    fi
+  )
+fi

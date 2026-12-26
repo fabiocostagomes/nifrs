@@ -43,18 +43,24 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 
 ## Instalação rápida
 
-### Opção 1 — Binário pré-compilado (Linux, macOS & Windows)
+### Opção 1 — Homebrew (macOS & Linux)
+```bash
+brew install fabiocostagomes/tap/nifrs
+nifrs update
+```
+
+### Opção 2 — Binário pré-compilado (Linux, macOS & Windows)
 Descarrega o `.tar.gz` (Linux/macOS) ou `.zip` (Windows) da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), coloca `nifrs` no teu `PATH` (ex.: `~/.local/bin/nifrs`) e obtém os dados:
 
 ```bash
-# Snapshot compacto (~253 MB comprimido · BASE 2024–2026 + Modificações + Anúncios + AT Benefícios Fiscais 2019–2025)
+# Snapshot compacto (~259 MB comprimido · BASE 2024–2026 + EU FTS 2019–2025 + AT BF/Consignação + GLEIF + BPstat + INE)
 nifrs update
 
-# Snapshot completo (~478 MB comprimido · 15 anos Portal BASE + Modificações + Anúncios 2012–2026 + AT Benefícios Fiscais 2015–2025)
+# Snapshot completo (~485 MB comprimido · 15 anos Portal BASE 2012–2026 + EU FTS 2007–2025 + AT BF/Consignação 2015–2025 + GLEIF + BPstat + INE)
 nifrs update --full
 ```
 
-### Opção 2 — Compilar a partir do código-fonte (Rust)
+### Opção 3 — Compilar a partir do código-fonte (Rust)
 ```bash
 cargo build --release
 ln -sf "$(pwd)/target/release/nifrs" ~/.local/bin/nifrs

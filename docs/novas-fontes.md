@@ -11,10 +11,16 @@ Pesquisa técnica realizada diretamente contra APIs e servidores oficiais (inici
 | **Benefícios Fiscais (2015–2025)** | Autoridade Tributária (AT) | Portal das Finanças (`BF_1_<ANO>_...xlsx`) + `dados.gov.pt` | `cc-by` | `nif` (pessoas coletivas/públicas) | `v0.3.0` |
 | **Portal BASE — Modificações Contratuais (2012–2026)** | IMPIC | `contratos-publicos-portal-base-impic-modificacoes-contratuais-de-2012-a-2026` | `other-pd` | `id_contrato` (liga a `base_contratos`) | `v0.4.0` |
 | **Portal BASE — Anúncios (2012–2026)** | IMPIC | `contratos-publicos-portal-base-impic-anuncios-de-2012-a-2026` | `other-pd` | `nif` da entidade adjudicante + `nAnuncio` | `v0.5.0` |
+| **EU FTS — Fundos UE Diretos (2007–2025)** | Comissão Europeia | `ec.europa.eu/budget/financial-transparency-system` | `cc-by-4.0` | `VAT` / `Main registration number` (PT) | `v0.7.0` |
+| **AT Consignação IRS/IVA (2015–2025)** | Autoridade Tributária (AT) | Portal das Finanças (`Listagem_entidades_autorizadas...`) | `other-pd` | `nif` (pessoas coletivas/públicas) | `v0.7.0` |
+| **GLEIF — LEI Level 1 & Level 2 + BIC** | GLEIF | *Golden Copy* (`lei2.csv.zip`, `rr.csv.zip`, `bic-lei.csv.zip`) | `cc0-1.0` | `entity.registeredAs` (`RA000487`) | `v0.7.0` |
+| **EU VIES (*on-demand*, opt-in)** | Comissão Europeia | `ec.europa.eu/taxation_customs/vies/rest-api` | serviço oficial | `PT{nif}` em tempo real (sem SQLite) | `v0.7.0` |
+| **Central de Balanços — BPstat (Domain 169)** | Banco de Portugal | `bpstat.bportugal.pt/data/v1` (JSON-stat 2.0) | `other-at` | `cae` Rev.3 → Rev.4 (SNF) | `v0.7.0` |
+| **Finanças Municipais (2021–2025, NUTS 2024)** | INE / DGAL | `www.ine.pt` (`0013908`..`0013899`) via `dados.gov.pt` | `cc-by` | DICO → NIPC (308 municípios) | `v0.7.0` |
 
 ---
 
-## Plano aprovado — `v0.7.0` (3 PRs temáticos · integração contextual sem poluir separadores)
+## Histórico — Plano `v0.7.0` (concluído em 3 PRs: #6, #7, #8)
 
 Princípios acordados:
 - **UX limpa (divulgação progressiva):** apenas **1 separador novo** (`Fundos UE` para EU FTS); todas as restantes fontes integram-se contextualmente no cabeçalho, **Resumo** ou **Análise** (só visíveis quando aplicáveis à entidade consultada).

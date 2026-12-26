@@ -122,7 +122,7 @@
 
 ## Futuro — Publicação Externa & Automação
 
-- [ ] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** criar repositório com `Formula/nifrs.rb` a partir de [contrib/homebrew/nifrs.rb](./contrib/homebrew/nifrs.rb) para instalação via `brew install fabiocostagomes/tap/nifrs` (macOS & Linux) e automatizar atualização na release
-- [ ] **Publicação no `crates.io` (`nifrs-core` + `nifrs-cli`):** validar `cargo publish --dry-run` e publicar ambos os crates (permitindo `cargo install nifrs-cli` e reutilização de `nifrs-core`)
-- [ ] **Arch Linux AUR (`nifrs-bin`):** validar [contrib/aur/PKGBUILD](./contrib/aur/PKGBUILD) + gerar `.SRCINFO` com `makepkg` e publicar em `aur.archlinux.org` (`yay -S nifrs-bin` / `paru -S nifrs-bin`)
-- [ ] **Automação de snapshots (`systemd --user`):** rever o timer ativo (`nifrs-sync.timer`) para confirmar logs e avaliar atualização periódica também da variante `data-full` além de `data-latest`
+- [x] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** repositório criado com `Formula/nifrs.rb` (`v0.7.0`, `brew install fabiocostagomes/tap/nifrs`) e suporte `--push-tap` em [scripts/update-packaging-sums.sh](./scripts/update-packaging-sums.sh)
+- [ ] **Publicação no `crates.io` (`nifrs-core` + `nifrs-cli`):** `cargo publish -p nifrs-core --dry-run` validado; falta apenas token de API `crates.io` (`cargo login`) para publicar ambos os crates
+- [ ] **Arch Linux AUR (`nifrs-bin`):** [contrib/aur/PKGBUILD](./contrib/aur/PKGBUILD) e `.SRCINFO` validados com `makepkg -f` (0 avisos); falta apenas conta/chave SSH em `aur.archlinux.org` para publicar
+- [x] **Automação de snapshots (`systemd --user`):** timer semanal `nifrs-sync.timer` (`data-latest`) + timer mensal opcional `nifrs-sync-full.timer` (`data-full`) em [contrib/systemd/](./contrib/systemd/) via `./scripts/install-systemd-timer.sh --with-full`
