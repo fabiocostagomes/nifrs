@@ -1464,7 +1464,7 @@ fn build_bf_lines(p: &EntityProfile) -> Vec<Line<'static>> {
 fn build_analise_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     let a = &p.analise;
     let mut lines = vec![section_header("Análise de Contratação & Rede de Parceiros")];
-    if a.is_empty() {
+    if a.is_empty() && p.financas_municipais.is_none() {
         lines.push(Line::from(Span::styled(
             "Sem indicadores de contratação BASE nem relações de parceiros suficientes.",
             Style::default().fg(Color::DarkGray),

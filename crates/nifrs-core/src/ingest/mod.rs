@@ -788,6 +788,7 @@ fn resolve_ine_financas_municipais(
     let mut series_paths: Vec<(String, PathBuf)> = Vec::new();
     let mut primary_path: Option<PathBuf> = None;
     let mut primary_sha: Option<String> = None;
+    let mut primary_series: Option<(&'static str, &'static str, &'static str)> = None;
     let mut latest_lm: Option<String> = None;
 
     for (idx, &(varcd, slug, local_filename)) in INE_FINANCAS_MUNICIPAIS_SERIES.iter().enumerate() {
@@ -844,6 +845,7 @@ fn resolve_ine_financas_municipais(
 
         if used {
             if primary_path.is_none() {
+                primary_series = Some((varcd, slug, local_filename));
                 primary_sha = Some(sha256_file(&dest)?);
                 primary_path = Some(dest.clone());
             }
@@ -851,7 +853,9 @@ fn resolve_ine_financas_municipais(
         }
     }
 
-    let (Some(path), Some(sha256)) = (primary_path, primary_sha) else {
+    let (Some(path), Some(sha256), Some((p_varcd, p_slug, p_local))) =
+        (primary_path, primary_sha, primary_series)
+    else {
         return Ok(None);
     };
 
@@ -860,14 +864,14 @@ fn resolve_ine_financas_municipais(
         meta: ResolvedResource {
             fonte_key: "ine_financas_municipais".to_string(),
             entidade_oficial: "INE / DGAL (Finanças Municipais NUTS 2024)".to_string(),
-            dataset_slug: "receitas-eur-das-camaras-municipais-1".to_string(),
-            resource_title: "ine_financas_0013908..0013899.json".to_string(),
-            resource_url: ine_json_indicator_url("0013908"),
+            dataset_slug: p_slug.to_string(),
+            resource_title: p_local.to_string(),
+            resource_url: ine_json_indicator_url(p_varcd),
             license: "cc-by".to_string(),
             last_modified: latest_lm,
             etag: None,
             filesize: fs::metadata(&path).ok().map(|m| m.len()),
-            local_filename: "ine_financas_0013908.json".to_string(),
+            local_filename: p_local.to_string(),
         },
         path,
         sha256,
@@ -1573,31 +1577,33 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         && (!opts.only_explicit_licenses || is_explicit_open_license("cc-by"))
     {
         let mut series_paths = Vec::new();
-        for &(varcd, _, local_filename) in INE_FINANCAS_MUNICIPAIS_SERIES {
+        let mut primary_series: Option<(&'static str, &'static str, &'static str, PathBuf)> = None;
+        for &(varcd, slug, local_filename) in INE_FINANCAS_MUNICIPAIS_SERIES {
             let p = dir.join(local_filename);
             if p.is_file() {
+                if primary_series.is_none() {
+                    primary_series = Some((varcd, slug, local_filename, p.clone()));
+                }
                 series_paths.push((varcd.to_string(), p));
             }
         }
-        if let Some((_, first_path)) = series_paths.first() {
-            let sha256 = sha256_file(first_path)?;
+        if let Some((p_varcd, p_slug, p_local, first_path)) = primary_series {
+            let sha256 = sha256_file(&first_path)?;
             out.push(PlannedFile {
-                job: SourceJob::IneFinancasMunicipais {
-                    series_paths: series_paths.clone(),
-                },
+                job: SourceJob::IneFinancasMunicipais { series_paths },
                 meta: ResolvedResource {
                     fonte_key: "ine_financas_municipais".to_string(),
                     entidade_oficial: "INE / DGAL (Finanças Municipais NUTS 2024)".to_string(),
-                    dataset_slug: "receitas-eur-das-camaras-municipais-1".to_string(),
-                    resource_title: "ine_financas_0013908..0013899.json".to_string(),
-                    resource_url: ine_json_indicator_url("0013908"),
+                    dataset_slug: p_slug.to_string(),
+                    resource_title: p_local.to_string(),
+                    resource_url: ine_json_indicator_url(p_varcd),
                     license: "cc-by".to_string(),
                     last_modified: None,
                     etag: None,
                     filesize: None,
-                    local_filename: "ine_financas_0013908.json".to_string(),
+                    local_filename: p_local.to_string(),
                 },
-                path: first_path.clone(),
+                path: first_path,
                 sha256,
             });
         }

@@ -36,8 +36,13 @@ pub fn map_cae_to_bpstat_sector(raw_cae: &str) -> Option<&'static str> {
     if cae5 == "70100" {
         return Some("7677"); // Atividades das sedes sociais
     }
-    if cae5.starts_with("452") {
-        // Manutenção e reparação de veículos automóveis transitou da Secção G para S em CAE Rev. 4
+    if cae5 == "41100" {
+        // Promoção imobiliária transitou da Secção F (41100) para L (68120) em CAE Rev. 4
+        return Some("7675");
+    }
+    if cae5.starts_with("452") || cae5 == "45402" {
+        // Manutenção e reparação de veículos automóveis (452*) e motociclos (45402 -> 95320)
+        // transitaram da Secção G para S em CAE Rev. 4
         return Some("7587");
     }
     let div: u16 = cae5[..2].parse().ok()?;
@@ -92,7 +97,16 @@ pub fn download_bpstat_dataset_pages(
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(str::to_string);
+            .map(|s| {
+                if s.starts_with("https://bpstat.bportugal.pt/") {
+                    Ok(s.to_string())
+                } else {
+                    Err(NifrsError::Other(format!(
+                        "URL de paginação BPstat fora do domínio oficial: {s}"
+                    )))
+                }
+            })
+            .transpose()?;
         pages.push(page);
     }
 
@@ -483,8 +497,12 @@ mod tests {
         assert_eq!(map_cae_to_bpstat_sector("62010"), Some("7584"));
         // Indústrias transformadoras (11071 -> 7641)
         assert_eq!(map_cae_to_bpstat_sector("11071"), Some("7641"));
-        // Regra especial Rev.4: 45200 (reparação automóvel) -> 7587 (Serviços)
-        assert_eq!(map_cae_to_bpstat_sector("45200"), Some("7587"));
+        // Regras especiais Rev.3 -> Rev.4 (mudança de secção antes do agrupamento por divisão)
+        assert_eq!(map_cae_to_bpstat_sector("41100"), Some("7675")); // Promoção imobiliária -> Imobiliário
+        assert_eq!(map_cae_to_bpstat_sector("41200"), Some("7659")); // Construção de edifícios -> Construção
+        assert_eq!(map_cae_to_bpstat_sector("45200"), Some("7587")); // Reparação automóvel -> Serviços
+        assert_eq!(map_cae_to_bpstat_sector("45402"), Some("7587")); // Reparação motociclos -> Serviços
+        assert_eq!(map_cae_to_bpstat_sector("45401"), Some("7663")); // Comércio motociclos -> Comércio
         // Regra especial: 70100 (sedes sociais) -> 7677
         assert_eq!(map_cae_to_bpstat_sector("70100"), Some("7677"));
         // Banca (64190) e Administração Pública (84113) ficam fora do universo SNF
