@@ -1580,7 +1580,7 @@ fn render_html(p: &EntityProfile) -> String {
     if out.len() == summary_start {
         let _ = writeln!(
             out,
-            "<tr><td colspan=\"4\" class=\"muted\">Sem registos nas fontes oficiais disponíveis para esta entidade.</td></tr>"
+            "<tr><td colspan=\"4\" class=\"muted\">Sem registos nas fontes incluídas neste resumo.</td></tr>"
         );
     }
     let _ = writeln!(out, "</tbody></table></section>");
@@ -2040,30 +2040,42 @@ fn write_html_hero_kpis(out: &mut String, p: &EntityProfile) {
         }
     }
 
-    // 2. Fundos Europeus acumulados (PRR + PT2030 + PT2020 + EU FTS)
-    let prr_total: f64 = p
+    // 2. Fundos Europeus acumulados (PRR Beneficiário Final + PT2030 + PT2020 + EU FTS)
+    // Separa estritamente verbas recebidas como Beneficiário Final das verbas geridas como
+    // Beneficiário Intermediário (docs/phase0-fontes.md) e nunca soma `contratualizacao`
+    // limitada por `--limit` nos totais agregados.
+    let prr_bf_total: f64 = p
         .prr
         .totais_por_papel
         .iter()
+        .filter(|r| r.papel == "Beneficiário Final")
         .map(|r| r.valor_contratado)
-        .sum::<f64>()
-        + if p.prr.totais_por_papel.is_empty() {
-            p.prr
-                .contratualizacao
-                .iter()
-                .filter_map(|c| c.montante_contratualizado)
-                .sum()
-        } else {
-            0.0
-        };
-    let eu_total = prr_total
+        .sum();
+    let prr_interm_total: f64 = p
+        .prr
+        .totais_por_papel
+        .iter()
+        .filter(|r| r.papel.contains("Intermediário"))
+        .map(|r| r.valor_contratado)
+        .sum();
+    let prr_interm_proj: u64 = p
+        .prr
+        .totais_por_papel
+        .iter()
+        .filter(|r| r.papel.contains("Intermediário"))
+        .map(|r| r.num_projetos)
+        .sum();
+    let eu_total = prr_bf_total
         + p.pt2030.entidade_fundo_aprovado_total
         + p.pt2020.apoio_aprovado_proporcional_estimado
         + p.eu_fts.montante_contratado_total;
     if eu_total > 0.0 {
         let mut parts: Vec<String> = Vec::new();
-        if prr_total > 0.0 {
-            parts.push(format!("PRR {}", fmt_compact_eur(prr_total)));
+        if prr_bf_total > 0.0 {
+            parts.push(format!(
+                "PRR (Benef. Final) {}",
+                fmt_compact_eur(prr_bf_total)
+            ));
         }
         if p.pt2030.entidade_fundo_aprovado_total > 0.0 {
             parts.push(format!(
@@ -2088,6 +2100,17 @@ fn write_html_hero_kpis(out: &mut String, p: &EntityProfile) {
             value: fmt_compact_eur(eu_total),
             sub: parts.join(" · "),
             tone: "",
+        });
+    }
+    if prr_interm_total > 0.0 && cards.len() < 4 {
+        cards.push(KpiCard {
+            label: "PRR · Intermediação".into(),
+            value: fmt_compact_eur(prr_interm_total),
+            sub: format!(
+                "{} projetos (verbas geridas como Benef. Intermediário)",
+                fmt_int(prr_interm_proj)
+            ),
+            tone: "violet",
         });
     }
 
@@ -2171,14 +2194,19 @@ fn write_html_hero_kpis(out: &mut String, p: &EntityProfile) {
 fn write_html_base_signals(out: &mut String, heading: &str, s: &BaseProcurementSignals) {
     let _ = writeln!(out, "<h3>{}</h3>", escape_html(heading));
 
-    // Barra SVG empilhada: distribuição por contagem e por valor
+    // Barra SVG empilhada: distribuição por contagem e (quando há valor > 0) por valor
+    let has_monetary = s.valor_total.is_finite() && s.valor_total > 0.005;
     let other_cnt_pct =
         (100.0 - s.ajustes_diretos_pct - s.consultas_previas_pct - s.concursos_pct).max(0.0);
-    let other_val_pct = (100.0
-        - s.ajustes_diretos_valor_pct
-        - s.consultas_previas_valor_pct
-        - s.concursos_valor_pct)
-        .max(0.0);
+    let other_val_pct = if has_monetary {
+        (100.0
+            - s.ajustes_diretos_valor_pct
+            - s.consultas_previas_valor_pct
+            - s.concursos_valor_pct)
+            .max(0.0)
+    } else {
+        0.0
+    };
 
     let bar_w = 560.0_f64;
     let draw_row = |y: f64, label: &str, ad: f64, cp: f64, cc: f64, ot: f64| -> String {
@@ -2225,6 +2253,29 @@ fn write_html_base_signals(out: &mut String, heading: &str, s: &BaseProcurementS
         )
     };
 
+    let val_row_svg = if has_monetary {
+        draw_row(
+            24.0,
+            "Valor (€)",
+            s.ajustes_diretos_valor_pct,
+            s.consultas_previas_valor_pct,
+            s.concursos_valor_pct,
+            other_val_pct,
+        )
+    } else {
+        r##"<text x="0" y="34.5" font-size="10.5" fill="#475569" font-family="ui-monospace,monospace" font-weight="600">Valor (€)</text>
+<rect x="96.0" y="24.0" width="560.0" height="14" rx="3" fill="#f1f5f9" stroke="#cbd5e1" stroke-dasharray="3,2"/>
+<text x="376.0" y="34.0" text-anchor="middle" font-size="9.5" fill="#64748b" font-family="ui-monospace,monospace">Distribuição monetária indisponível (sem valor publicado)</text>"##
+            .to_string()
+    };
+    let fmt_val_share = |pct: f64| -> String {
+        if has_monetary {
+            format!("{} €", fmt_pct(pct))
+        } else {
+            "indisp. €".to_string()
+        }
+    };
+
     let _ = writeln!(
         out,
         r#"<div class="chart-box">
@@ -2237,10 +2288,10 @@ fn write_html_base_signals(out: &mut String, heading: &str, s: &BaseProcurementS
     {}
   </svg>
   <div class="legend">
-    <span class="legend-item"><span class="swatch" style="background:#d97706"></span>Ajuste direto: {} ({} · {} €)</span>
-    <span class="legend-item"><span class="swatch" style="background:#2563eb"></span>Consulta prévia: {} ({} · {} €)</span>
-    <span class="legend-item"><span class="swatch" style="background:#0f766e"></span>Concursos: {} ({} · {} €)</span>
-    <span class="legend-item"><span class="swatch" style="background:#94a3b8"></span>Outros: {} ({} €)</span>
+    <span class="legend-item"><span class="swatch" style="background:#d97706"></span>Ajuste direto: {} ({} · {})</span>
+    <span class="legend-item"><span class="swatch" style="background:#2563eb"></span>Consulta prévia: {} ({} · {})</span>
+    <span class="legend-item"><span class="swatch" style="background:#0f766e"></span>Concursos: {} ({} · {})</span>
+    <span class="legend-item"><span class="swatch" style="background:#94a3b8"></span>Outros: {} ({})</span>
   </div>
 </div>"#,
         fmt_int(s.total_contratos),
@@ -2253,25 +2304,18 @@ fn write_html_base_signals(out: &mut String, heading: &str, s: &BaseProcurementS
             s.concursos_pct,
             other_cnt_pct
         ),
-        draw_row(
-            24.0,
-            "Valor (€)",
-            s.ajustes_diretos_valor_pct,
-            s.consultas_previas_valor_pct,
-            s.concursos_valor_pct,
-            other_val_pct
-        ),
+        val_row_svg,
         escape_html(&fmt_pct(s.ajustes_diretos_pct)),
         fmt_int(s.ajustes_diretos_count),
-        escape_html(&fmt_pct(s.ajustes_diretos_valor_pct)),
+        escape_html(&fmt_val_share(s.ajustes_diretos_valor_pct)),
         escape_html(&fmt_pct(s.consultas_previas_pct)),
         fmt_int(s.consultas_previas_count),
-        escape_html(&fmt_pct(s.consultas_previas_valor_pct)),
+        escape_html(&fmt_val_share(s.consultas_previas_valor_pct)),
         escape_html(&fmt_pct(s.concursos_pct)),
         fmt_int(s.concursos_count),
-        escape_html(&fmt_pct(s.concursos_valor_pct)),
+        escape_html(&fmt_val_share(s.concursos_valor_pct)),
         escape_html(&fmt_pct(other_cnt_pct)),
-        escape_html(&fmt_pct(other_val_pct)),
+        escape_html(&fmt_val_share(other_val_pct)),
     );
 
     // Métricas complementares em cartões limpos
@@ -2515,26 +2559,68 @@ fn write_html_financas_municipais(
                 lbl = escape_html(&fmt_compact_eur(tick_val)),
             );
         }
+        let mut has_missing = false;
         for (idx, yrow) in series.iter().enumerate() {
             let cx = pad_l + group_w * (idx as f64 + 0.5);
-            let rec = yrow.receitas_total_eur.unwrap_or(0.0).max(0.0);
-            let desp = yrow.despesas_total_eur.unwrap_or(0.0).max(0.0);
-            let rh = (rec / max_val) * plot_h;
-            let dh = (desp / max_val) * plot_h;
             let rx = cx - bar_w - bar_gap * 0.5;
             let dx = cx + bar_gap * 0.5;
-            let ry = base_y - rh;
-            let dy = base_y - dh;
+            match yrow.receitas_total_eur {
+                Some(v) => {
+                    let rh =
+                        ((v.max(0.0) / max_val) * plot_h).max(if v <= 0.0 { 1.5 } else { 0.0 });
+                    let ry = base_y - rh;
+                    let _ = writeln!(
+                        svg_body,
+                        r##"    <rect x="{rx:.1}" y="{ry:.1}" width="{bar_w:.1}" height="{rh:.1}" rx="2" fill="#0f766e"/>"##,
+                    );
+                }
+                None => {
+                    has_missing = true;
+                    let _ = writeln!(
+                        svg_body,
+                        r##"    <rect x="{rx:.1}" y="{my:.1}" width="{bar_w:.1}" height="18" rx="2" fill="none" stroke="#94a3b8" stroke-dasharray="2,2"/>
+    <text x="{mx:.1}" y="{ty:.1}" text-anchor="middle" font-size="8.5" fill="#64748b" font-family="ui-monospace,monospace">s/d</text>"##,
+                        my = base_y - 18.0,
+                        mx = rx + bar_w * 0.5,
+                        ty = base_y - 6.0,
+                    );
+                }
+            }
+            match yrow.despesas_total_eur {
+                Some(v) => {
+                    let dh =
+                        ((v.max(0.0) / max_val) * plot_h).max(if v <= 0.0 { 1.5 } else { 0.0 });
+                    let dy = base_y - dh;
+                    let _ = writeln!(
+                        svg_body,
+                        r##"    <rect x="{dx:.1}" y="{dy:.1}" width="{bar_w:.1}" height="{dh:.1}" rx="2" fill="#d97706"/>"##,
+                    );
+                }
+                None => {
+                    has_missing = true;
+                    let _ = writeln!(
+                        svg_body,
+                        r##"    <rect x="{dx:.1}" y="{my:.1}" width="{bar_w:.1}" height="18" rx="2" fill="none" stroke="#94a3b8" stroke-dasharray="2,2"/>
+    <text x="{mx:.1}" y="{ty:.1}" text-anchor="middle" font-size="8.5" fill="#64748b" font-family="ui-monospace,monospace">s/d</text>"##,
+                        my = base_y - 18.0,
+                        mx = dx + bar_w * 0.5,
+                        ty = base_y - 6.0,
+                    );
+                }
+            }
             let _ = writeln!(
                 svg_body,
-                r##"    <rect x="{rx:.1}" y="{ry:.1}" width="{bar_w:.1}" height="{rh:.1}" rx="2" fill="#0f766e"/>
-    <rect x="{dx:.1}" y="{dy:.1}" width="{bar_w:.1}" height="{dh:.1}" rx="2" fill="#d97706"/>
-    <text x="{cx:.1}" y="{ly:.1}" text-anchor="middle" font-size="10.5" fill="#334155" font-family="ui-monospace,monospace" font-weight="600">{ano}</text>"##,
+                r##"    <text x="{cx:.1}" y="{ly:.1}" text-anchor="middle" font-size="10.5" fill="#334155" font-family="ui-monospace,monospace" font-weight="600">{ano}</text>"##,
                 ly = base_y + 15.0,
                 ano = yrow.ano,
             );
         }
 
+        let missing_legend = if has_missing {
+            r#"<span class="legend-item"><span class="swatch" style="background:none;border:1px dashed #94a3b8"></span>s/d = sem dados publicados</span>"#
+        } else {
+            ""
+        };
         let _ = writeln!(
             out,
             r#"<div class="chart-box">
@@ -2547,12 +2633,14 @@ fn write_html_financas_municipais(
   <div class="legend">
     <span class="legend-item"><span class="swatch" style="background:#0f766e"></span>Receitas totais</span>
     <span class="legend-item"><span class="swatch" style="background:#d97706"></span>Despesas totais</span>
+    {}
   </div>
 </div>"#,
             series.first().map(|y| y.ano).unwrap_or(fm.ultimo_ano),
             series.last().map(|y| y.ano).unwrap_or(fm.ultimo_ano),
             escape_html(&fm.municipio_nome),
             svg_body,
+            missing_legend,
         );
     }
 
@@ -3303,5 +3391,169 @@ mod tests {
         assert_eq!(fmt_pct(-0.01), "0,0%");
         assert_eq!(fmt_pct_signed(-0.01), "0,0%");
         assert_eq!(fmt_eur(-0.001), "0,00 €");
+    }
+
+    #[test]
+    fn separates_prr_roles_handles_zero_value_base_signals_and_missing_municipal_values() {
+        use crate::query::PrrRoleTotal;
+
+        let profile = EntityProfile {
+            nif: "501373357".into(),
+            kind: EntityKind::AdministracaoPublica,
+            nome_principal: "Instituto Teste".into(),
+            nomes_alternativos: vec![],
+            cae: None,
+            sede: Some("Lisboa".into()),
+            pme: None,
+            pais: Some("Portugal".into()),
+            startup: None,
+            consignacao_irs: None,
+            gleif: None,
+            financas_municipais: Some(IneFinancasMunicipaisSummary {
+                dico: "1106".into(),
+                municipio_nome: "Lisboa".into(),
+                ultimo_ano: 2025,
+                ultimo: IneFinancasMunicipaisAno {
+                    ano: 2025,
+                    receitas_total_eur: Some(1_000_000.0),
+                    receitas_correntes_eur: None,
+                    receitas_capital_eur: None,
+                    imi_eur: None,
+                    imt_eur: None,
+                    iuc_eur: None,
+                    derrama_eur: None,
+                    despesas_total_eur: None,
+                    despesas_correntes_eur: None,
+                    despesas_pessoal_eur: None,
+                    despesas_capital_eur: None,
+                    investimento_bens_cap_eur: None,
+                    receitas_proprias_pct: None,
+                    despesas_pessoal_pct: None,
+                    racio_rec_desp_nf_pct: None,
+                    peso_impostos_pct: None,
+                    receita_nf_por_habitante_eur: None,
+                },
+                evolucao_anual: vec![
+                    IneFinancasMunicipaisAno {
+                        ano: 2025,
+                        receitas_total_eur: Some(1_000_000.0),
+                        receitas_correntes_eur: None,
+                        receitas_capital_eur: None,
+                        imi_eur: None,
+                        imt_eur: None,
+                        iuc_eur: None,
+                        derrama_eur: None,
+                        despesas_total_eur: None,
+                        despesas_correntes_eur: None,
+                        despesas_pessoal_eur: None,
+                        despesas_capital_eur: None,
+                        investimento_bens_cap_eur: None,
+                        receitas_proprias_pct: None,
+                        despesas_pessoal_pct: None,
+                        racio_rec_desp_nf_pct: None,
+                        peso_impostos_pct: None,
+                        receita_nf_por_habitante_eur: None,
+                    },
+                    IneFinancasMunicipaisAno {
+                        ano: 2024,
+                        receitas_total_eur: Some(900_000.0),
+                        receitas_correntes_eur: None,
+                        receitas_capital_eur: None,
+                        imi_eur: None,
+                        imt_eur: None,
+                        iuc_eur: None,
+                        derrama_eur: None,
+                        despesas_total_eur: Some(0.0),
+                        despesas_correntes_eur: None,
+                        despesas_pessoal_eur: None,
+                        despesas_capital_eur: None,
+                        investimento_bens_cap_eur: None,
+                        receitas_proprias_pct: None,
+                        despesas_pessoal_pct: None,
+                        racio_rec_desp_nf_pct: None,
+                        peso_impostos_pct: None,
+                        receita_nf_por_habitante_eur: None,
+                    },
+                ],
+            }),
+            pt2030: Pt2030Summary::default(),
+            pt2020: Pt2020Summary::default(),
+            prr: PrrSummary {
+                totais_por_papel: vec![
+                    PrrRoleTotal {
+                        papel: "Beneficiário Final".into(),
+                        num_projetos: 2,
+                        valor_contratado: 200_000.0,
+                        valor_pago: 100_000.0,
+                    },
+                    PrrRoleTotal {
+                        papel: "Beneficiário Intermediário".into(),
+                        num_projetos: 500,
+                        valor_contratado: 1_500_000_000.0,
+                        valor_pago: 700_000_000.0,
+                    },
+                ],
+                projetos: vec![],
+                contratualizacao: vec![PrrContratualizacaoItem {
+                    cd_contrato: Some("C01".into()),
+                    ds_contrato: Some("Amostra limitada".into()),
+                    cd_investimento: None,
+                    dt_assinatura: None,
+                    montante_contratualizado: Some(999_000_000.0),
+                    valor_transferido: None,
+                    valor_pago: None,
+                    estado: None,
+                }],
+            },
+            eu_fts: EuFtsSummary::default(),
+            portal_base: PortalBaseSummary::default(),
+            subvencoes: SubvencoesSummary::default(),
+            beneficios_fiscais: BeneficiosFiscaisSummary::default(),
+            analise: EntityAnalytics {
+                base_como_adjudicante: Some(BaseProcurementSignals {
+                    total_contratos: 5,
+                    valor_total: 0.0,
+                    ajustes_diretos_count: 5,
+                    ajustes_diretos_pct: 100.0,
+                    ajustes_diretos_valor_pct: 0.0,
+                    consultas_previas_count: 0,
+                    consultas_previas_pct: 0.0,
+                    consultas_previas_valor_pct: 0.0,
+                    concursos_count: 0,
+                    concursos_pct: 0.0,
+                    concursos_valor_pct: 0.0,
+                    variacao_media_vs_base_pct: None,
+                    media_concorrentes: None,
+                    media_convidados: None,
+                    contratos_modificados_count: 0,
+                    contratos_modificados_pct: 0.0,
+                    contratos_ecologicos_count: 0,
+                    contratos_ecologicos_pct: 0.0,
+                    contratos_regime_especial_count: 0,
+                    concentracao_top1_pct: None,
+                    concentracao_top3_pct: None,
+                }),
+                ..Default::default()
+            },
+            built_at: Some("2026-12-26T12:00:00Z".into()),
+        };
+
+        let html = render_entity_report(&profile, ReportFormat::Html);
+        // Fundos Europeus & PRR soma apenas Beneficiário Final (200,0 k€), separando Intermediação (1,50 mil M€)
+        assert!(html.contains("PRR (Benef. Final) 200,0 k€"));
+        assert!(html.contains("PRR · Intermediação"));
+        assert!(html.contains("1,50 mil M€"));
+        // Valor total = 0 não atribui 100% a Outros
+        assert!(html.contains("Distribuição monetária indisponível"));
+        assert!(!html.contains("Outros: 0,0% (100,0% €)"));
+        // Valor municipal None é assinalado como s/d (sem dados)
+        assert!(html.contains(">s/d<"));
+        assert!(html.contains("s/d = sem dados publicados"));
+
+        // Perfil só com dados municipais não afirma ausência total de dados oficiais no resumo
+        let mut only_muni = profile.clone();
+        only_muni.prr = PrrSummary::default();
+        let html_muni = render_entity_report(&only_muni, ReportFormat::Html);
+        assert!(html_muni.contains("Sem registos nas fontes incluídas neste resumo."));
     }
 }

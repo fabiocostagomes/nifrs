@@ -1147,16 +1147,29 @@
           svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`;
           svg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11.5" fill="var(--muted)" font-family="var(--mono)">${esc(compactEur(maxVal * frac))}</text>`;
         }
+        let hasMissing = false;
         series.forEach((yrow, idx) => {
           const cx = padL + gW * (idx + 0.5);
-          const rec = Math.max(0, yrow.receitas_total_eur || 0);
-          const desp = Math.max(0, yrow.despesas_total_eur || 0);
-          const rh = (rec / maxVal) * plotH;
-          const dh = (desp / maxVal) * plotH;
           const rx = cx - bW - gap / 2;
           const dx = cx + gap / 2;
-          svg += `<rect x="${rx.toFixed(1)}" y="${(baseY - rh).toFixed(1)}" width="${bW.toFixed(1)}" height="${rh.toFixed(1)}" rx="2.5" fill="var(--accent)"><title>${yrow.ano} · Receitas: ${esc(eur(rec))}</title></rect>`;
-          svg += `<rect x="${dx.toFixed(1)}" y="${(baseY - dh).toFixed(1)}" width="${bW.toFixed(1)}" height="${dh.toFixed(1)}" rx="2.5" fill="var(--amber)"><title>${yrow.ano} · Despesas: ${esc(eur(desp))}</title></rect>`;
+          if (yrow.receitas_total_eur != null) {
+            const rec = Math.max(0, yrow.receitas_total_eur);
+            const rh = Math.max(rec <= 0 ? 1.5 : 0, (rec / maxVal) * plotH);
+            svg += `<rect x="${rx.toFixed(1)}" y="${(baseY - rh).toFixed(1)}" width="${bW.toFixed(1)}" height="${rh.toFixed(1)}" rx="2.5" fill="var(--accent)"><title>${yrow.ano} · Receitas: ${esc(eur(rec))}</title></rect>`;
+          } else {
+            hasMissing = true;
+            svg += `<rect x="${rx.toFixed(1)}" y="${(baseY - 20).toFixed(1)}" width="${bW.toFixed(1)}" height="20" rx="2" fill="none" stroke="var(--muted)" stroke-dasharray="2,2"><title>${yrow.ano} · Receitas: sem dados</title></rect>`;
+            svg += `<text x="${(rx + bW / 2).toFixed(1)}" y="${(baseY - 6).toFixed(1)}" text-anchor="middle" font-size="9" fill="var(--muted)" font-family="var(--mono)">s/d</text>`;
+          }
+          if (yrow.despesas_total_eur != null) {
+            const desp = Math.max(0, yrow.despesas_total_eur);
+            const dh = Math.max(desp <= 0 ? 1.5 : 0, (desp / maxVal) * plotH);
+            svg += `<rect x="${dx.toFixed(1)}" y="${(baseY - dh).toFixed(1)}" width="${bW.toFixed(1)}" height="${dh.toFixed(1)}" rx="2.5" fill="var(--amber)"><title>${yrow.ano} · Despesas: ${esc(eur(desp))}</title></rect>`;
+          } else {
+            hasMissing = true;
+            svg += `<rect x="${dx.toFixed(1)}" y="${(baseY - 20).toFixed(1)}" width="${bW.toFixed(1)}" height="20" rx="2" fill="none" stroke="var(--muted)" stroke-dasharray="2,2"><title>${yrow.ano} · Despesas: sem dados</title></rect>`;
+            svg += `<text x="${(dx + bW / 2).toFixed(1)}" y="${(baseY - 6).toFixed(1)}" text-anchor="middle" font-size="9" fill="var(--muted)" font-family="var(--mono)">s/d</text>`;
+          }
           svg += `<text x="${cx.toFixed(1)}" y="${(baseY + 19).toFixed(1)}" text-anchor="middle" font-size="12.5" fill="var(--secondary)" font-family="var(--mono)" font-weight="600">${yrow.ano}</text>`;
         });
         out += `<div class="viz-card">
@@ -1168,6 +1181,7 @@
           <div class="viz-legend">
             <span class="viz-legend-item"><span class="swatch" style="background:var(--accent)"></span>Receitas totais</span>
             <span class="viz-legend-item"><span class="swatch" style="background:var(--amber)"></span>Despesas totais</span>
+            ${hasMissing ? '<span class="viz-legend-item"><span class="swatch" style="background:none;border:1px dashed var(--muted)"></span>s/d = sem dados publicados</span>' : ""}
           </div>
         </div>`;
       }
@@ -1331,12 +1345,18 @@
           });
         }
       }
-      const prrRolesTot = (prr.totais_por_papel || []).reduce((s, r) => s + (r.valor_contratado || 0), 0);
-      const prrTot = prrRolesTot > 0 ? prrRolesTot : (prr.contratualizacao || []).reduce((s, c) => s + (c.montante_contratualizado || 0), 0);
-      const euTot = prrTot + (a.entidade_fundo_aprovado_total || 0) + (b.apoio_aprovado_proporcional_estimado || 0) + (fts.montante_contratado_total || 0);
+      // Separa estritamente verbas recebidas como Beneficiário Final das verbas geridas como
+      // Beneficiário Intermediário e nunca soma `contratualizacao` limitada por `limit=30`.
+      const prrBfTot = (prr.totais_por_papel || [])
+        .filter(r => r.papel === "Beneficiário Final")
+        .reduce((s, r) => s + (r.valor_contratado || 0), 0);
+      const prrIntermRows = (prr.totais_por_papel || []).filter(r => (r.papel || "").includes("Intermediário"));
+      const prrIntermTot = prrIntermRows.reduce((s, r) => s + (r.valor_contratado || 0), 0);
+      const prrIntermProj = prrIntermRows.reduce((s, r) => s + (r.num_projetos || 0), 0);
+      const euTot = prrBfTot + (a.entidade_fundo_aprovado_total || 0) + (b.apoio_aprovado_proporcional_estimado || 0) + (fts.montante_contratado_total || 0);
       if (euTot > 0) {
         const parts = [];
-        if (prrTot > 0) parts.push("PRR " + compactEur(prrTot));
+        if (prrBfTot > 0) parts.push("PRR (Benef. Final) " + compactEur(prrBfTot));
         if (a.entidade_fundo_aprovado_total > 0) parts.push("PT2030 " + compactEur(a.entidade_fundo_aprovado_total));
         if (b.apoio_aprovado_proporcional_estimado > 0) parts.push("PT2020 " + compactEur(b.apoio_aprovado_proporcional_estimado));
         if (fts.montante_contratado_total > 0) parts.push("EU FTS " + compactEur(fts.montante_contratado_total));
@@ -1345,7 +1365,15 @@
           value: compactEur(euTot),
           sub: parts.join(" · "),
           tone: "accent",
-          tab: prrTot > 0 ? 1 : (a.total_operacoes ? 2 : (b.total_operacoes ? 3 : 4))
+          tab: prrBfTot > 0 ? 1 : (a.total_operacoes ? 2 : (b.total_operacoes ? 3 : 4))
+        });
+      }
+      if (prrIntermTot > 0 && hero.length < 4) {
+        hero.push({
+          label: "PRR · Intermediação",
+          value: compactEur(prrIntermTot),
+          sub: `${intNum(prrIntermProj)} projetos (Benef. Intermediário)`,
+          tone: "violet", tab: 1
         });
       }
       if (p.financas_municipais?.ultimo?.receitas_total_eur != null) {
@@ -1457,15 +1485,34 @@
     function prrView({ prr }) {
       const roles = prr.totais_por_papel;
       if (!roles.length && !prr.contratualizacao.length && !prr.projetos.length) return empty("Sem registos no PRR.");
-      const totContr = roles.reduce((s, r) => s + (r.valor_contratado || 0), 0);
-      const totPago = roles.reduce((s, r) => s + (r.valor_pago || 0), 0);
-      const totProj = roles.reduce((s, r) => s + (r.num_projetos || 0), 0);
       let html = "";
-      if (roles.length) {
+      if (roles.length === 1) {
+        const r = roles[0];
+        const isInterm = (r.papel || "").includes("Intermediário");
         html += kpiGrid([
-          { label: "Total Contratado (PRR)", value: eur(totContr), sub: `${intNum(totProj)} projetos`, tone: "accent" },
-          { label: "Total Pago (PRR)", value: eur(totPago), sub: totContr > 0 ? `Execução ${percent((totPago / totContr) * 100)}` : "", tone: "blue" }
-        ]) + execBar("Taxa de pagamento PRR", totPago, totContr);
+          { label: `PRR · ${r.papel} (Contratado)`, value: eur(r.valor_contratado), sub: `${intNum(r.num_projetos)} projetos`, tone: isInterm ? "violet" : "accent" },
+          { label: `PRR · ${r.papel} (Pago)`, value: eur(r.valor_pago), sub: r.valor_contratado > 0 ? `Execução ${percent((r.valor_pago / r.valor_contratado) * 100)}` : "", tone: "blue" }
+        ]) + execBar(`Taxa de pagamento PRR (${r.papel})`, r.valor_pago, r.valor_contratado);
+      } else if (roles.length > 1) {
+        // Nunca misturar verbas de papéis heterogéneos (ex.: Beneficiário Final vs. Intermediário vs. Fornecedor)
+        html += kpiGrid(roles.map(r => {
+          const isInterm = (r.papel || "").includes("Intermediário");
+          const execTxt = r.valor_contratado > 0 ? ` · ${percent((r.valor_pago / r.valor_contratado) * 100)} pago` : "";
+          return {
+            label: `PRR · ${r.papel}`,
+            value: compactEur(r.valor_contratado),
+            title: eur(r.valor_contratado),
+            sub: `${intNum(r.num_projetos)} proj. · Pago ${compactEur(r.valor_pago)}${execTxt}`,
+            tone: isInterm ? "violet" : (r.papel === "Beneficiário Final" ? "accent" : "blue")
+          };
+        }));
+        for (const r of roles) {
+          if (r.valor_contratado > 0.005) {
+            html += execBar(`Taxa de pagamento PRR (${r.papel})`, r.valor_pago, r.valor_contratado);
+          }
+        }
+      }
+      if (roles.length) {
         html += table(
           ["Papel", "Projetos", "Contratado", "Pago"],
           roles.map(r => [esc(r.papel), intNum(r.num_projetos), eur(r.valor_contratado), eur(r.valor_pago)]),
@@ -1722,8 +1769,12 @@
 
       function renderSignals(title, s) {
         if (!s) return "";
+        const hasMonetary = Number.isFinite(s.valor_total) && s.valor_total > 0.005;
         const otherCnt = Math.max(0, 100 - s.ajustes_diretos_pct - s.consultas_previas_pct - s.concursos_pct);
-        const otherVal = Math.max(0, 100 - s.ajustes_diretos_valor_pct - s.consultas_previas_valor_pct - s.concursos_valor_pct);
+        const otherVal = hasMonetary
+          ? Math.max(0, 100 - s.ajustes_diretos_valor_pct - s.consultas_previas_valor_pct - s.concursos_valor_pct)
+          : 0;
+        const valShare = pct => hasMonetary ? `${percent(pct)} €` : "indisp. €";
         let out = `<h3>${esc(title)}</h3>`;
         out += `<div class="viz-card">
           <div class="viz-head">
@@ -1741,18 +1792,18 @@
           </div>
           <div class="stack-row">
             <span class="stack-lbl">Valor (€)</span>
-            <div class="stack-track">
+            ${hasMonetary ? `<div class="stack-track">
               <div class="stack-seg" style="width:${s.ajustes_diretos_valor_pct.toFixed(2)}%;background:var(--amber)" title="Ajuste direto: ${percent(s.ajustes_diretos_valor_pct)}"></div>
               <div class="stack-seg" style="width:${s.consultas_previas_valor_pct.toFixed(2)}%;background:var(--blue)" title="Consulta prévia: ${percent(s.consultas_previas_valor_pct)}"></div>
               <div class="stack-seg" style="width:${s.concursos_valor_pct.toFixed(2)}%;background:var(--accent)" title="Concursos: ${percent(s.concursos_valor_pct)}"></div>
               <div class="stack-seg" style="width:${otherVal.toFixed(2)}%;background:var(--violet)" title="Outros: ${percent(otherVal)}"></div>
-            </div>
+            </div>` : `<span class="note" style="font-size:11.5px">Distribuição monetária indisponível (sem valor publicado)</span>`}
           </div>
           <div class="viz-legend">
-            <span class="viz-legend-item"><span class="swatch" style="background:var(--amber)"></span>Ajuste direto: <strong class="mono">${percent(s.ajustes_diretos_pct)}</strong> (${intNum(s.ajustes_diretos_count)} · ${percent(s.ajustes_diretos_valor_pct)} €)</span>
-            <span class="viz-legend-item"><span class="swatch" style="background:var(--blue)"></span>Consulta prévia: <strong class="mono">${percent(s.consultas_previas_pct)}</strong> (${intNum(s.consultas_previas_count)} · ${percent(s.consultas_previas_valor_pct)} €)</span>
-            <span class="viz-legend-item"><span class="swatch" style="background:var(--accent)"></span>Concursos: <strong class="mono">${percent(s.concursos_pct)}</strong> (${intNum(s.concursos_count)} · ${percent(s.concursos_valor_pct)} €)</span>
-            <span class="viz-legend-item"><span class="swatch" style="background:var(--violet)"></span>Outros: <strong class="mono">${percent(otherCnt)}</strong> (${percent(otherVal)} €)</span>
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--amber)"></span>Ajuste direto: <strong class="mono">${percent(s.ajustes_diretos_pct)}</strong> (${intNum(s.ajustes_diretos_count)} · ${valShare(s.ajustes_diretos_valor_pct)})</span>
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--blue)"></span>Consulta prévia: <strong class="mono">${percent(s.consultas_previas_pct)}</strong> (${intNum(s.consultas_previas_count)} · ${valShare(s.consultas_previas_valor_pct)})</span>
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--accent)"></span>Concursos: <strong class="mono">${percent(s.concursos_pct)}</strong> (${intNum(s.concursos_count)} · ${valShare(s.concursos_valor_pct)})</span>
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--violet)"></span>Outros: <strong class="mono">${percent(otherCnt)}</strong> (${valShare(otherVal)})</span>
           </div>
         </div>`;
 
@@ -2162,6 +2213,7 @@
         : demo ? intNum(Object.keys(demo.profiles).length) + " entidades de exemplo" : "";
       $("query").value = "";
       updateTabBadges();
+      syncRankingFilters();
     }
 
     function loadDemo() {
@@ -2452,7 +2504,7 @@
     // === Filtros dinâmicos de Rankings ===
     const roleOptionsBySource = {
       base: [["adjudicatario", "Adjudicatário (Fornecedor)"], ["adjudicante", "Adjudicante (Comprador)"]],
-      "base-mod": [["", "Todos os papéis"], ["adjudicatario", "Adjudicatário"], ["adjudicante", "Adjudicante"]],
+      "base-mod": [["adjudicatario", "Adjudicatário (Fornecedor)"], ["adjudicante", "Adjudicante (Comprador)"]],
       igf: [["recebidas", "Recebidas (Beneficiário)"], ["concedidas", "Concedidas (Concedente)"]],
       prr: [
         ["Beneficiário Final", "Beneficiário Final"],
@@ -2465,12 +2517,14 @@
     function syncRankingFilters() {
       const fonte = $("rk-fonte").value;
       $("rk-imposto-wrap").hidden = fonte !== "bf";
-      const opts = roleOptionsBySource[fonte];
+      // Em modo demonstração, o snapshot não contém agregados de modificações BASE por papel
+      const opts = (fonte === "base-mod" && !state.live) ? null : roleOptionsBySource[fonte];
       const wrap = $("rk-papel-wrap");
       const sel = $("rk-papel");
       if (!opts) {
         wrap.hidden = true;
         sel.innerHTML = "";
+        sel.dataset.fonte = "";
       } else {
         const prev = sel.dataset.fonte === fonte ? sel.value : opts[0][0];
         sel.innerHTML = opts.map(([val, lbl]) => `<option value="${esc(val)}">${esc(lbl)}</option>`).join("");
@@ -2551,13 +2605,10 @@
           const regs = (bucket?.contratos || []).filter(r => Number(r.ano) === anoNum);
           return [regs.length, regs.reduce((s, r) => s + (Number(r.preco_contratual) || 0), 0)];
         }],
-        "base-mod": ["Derrapagem líquida em modificações BASE (EUR)", (p, c) => {
-          if (!anoNum && !papel) return [c.base_mod_count, c.base_mod_delta_preco_eur];
-          const regs = (p.portal_base?.modificacoes?.registos || []).filter(r =>
-            (!anoNum || String(r.data_modificacao || "").startsWith(String(anoNum))) &&
-            (!papel || String(r.papel || "").toLowerCase() === papel.toLowerCase())
-          );
-          return [regs.length, regs.reduce((s, r) => s + (Number(r.delta_preco) || 0), 0)];
+        "base-mod": ["Derrapagem líquida acumulada em modificações BASE — todos os papéis (EUR)", (_p, c) => {
+          // O snapshot de demonstração inclui apenas o agregado completo global (não desagregado por ano/papel)
+          if (anoNum) return [0, 0];
+          return [c.base_mod_count, c.base_mod_delta_preco_eur];
         }],
         "base-anuncios": ["Preço base acumulado em anúncios BASE (EUR)", (p, c) => {
           if (!anoNum) return [c.base_anuncios_count, c.base_anuncios_preco_base_eur];
@@ -2577,12 +2628,32 @@
           return [regs.length, regs.reduce((s, r) => s + (Number(r.montante_contratado ?? r.montante_estimado) || 0), 0)];
         }],
         igf: [papel === "concedidas" ? "Subvenções concedidas IGF (EUR)" : "Subvenções recebidas IGF (EUR)", (p, c) => {
-          if (papel === "concedidas") return [c.igf_concedido_count, c.igf_concedido_eur];
+          if (papel === "concedidas") {
+            // O snapshot de demonstração inclui apenas o total histórico de concedidas (sem detalhe anual)
+            if (anoNum) return [0, 0];
+            return [c.igf_concedido_count, c.igf_concedido_eur];
+          }
           if (!anoNum) return [c.igf_recebido_count, c.igf_recebido_eur];
           const regs = (p.subvencoes?.recebidas || []).filter(r => Number(r.ano) === anoNum);
           return [regs.length, regs.reduce((s, r) => s + (Number(r.valor) || 0), 0)];
         }]
       };
+      if (fonte === "base-mod" && anoNum) {
+        return {
+          fonte,
+          metrica: "O filtro por ano em modificações BASE requer a API local (nifrs serve)",
+          entries: [],
+          emptyMessage: "O filtro por ano ou papel em modificações BASE requer a API local ligada (executa `nifrs serve`). Limpa o campo Ano para consultar o agregado completo da demonstração."
+        };
+      }
+      if (fonte === "igf" && papel === "concedidas" && anoNum) {
+        return {
+          fonte,
+          metrica: "O filtro por ano em subvenções IGF concedidas requer a API local (nifrs serve)",
+          entries: [],
+          emptyMessage: "O snapshot de demonstração não inclui detalhe anual para subvenções IGF concedidas. Limpa o campo Ano ou liga à API local (`nifrs serve`)."
+        };
+      }
       const [metrica, extract] = metrics[fonte] || metrics.bf;
       const entries = filtered.map(p => {
         const c = profileToCompact(p);
@@ -2629,7 +2700,7 @@
         if (controller !== state.rkReq) return;
         $("rk-meta").textContent = `${data.metrica} · ${intNum(data.entries.length)} entidade(s)`;
         if (!data.entries.length) {
-          $("rk-table").innerHTML = empty("Nenhuma entidade encontrada para os filtros selecionados.");
+          $("rk-table").innerHTML = empty(data.emptyMessage || "Nenhuma entidade encontrada para os filtros selecionados.");
           return;
         }
         const maxVal = Math.max(...data.entries.map(e => Math.abs(e.valor_principal || 0)));
