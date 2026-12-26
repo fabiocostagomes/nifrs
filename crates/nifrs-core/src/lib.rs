@@ -9,6 +9,7 @@ pub mod ingest;
 pub mod nif;
 pub mod paths;
 pub mod query;
+pub mod report;
 pub mod schema;
 pub mod vies;
 

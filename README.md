@@ -84,8 +84,18 @@ nifrs 500391670
 nifrs 500100144 --vies
 nifrs 500391670 --json
 
-# Análise de contratação pública (BASE), grupo económico (GLEIF), benchmark setorial (BdP) & rede de parceiros
+# Análise de contratação pública (BASE + indicadores objetivos), grupo económico (GLEIF), benchmark setorial (BdP) & rede de parceiros
 nifrs analyze 500391670 --top 10
+
+# Gerar dossiê exportável completo em Markdown ou HTML imprimível em PDF
+nifrs report 504615947 --format html --output meo.html
+nifrs report 500051070 --format md
+
+# Análise agregada por Setor (CAE) e Concelho/Sede (sem argumento lista os maiores)
+nifrs sector
+nifrs sector 62 --top 10
+nifrs region
+nifrs region Lisboa --top 10
 
 # Pesquisa full-text por nome (tolerante a acentos) e/ou filtros estruturados
 nifrs search "agua fastio"
@@ -113,7 +123,7 @@ nifrs status
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as 7 ferramentas `lookup_nif`, `analyze_entity`, `search_entities`, `compare_entities`, `top_entities`, `validate_vat_vies` (*opt-in* em tempo real) e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as 10 ferramentas `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `validate_vat_vies` (*opt-in* em tempo real) e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -133,12 +143,15 @@ nifrs serve --host 127.0.0.1 --port 8080
 ```
 
 Escuta **apenas em `127.0.0.1`** (local na tua máquina):
-- `GET /ui` — interface web minimalista 100% offline (Entidades, Rankings e Comparação)
+- `GET /ui` — interface web minimalista 100% offline (Entidades, Rankings, Comparação e Setores & Concelhos)
 - `GET /health`
 - `GET /api/v1/status`
 - `GET /api/v1/entities/{nif}?limit=15`
 - `GET /api/v1/entities/{nif}/analytics?top=10`
+- `GET /api/v1/entities/{nif}/report?format=html|md&limit=15`
 - `GET /api/v1/entities/{nif}/vies` *(validação IVA UE em tempo real, opt-in)*
+- `GET /api/v1/sectors?limit=20` & `GET /api/v1/sectors/{cae}?top=15`
+- `GET /api/v1/regions?limit=20` & `GET /api/v1/regions/{sede}?top=15`
 - `GET /api/v1/search?q={termo}&sede={sede}&startup=true&limit=20`
 - `GET /api/v1/rankings?fonte=bf&ano=2025&imposto=IRC&limit=20`
 - `GET /api/v1/compare?nifs=500391670,504615947`

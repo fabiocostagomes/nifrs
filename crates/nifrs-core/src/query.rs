@@ -91,12 +91,7 @@ impl Database {
         let subvencoes = self.load_subvencoes(&nif, limit)?;
         let beneficios_fiscais = self.load_beneficios_fiscais(&nif, limit)?;
         let analise = self.load_analytics(&nif, cae.as_deref(), 8, limit.max(20))?;
-        let built_at: Option<String> = self
-            .conn
-            .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
-                r.get(0)
-            })
-            .optional()?;
+        let built_at = self.built_at()?;
 
         Ok(Some(EntityProfile {
             nif,
@@ -194,6 +189,14 @@ impl Database {
             Some(c) => self.load_bpstat_benchmark(c)?,
             None => None,
         };
+        let indicadores_contratacao = self.load_procurement_indicators(
+            nif,
+            base_como_adjudicatario.as_ref(),
+            base_como_adjudicante.as_ref(),
+            &top_compradores_base,
+            &top_fornecedores_base,
+            top_n.clamp(5, 20),
+        )?;
 
         Ok(EntityAnalytics {
             base_como_adjudicatario,
@@ -204,6 +207,7 @@ impl Database {
             top_concedentes_igf,
             grupo_economico,
             benchmark_setor,
+            indicadores_contratacao,
         })
     }
 
@@ -1221,12 +1225,7 @@ impl Database {
 
     pub fn sources_status(&self) -> Result<DatabaseStatus> {
         let db_size_bytes = fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
-        let built_at: Option<String> = self
-            .conn
-            .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
-                r.get(0)
-            })
-            .optional()?;
+        let built_at = self.built_at()?;
         let total_entities: i64 =
             self.conn
                 .query_row("SELECT COUNT(*) FROM entidades", [], |r| r.get(0))?;
@@ -3061,6 +3060,885 @@ impl Database {
             entries,
         })
     }
+
+    /// Calcula indicadores factuais de contratação pública (Portal BASE) para uma entidade:
+    /// múltiplos ajustes diretos abaixo do limiar CCP cuja soma o ultrapassa no mesmo ano civil,
+    /// modificações contratuais com derrapagens relevantes, concursos com 1 concorrente e
+    /// concentrações elevadas de compradores/fornecedores.
+    fn load_procurement_indicators(
+        &self,
+        nif: &str,
+        base_adj: Option<&BaseProcurementSignals>,
+        base_buyer: Option<&BaseProcurementSignals>,
+        top_compradores: &[PartnerSummary],
+        top_fornecedores: &[PartnerSummary],
+        max_items: usize,
+    ) -> Result<Option<ProcurementIndicators>> {
+        if base_adj.is_none() && base_buyer.is_none() {
+            return Ok(None);
+        }
+
+        let has_v4 = self.has_column("base_contratos", "num_concorrentes")?;
+        let has_criterios = self.has_column("base_contratos", "criterios_materiais")?;
+        let has_tipo_contrato = self.has_column("base_contratos", "tipo_contrato")?;
+        let has_mod = self.table_exists("base_modificacoes")?;
+
+        // 1. Pares adjudicante↔adjudicatário com >= 2 ajustes diretos individuais abaixo do limiar CCP
+        //    no mesmo ano civil cuja soma ultrapassa esse limiar (20 000 € bens/serviços; 30 000 € empreitadas).
+        let criterios_filter = if has_criterios {
+            "COALESCE(c.criterios_materiais, 0) = 0"
+        } else {
+            "1 = 1"
+        };
+        let tipo_contrato_expr = if has_tipo_contrato {
+            "COALESCE(c.tipo_contrato, '')"
+        } else {
+            "''"
+        };
+        let split_sql = format!(
+            r#"
+            WITH my_contracts AS (
+                SELECT DISTINCT p1.id_contrato, p1.papel AS meu_papel, p2.nif AS contraparte_nif
+                FROM base_contrato_partes p1
+                JOIN base_contrato_partes p2
+                  ON p2.id_contrato = p1.id_contrato
+                 AND p2.papel = CASE WHEN p1.papel = 'adjudicante' THEN 'adjudicatario' ELSE 'adjudicante' END
+                 AND p2.nif != p1.nif
+                WHERE p1.nif = ?1 AND p1.papel IN ('adjudicante', 'adjudicatario')
+            ),
+            eligible AS (
+                SELECT mc.meu_papel,
+                       mc.contraparte_nif,
+                       c.ano,
+                       c.id_contrato,
+                       c.preco_contratual,
+                       CASE WHEN nifrs_fold({tipo_contrato_expr}) LIKE '%empreitada%'
+                            THEN 'empreitada' ELSE 'bens_servicos' END AS categoria,
+                       CASE WHEN nifrs_fold({tipo_contrato_expr}) LIKE '%empreitada%'
+                            THEN 30000.0 ELSE 20000.0 END AS limiar
+                FROM my_contracts mc
+                JOIN base_contratos c ON c.id_contrato = mc.id_contrato
+                WHERE c.ano IS NOT NULL
+                  AND c.preco_contratual > 0
+                  AND nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%ajuste direto%'
+                  AND {criterios_filter}
+            )
+            SELECT el.meu_papel,
+                   el.contraparte_nif,
+                   COALESCE(e.nome_principal, el.contraparte_nif),
+                   el.ano,
+                   el.categoria,
+                   el.limiar,
+                   COUNT(*),
+                   SUM(el.preco_contratual)
+            FROM eligible el
+            LEFT JOIN entidades e ON e.nif = el.contraparte_nif
+            WHERE el.preco_contratual < el.limiar
+            GROUP BY el.meu_papel, el.contraparte_nif, el.ano, el.categoria, el.limiar
+            HAVING COUNT(*) >= 2 AND SUM(el.preco_contratual) > el.limiar
+            ORDER BY SUM(el.preco_contratual) DESC, COUNT(*) DESC
+            LIMIT ?2
+            "#
+        );
+        let mut stmt_split = self.conn.prepare(&split_sql)?;
+        let ajustes_diretos_acima_limiar = stmt_split
+            .query_map(params![nif, max_items as i64], |r| {
+                let num_contratos = r.get::<_, i64>(6)? as u64;
+                let valor_total: f64 = r.get(7)?;
+                let valor_medio = if num_contratos > 0 {
+                    ((valor_total / num_contratos as f64) * 100.0).round() / 100.0
+                } else {
+                    0.0
+                };
+                Ok(DirectAwardThresholdCluster {
+                    papel_entidade: r.get(0)?,
+                    contraparte_nif: r.get(1)?,
+                    contraparte_nome: r.get(2)?,
+                    ano: r.get(3)?,
+                    categoria: r.get(4)?,
+                    limiar_ccp_eur: r.get(5)?,
+                    num_contratos,
+                    valor_total: (valor_total * 100.0).round() / 100.0,
+                    valor_medio,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        // 2. Derrapagens relevantes em modificações contratuais (Δ preço >= +25% ou Δ prazo >= +180 dias).
+        let derrapagens_relevantes = if has_mod {
+            let mut stmt_mod = self.conn.prepare(
+                r#"
+                WITH my_contracts AS (
+                    SELECT id_contrato, MIN(papel) AS meu_papel
+                    FROM base_contrato_partes
+                    WHERE nif = ?1 AND papel IN ('adjudicante', 'adjudicatario')
+                    GROUP BY id_contrato
+                ),
+                mod_stats AS (
+                    SELECT mc.id_contrato,
+                           mc.meu_papel,
+                           c.ano,
+                           c.objeto,
+                           c.preco_contratual,
+                           c.prazo_execucao,
+                           (SELECT COUNT(*) FROM base_modificacoes m WHERE m.id_contrato = mc.id_contrato) AS num_mods,
+                           (SELECT m.preco_alterado FROM base_modificacoes m
+                            WHERE m.id_contrato = mc.id_contrato AND m.preco_alterado IS NOT NULL
+                            ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1) AS preco_final,
+                           (SELECT m.prazo_alterado FROM base_modificacoes m
+                            WHERE m.id_contrato = mc.id_contrato AND m.prazo_alterado IS NOT NULL
+                            ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1) AS prazo_final
+                    FROM my_contracts mc
+                    JOIN base_contratos c ON c.id_contrato = mc.id_contrato
+                    WHERE EXISTS (SELECT 1 FROM base_modificacoes m WHERE m.id_contrato = mc.id_contrato)
+                )
+                SELECT id_contrato, meu_papel, ano, objeto, preco_contratual, preco_final,
+                       prazo_execucao, prazo_final, num_mods
+                FROM mod_stats
+                WHERE (preco_contratual > 0 AND preco_final IS NOT NULL
+                       AND ((preco_final - preco_contratual) * 100.0 / preco_contratual) >= 25.0)
+                   OR (prazo_execucao IS NOT NULL AND prazo_final IS NOT NULL
+                       AND (prazo_final - prazo_execucao) >= 180)
+                ORDER BY CASE WHEN preco_contratual > 0 AND preco_final IS NOT NULL AND preco_final > preco_contratual
+                              THEN (preco_final - preco_contratual) ELSE 0.0 END DESC,
+                         CASE WHEN prazo_execucao IS NOT NULL AND prazo_final IS NOT NULL AND prazo_final > prazo_execucao
+                              THEN (prazo_final - prazo_execucao) ELSE 0 END DESC
+                LIMIT ?2
+                "#,
+            )?;
+            stmt_mod
+                .query_map(params![nif, max_items as i64], |r| {
+                    let preco_inicial: Option<f64> = r.get(4)?;
+                    let preco_alterado: Option<f64> = r.get(5)?;
+                    let prazo_inicial: Option<i64> = r.get(6)?;
+                    let prazo_alterado: Option<i64> = r.get(7)?;
+                    let (delta_preco, delta_preco_pct) =
+                        compute_price_delta(preco_inicial, preco_alterado);
+                    let delta_prazo_dias = match (prazo_inicial, prazo_alterado) {
+                        (Some(ini), Some(fin)) if fin != ini => Some(fin - ini),
+                        _ => None,
+                    };
+                    Ok(SignificantModificationAlert {
+                        id_contrato: r.get(0)?,
+                        papel_entidade: r.get(1)?,
+                        ano: r.get(2)?,
+                        objeto: r.get(3)?,
+                        preco_inicial,
+                        preco_alterado,
+                        delta_preco,
+                        delta_preco_pct,
+                        prazo_inicial,
+                        prazo_alterado,
+                        delta_prazo_dias,
+                        num_modificacoes: r.get::<_, i64>(8)? as u64,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
+
+        // 3. Concursos públicos com apenas 1 concorrente (separado por papel).
+        let load_single_bidder = |papel: &str| -> Result<Option<SingleBidderStats>> {
+            if !has_v4 {
+                return Ok(None);
+            }
+            let (total_conc, single_count, single_val): (i64, i64, f64) = self.conn.query_row(
+                r#"
+                WITH my_contracts AS (
+                    SELECT DISTINCT id_contrato
+                    FROM base_contrato_partes
+                    WHERE nif = ?1 AND papel = ?2
+                )
+                SELECT
+                    COUNT(*),
+                    COALESCE(SUM(CASE WHEN c.num_concorrentes = 1 THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN c.num_concorrentes = 1 THEN c.preco_contratual ELSE 0.0 END), 0.0)
+                FROM my_contracts mc
+                JOIN base_contratos c ON c.id_contrato = mc.id_contrato
+                WHERE nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%concurso%'
+                  AND c.num_concorrentes IS NOT NULL
+                "#,
+                params![nif, papel],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            if single_count <= 0 || total_conc <= 0 {
+                return Ok(None);
+            }
+            Ok(Some(SingleBidderStats {
+                total_concursos_com_dados: total_conc as u64,
+                concursos_1_concorrente: single_count as u64,
+                pct_1_concorrente: round1((single_count as f64 / total_conc as f64) * 100.0),
+                valor_1_concorrente: (single_val * 100.0).round() / 100.0,
+            }))
+        };
+
+        let concursos_concorrente_unico_adjudicatario = if base_adj.is_some() {
+            load_single_bidder("adjudicatario")?
+        } else {
+            None
+        };
+        let concursos_concorrente_unico_adjudicante = if base_buyer.is_some() {
+            load_single_bidder("adjudicante")?
+        } else {
+            None
+        };
+
+        // 4. Concentrações elevadas (>= 70% do valor num único parceiro, com >= 3 contratos).
+        let mut concentracoes_elevadas = Vec::new();
+        for (papel, sig_opt, partners) in [
+            ("adjudicatario", base_adj, top_compradores),
+            ("adjudicante", base_buyer, top_fornecedores),
+        ] {
+            if let (Some(sig), Some(top1)) = (sig_opt, partners.first())
+                && sig.total_contratos >= 3
+                && let Some(quota) = top1.quota_valor_pct
+                && quota >= 70.0
+            {
+                concentracoes_elevadas.push(ConcentrationAlert {
+                    papel_entidade: papel.to_string(),
+                    contraparte_nif: top1.nif.clone(),
+                    contraparte_nome: top1.nome.clone(),
+                    num_contratos_parceiro: top1.contagem,
+                    total_contratos_papel: sig.total_contratos,
+                    valor_parceiro: (top1.valor_total * 100.0).round() / 100.0,
+                    quota_valor_pct: quota,
+                });
+            }
+        }
+
+        let indicators = ProcurementIndicators {
+            ajustes_diretos_acima_limiar,
+            derrapagens_relevantes,
+            concursos_concorrente_unico_adjudicatario,
+            concursos_concorrente_unico_adjudicante,
+            concentracoes_elevadas,
+        };
+
+        if indicators.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(indicators))
+        }
+    }
+
+    /// Lista as divisões CAE (2 dígitos) mais representadas na base de dados local.
+    pub fn list_sectors(&self, limit: usize) -> Result<Vec<SectorRankEntry>> {
+        let limit = limit.clamp(1, 200) as i64;
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT substr(cae, 1, 2) AS div,
+                   COUNT(*) AS total_entidades,
+                   COALESCE(SUM(CASE WHEN pme = 1 THEN 1 ELSE 0 END), 0) AS pme_count,
+                   COALESCE(SUM(COALESCE(b.tot_valor_adjudicatario, 0.0)), 0.0) AS base_adj_eur
+            FROM entidades e
+            LEFT JOIN base_entidades_resumo b ON b.nif = e.nif
+            WHERE e.cae IS NOT NULL AND length(e.cae) >= 2
+            GROUP BY div
+            ORDER BY total_entidades DESC, base_adj_eur DESC
+            LIMIT ?1
+            "#,
+        )?;
+        let rows = stmt
+            .query_map([limit], |r| {
+                let div: String = r.get(0)?;
+                let designacao = cae_division_label_pt(&div).to_string();
+                Ok(SectorRankEntry {
+                    cae_divisao: div,
+                    designacao,
+                    total_entidades: r.get::<_, i64>(1)? as u64,
+                    entidades_pme: r.get::<_, i64>(2)? as u64,
+                    base_adjudicatario_eur: r.get(3)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Lista os concelhos/sedes mais representados na base de dados local (agrupando sem acentos/maiúsculas).
+    pub fn list_regions(&self, limit: usize) -> Result<Vec<RegionRankEntry>> {
+        let limit = limit.clamp(1, 200) as i64;
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT MAX(trim(e.sede)) AS sede_display,
+                   COUNT(*) AS total_entidades,
+                   COALESCE(SUM(CASE WHEN e.pme = 1 THEN 1 ELSE 0 END), 0) AS pme_count,
+                   COALESCE(SUM(COALESCE(b.tot_valor_adjudicatario, 0.0)), 0.0) AS base_adj_eur
+            FROM entidades e
+            LEFT JOIN base_entidades_resumo b ON b.nif = e.nif
+            WHERE e.sede IS NOT NULL AND trim(e.sede) != ''
+            GROUP BY nifrs_fold(trim(e.sede))
+            ORDER BY total_entidades DESC, base_adj_eur DESC
+            LIMIT ?1
+            "#,
+        )?;
+        let rows = stmt
+            .query_map([limit], |r| {
+                Ok(RegionRankEntry {
+                    sede: r.get(0)?,
+                    total_entidades: r.get::<_, i64>(1)? as u64,
+                    entidades_pme: r.get::<_, i64>(2)? as u64,
+                    base_adjudicatario_eur: r.get(3)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Agrega métricas multi-fonte, distribuição territorial, top entidades e benchmark BdP
+    /// para um prefixo CAE (2 a 5 dígitos, ex.: `62`, `620`, `11071`).
+    pub fn sector_summary(&self, raw_cae_prefix: &str, top_limit: usize) -> Result<SectorSummary> {
+        let digits: String = raw_cae_prefix
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        if digits.len() < 2 || digits.len() > 5 {
+            return Err(NifrsError::Other(format!(
+                "Prefixo CAE inválido '{raw_cae_prefix}': indica entre 2 e 5 dígitos (ex.: 62, 620, 11071)."
+            )));
+        }
+        let top_limit = top_limit.clamp(1, 50);
+
+        let (effective_prefix, where_sql, param_val) = if digits.len() == 5 {
+            (digits.clone(), "e.cae = ?1", digits.clone())
+        } else if digits.len() == 4 {
+            let direct_like = format!("{digits}%");
+            let direct_cnt: i64 = self.conn.query_row(
+                "SELECT COUNT(*) FROM entidades e WHERE e.cae LIKE ?1",
+                [&direct_like],
+                |r| r.get(0),
+            )?;
+            if direct_cnt > 0 || digits.starts_with('0') {
+                (digits.clone(), "e.cae LIKE ?1", direct_like)
+            } else {
+                let padded = format!("0{digits}");
+                (padded.clone(), "e.cae = ?1", padded)
+            }
+        } else {
+            (digits.clone(), "e.cae LIKE ?1", format!("{digits}%"))
+        };
+
+        let agg = self.aggregate_cohort(where_sql, &param_val, top_limit)?;
+
+        // Top sedes do setor
+        let sedes_sql = format!(
+            r#"
+            SELECT MAX(trim(e.sede)), COUNT(*)
+            FROM entidades e
+            WHERE {where_sql} AND e.sede IS NOT NULL AND trim(e.sede) != ''
+            GROUP BY nifrs_fold(trim(e.sede))
+            ORDER BY COUNT(*) DESC, MAX(trim(e.sede)) ASC
+            LIMIT 10
+            "#
+        );
+        let mut stmt_sedes = self.conn.prepare(&sedes_sql)?;
+        let top_sedes = stmt_sedes
+            .query_map([&param_val], |r| {
+                let nome: String = r.get(0)?;
+                Ok(BucketCount {
+                    chave: nome.clone(),
+                    designacao: nome,
+                    contagem: r.get::<_, i64>(1)? as u64,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        // Benchmark oficial BPstat para o setor (usando o prefixo preenchido com zeros à direita para 5 dígitos)
+        let cae5_for_bpstat = if effective_prefix.len() == 5 {
+            effective_prefix.clone()
+        } else {
+            format!("{effective_prefix:0<5}")
+        };
+        let benchmark_setor = self.load_bpstat_benchmark(&cae5_for_bpstat)?;
+
+        let div = &effective_prefix[..2];
+        Ok(SectorSummary {
+            cae_prefixo: effective_prefix.clone(),
+            designacao_divisao: cae_division_label_pt(div).to_string(),
+            totais: agg.totais,
+            top_sedes,
+            top_entidades: agg.top_entidades,
+            benchmark_setor,
+            built_at: self.built_at()?,
+        })
+    }
+
+    /// Agrega métricas multi-fonte, distribuição por CAE, top entidades e finanças municipais INE
+    /// para um concelho/sede (correspondência exata sem acentos primeiro, com fallback parcial).
+    pub fn region_summary(&self, raw_sede: &str, top_limit: usize) -> Result<RegionSummary> {
+        let trimmed = raw_sede.trim();
+        if trimmed.is_empty() {
+            return Err(NifrsError::Other(
+                "Indica o nome de um concelho ou sede (ex.: Lisboa, Porto, Braga).".into(),
+            ));
+        }
+        let top_limit = top_limit.clamp(1, 50);
+        let folded = fold_pt_text(trimmed);
+
+        let exact_cnt: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM entidades e WHERE e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) = ?1",
+            [&folded],
+            |r| r.get(0),
+        )?;
+
+        let (correspondencia, where_sql, param_val) = if exact_cnt > 0 {
+            (
+                "exata".to_string(),
+                "e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) = ?1",
+                folded.clone(),
+            )
+        } else {
+            let escaped = escape_sql_like(&folded);
+            (
+                "parcial".to_string(),
+                "e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) LIKE ?1 ESCAPE '\\'",
+                format!("%{escaped}%"),
+            )
+        };
+
+        let sede_canonica: String = self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT e.sede FROM entidades e WHERE {where_sql} GROUP BY e.sede ORDER BY COUNT(*) DESC LIMIT 1"
+                ),
+                [&param_val],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| trimmed.to_string());
+
+        let agg = self.aggregate_cohort(where_sql, &param_val, top_limit)?;
+
+        // Top divisões CAE no concelho
+        let caes_sql = format!(
+            r#"
+            SELECT substr(e.cae, 1, 2) AS div, COUNT(*)
+            FROM entidades e
+            WHERE {where_sql} AND e.cae IS NOT NULL AND length(e.cae) >= 2
+            GROUP BY div
+            ORDER BY COUNT(*) DESC, div ASC
+            LIMIT 10
+            "#
+        );
+        let mut stmt_caes = self.conn.prepare(&caes_sql)?;
+        let top_caes = stmt_caes
+            .query_map([&param_val], |r| {
+                let div: String = r.get(0)?;
+                Ok(BucketCount {
+                    designacao: cae_division_label_pt(&div).to_string(),
+                    chave: div,
+                    contagem: r.get::<_, i64>(1)? as u64,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        // Finanças Municipais (INE) do município correspondente, se existir
+        let financas_municipais = if self.table_exists("ine_financas_municipais")? {
+            let mun_nif: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT nif FROM ine_financas_municipais WHERE nifrs_fold(municipio_nome) = ?1 LIMIT 1",
+                    [&folded],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .or_else(|| {
+                    let canon_fold = fold_pt_text(&sede_canonica);
+                    self.conn
+                        .query_row(
+                            "SELECT nif FROM ine_financas_municipais WHERE nifrs_fold(municipio_nome) = ?1 LIMIT 1",
+                            [&canon_fold],
+                            |r| r.get(0),
+                        )
+                        .optional()
+                        .ok()
+                        .flatten()
+                });
+            match mun_nif {
+                Some(nif) => self.load_financas_municipais(&nif)?,
+                None => None,
+            }
+        } else {
+            None
+        };
+
+        Ok(RegionSummary {
+            sede_pesquisada: trimmed.to_string(),
+            sede_canonica,
+            correspondencia,
+            totais: agg.totais,
+            top_caes,
+            top_entidades: agg.top_entidades,
+            financas_municipais,
+            built_at: self.built_at()?,
+        })
+    }
+
+    fn built_at(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    fn aggregate_cohort(
+        &self,
+        where_sql: &str,
+        param_val: &str,
+        top_limit: usize,
+    ) -> Result<CohortAggregation> {
+        let (total_entidades, entidades_pme, entidades_nao_pme): (i64, i64, i64) =
+            self.conn.query_row(
+                &format!(
+                    r#"
+                    SELECT COUNT(*),
+                           COALESCE(SUM(CASE WHEN e.pme = 1 THEN 1 ELSE 0 END), 0),
+                           COALESCE(SUM(CASE WHEN e.pme = 0 THEN 1 ELSE 0 END), 0)
+                    FROM entidades e
+                    WHERE {where_sql}
+                    "#
+                ),
+                [param_val],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+
+        if total_entidades == 0 {
+            return Ok(CohortAggregation {
+                totais: CohortTotals::default(),
+                top_entidades: Vec::new(),
+            });
+        }
+
+        let entidades_startup: i64 = self.conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM startups s JOIN entidades e ON e.nif = s.nif WHERE {where_sql}"
+            ),
+            [param_val],
+            |r| r.get(0),
+        )?;
+
+        let entidades_consignacao_irs: i64 = if self.table_exists("at_consignacao")? {
+            self.conn.query_row(
+                &format!(
+                    "SELECT COUNT(DISTINCT c.nif) FROM at_consignacao c JOIN entidades e ON e.nif = c.nif WHERE {where_sql}"
+                ),
+                [param_val],
+                |r| r.get(0),
+            )?
+        } else {
+            0
+        };
+
+        let entidades_gleif: i64 = if self.table_exists("gleif_entidades")? {
+            self.conn.query_row(
+                &format!(
+                    "SELECT COUNT(DISTINCT g.nif) FROM gleif_entidades g JOIN entidades e ON e.nif = g.nif WHERE {where_sql}"
+                ),
+                [param_val],
+                |r| r.get(0),
+            )?
+        } else {
+            0
+        };
+
+        let (
+            base_adjudicatario_contratos,
+            base_adjudicatario_eur,
+            base_adjudicante_contratos,
+            base_adjudicante_eur,
+        ): (i64, f64, i64, f64) = self.conn.query_row(
+            &format!(
+                r#"
+                SELECT COALESCE(SUM(COALESCE(b.tot_adjudicatario, 0)), 0),
+                       COALESCE(SUM(COALESCE(b.tot_valor_adjudicatario, 0.0)), 0.0),
+                       COALESCE(SUM(COALESCE(b.tot_adjudicante, 0)), 0),
+                       COALESCE(SUM(COALESCE(b.tot_valor_adjudicante, 0.0)), 0.0)
+                FROM base_entidades_resumo b
+                JOIN entidades e ON e.nif = b.nif
+                WHERE {where_sql}
+                "#
+            ),
+            [param_val],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+
+        let (prr_entidades, prr_contratado_eur, prr_pago_eur): (i64, f64, f64) =
+            self.conn.query_row(
+                &format!(
+                    r#"
+                    SELECT COUNT(DISTINCT p.nif),
+                           COALESCE(SUM(COALESCE(p.valor_contratado, 0.0)), 0.0),
+                           COALESCE(SUM(COALESCE(p.valor_pago, 0.0)), 0.0)
+                    FROM prr_entidades p
+                    JOIN entidades e ON e.nif = p.nif
+                    WHERE {where_sql} AND p.papel_entidade = 'Beneficiário Final'
+                    "#
+                ),
+                [param_val],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+
+        let (pt2030_entidades, pt2030_fundo_aprovado_eur): (i64, f64) = self.conn.query_row(
+            &format!(
+                r#"
+                SELECT COUNT(DISTINCT p.nif),
+                       COALESCE(SUM(COALESCE(p.fundo_aprovado, 0.0)), 0.0)
+                FROM pt2030_entidades p
+                JOIN entidades e ON e.nif = p.nif
+                WHERE {where_sql}
+                "#
+            ),
+            [param_val],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        let (eu_fts_entidades, eu_fts_contratado_eur): (i64, f64) = if self
+            .table_exists("eu_fts_grants")?
+        {
+            self.conn.query_row(
+                    &format!(
+                        r#"
+                        SELECT COUNT(DISTINCT f.nif),
+                               COALESCE(SUM(COALESCE(f.montante_contratado, f.montante_estimado, 0.0)), 0.0)
+                        FROM eu_fts_grants f
+                        JOIN entidades e ON e.nif = f.nif
+                        WHERE {where_sql}
+                        "#
+                    ),
+                    [param_val],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?
+        } else {
+            (0, 0.0)
+        };
+
+        let (bf_entidades, bf_total_eur): (i64, f64) = if self.table_exists("beneficios_fiscais")? {
+            self.conn.query_row(
+                &format!(
+                    r#"
+                        SELECT COUNT(DISTINCT bf.nif),
+                               COALESCE(SUM(COALESCE(bf.valor, 0.0)), 0.0)
+                        FROM beneficios_fiscais bf
+                        JOIN entidades e ON e.nif = bf.nif
+                        WHERE {where_sql}
+                        "#
+                ),
+                [param_val],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+        } else {
+            (0, 0.0)
+        };
+
+        let (igf_entidades, igf_recebido_eur): (i64, f64) = self.conn.query_row(
+            &format!(
+                r#"
+                SELECT COUNT(DISTINCT s.nif_beneficiario),
+                       COALESCE(SUM(COALESCE(s.valor, 0.0)), 0.0)
+                FROM subvencoes s
+                JOIN entidades e ON e.nif = s.nif_beneficiario
+                WHERE {where_sql}
+                "#
+            ),
+            [param_val],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        // Top entidades da coorte ordenadas pelo volume económico acumulado (BASE adj + PRR BF + PT2030 + EU FTS + BF + IGF)
+        let eu_fts_cte = if self.table_exists("eu_fts_grants")? {
+            "SELECT f.nif, SUM(COALESCE(f.montante_contratado, f.montante_estimado, 0.0)) AS v FROM eu_fts_grants f JOIN cohort c ON c.nif = f.nif GROUP BY f.nif"
+        } else {
+            "SELECT '' AS nif, 0.0 AS v WHERE 0"
+        };
+        let bf_cte = if self.table_exists("beneficios_fiscais")? {
+            "SELECT bf.nif, SUM(COALESCE(bf.valor, 0.0)) AS v FROM beneficios_fiscais bf JOIN cohort c ON c.nif = bf.nif GROUP BY bf.nif"
+        } else {
+            "SELECT '' AS nif, 0.0 AS v WHERE 0"
+        };
+        let top_sql = format!(
+            r#"
+            WITH cohort AS (
+                SELECT e.nif FROM entidades e WHERE {where_sql}
+            ),
+            prr_t AS (
+                SELECT p.nif, SUM(COALESCE(p.valor_contratado, 0.0)) AS v
+                FROM prr_entidades p JOIN cohort c ON c.nif = p.nif
+                WHERE p.papel_entidade = 'Beneficiário Final'
+                GROUP BY p.nif
+            ),
+            pt30_t AS (
+                SELECT p.nif, SUM(COALESCE(p.fundo_aprovado, 0.0)) AS v
+                FROM pt2030_entidades p JOIN cohort c ON c.nif = p.nif
+                GROUP BY p.nif
+            ),
+            fts_t AS ({eu_fts_cte}),
+            bf_t AS ({bf_cte}),
+            igf_t AS (
+                SELECT s.nif_beneficiario AS nif, SUM(COALESCE(s.valor, 0.0)) AS v
+                FROM subvencoes s JOIN cohort c ON c.nif = s.nif_beneficiario
+                GROUP BY s.nif_beneficiario
+            )
+            SELECT c.nif,
+                   (COALESCE(b.tot_valor_adjudicatario, 0.0)
+                    + COALESCE(prr_t.v, 0.0)
+                    + COALESCE(pt30_t.v, 0.0)
+                    + COALESCE(fts_t.v, 0.0)
+                    + COALESCE(bf_t.v, 0.0)
+                    + COALESCE(igf_t.v, 0.0)) AS score
+            FROM cohort c
+            LEFT JOIN base_entidades_resumo b ON b.nif = c.nif
+            LEFT JOIN prr_t ON prr_t.nif = c.nif
+            LEFT JOIN pt30_t ON pt30_t.nif = c.nif
+            LEFT JOIN fts_t ON fts_t.nif = c.nif
+            LEFT JOIN bf_t ON bf_t.nif = c.nif
+            LEFT JOIN igf_t ON igf_t.nif = c.nif
+            ORDER BY score DESC, c.nif ASC
+            LIMIT ?2
+            "#
+        );
+        let mut stmt_top = self.conn.prepare(&top_sql)?;
+        let top_nifs: Vec<String> = stmt_top
+            .query_map(params![param_val, top_limit as i64], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let mut top_entidades = Vec::with_capacity(top_nifs.len());
+        for nif in top_nifs {
+            if let Some(summary) = self.load_compact_summary(&nif)? {
+                top_entidades.push(summary);
+            }
+        }
+
+        Ok(CohortAggregation {
+            totais: CohortTotals {
+                total_entidades: total_entidades as u64,
+                entidades_pme: entidades_pme as u64,
+                entidades_nao_pme: entidades_nao_pme as u64,
+                entidades_startup: entidades_startup as u64,
+                entidades_consignacao_irs: entidades_consignacao_irs as u64,
+                entidades_gleif: entidades_gleif as u64,
+                base_adjudicatario_contratos: base_adjudicatario_contratos as u64,
+                base_adjudicatario_eur,
+                base_adjudicante_contratos: base_adjudicante_contratos as u64,
+                base_adjudicante_eur,
+                prr_entidades: prr_entidades as u64,
+                prr_contratado_eur,
+                prr_pago_eur,
+                pt2030_entidades: pt2030_entidades as u64,
+                pt2030_fundo_aprovado_eur,
+                eu_fts_entidades: eu_fts_entidades as u64,
+                eu_fts_contratado_eur,
+                bf_entidades: bf_entidades as u64,
+                bf_total_eur,
+                igf_entidades: igf_entidades as u64,
+                igf_recebido_eur,
+            },
+            top_entidades,
+        })
+    }
+}
+
+struct CohortAggregation {
+    totais: CohortTotals,
+    top_entidades: Vec<EntityCompactSummary>,
+}
+
+fn escape_sql_like(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+/// Rótulo legível em português para uma divisão CAE de 2 dígitos.
+pub fn cae_division_label_pt(div: &str) -> &'static str {
+    match div {
+        "01" => "Agricultura, produção animal, caça e serviços relacionados",
+        "02" => "Silvicultura e exploração florestal",
+        "03" => "Pesca e aquicultura",
+        "05" | "06" | "07" | "08" | "09" => "Indústrias extrativas",
+        "10" => "Indústrias alimentares",
+        "11" => "Indústria das bebidas",
+        "12" => "Indústria do tabaco",
+        "13" => "Fabricação de têxteis",
+        "14" => "Indústria do vestuário",
+        "15" => "Indústria do couro e calçado",
+        "16" => "Indústrias da madeira e da cortiça",
+        "17" => "Fabricação de pasta, papel e cartão",
+        "18" => "Impressão e reprodução de suportes gravados",
+        "19" => "Fabricação de coque e produtos petrolíferos refinados",
+        "20" => "Fabricação de produtos químicos",
+        "21" => "Fabricação de produtos farmacêuticos",
+        "22" => "Fabricação de artigos de borracha e matérias plásticas",
+        "23" => "Fabricação de outros produtos minerais não metálicos",
+        "24" => "Indústrias metalúrgicas de base",
+        "25" => "Fabricação de produtos metálicos",
+        "26" => "Fabricação de equipamentos informáticos e eletrónicos",
+        "27" => "Fabricação de equipamento elétrico",
+        "28" => "Fabricação de máquinas e equipamentos",
+        "29" => "Fabricação de veículos automóveis e componentes",
+        "30" => "Fabricação de outro equipamento de transporte",
+        "31" => "Fabricação de mobiliário e colchões",
+        "32" => "Outras indústrias transformadoras",
+        "33" => "Reparação, manutenção e instalação de máquinas",
+        "35" => "Eletricidade, gás, vapor e água quente/fria",
+        "36" => "Captação, tratamento e distribuição de água",
+        "37" => "Recolha, drenagem e tratamento de águas residuais",
+        "38" => "Recolha, tratamento e eliminação de resíduos",
+        "39" => "Descontaminação e gestão de resíduos",
+        "41" => "Promoção imobiliária e construção de edifícios",
+        "42" => "Engenharia civil",
+        "43" => "Atividades especializadas de construção",
+        "45" => "Comércio, manutenção e reparação de veículos automóveis",
+        "46" => "Comércio por grosso",
+        "47" => "Comércio a retalho",
+        "49" => "Transportes terrestres e por oleodutos/gasodutos",
+        "50" => "Transportes por água",
+        "51" => "Transportes aéreos",
+        "52" => "Armazenagem e atividades auxiliares dos transportes",
+        "53" => "Atividades postais e de courier",
+        "55" => "Alojamento",
+        "56" => "Restauração e similares",
+        "58" => "Atividades de edição",
+        "59" => "Cinema, vídeo, televisão e gravação de som",
+        "60" => "Atividades de rádio e televisão",
+        "61" => "Telecomunicações",
+        "62" => "Consultoria e programação informática",
+        "63" => "Atividades dos serviços de informação",
+        "64" => "Atividades de serviços financeiros",
+        "65" => "Seguros, resseguros e fundos de pensões",
+        "66" => "Atividades auxiliares de serviços financeiros e seguros",
+        "68" => "Atividades imobiliárias",
+        "69" => "Atividades jurídicas e de contabilidade",
+        "70" => "Atividades das sedes sociais e consultoria de gestão",
+        "71" => "Arquitetura, engenharia e ensaios técnicos",
+        "72" => "Investigação científica e desenvolvimento",
+        "73" => "Publicidade, estudos de mercado e sondagens",
+        "74" => "Outras atividades de consultoria, científicas e técnicas",
+        "75" => "Atividades veterinárias",
+        "77" => "Atividades de aluguer",
+        "78" => "Atividades de emprego",
+        "79" => "Agências de viagem e operadores turísticos",
+        "80" => "Atividades de investigação e segurança",
+        "81" => "Atividades relacionadas com edifícios e plantação",
+        "82" => "Atividades administrativas e apoio prestados às empresas",
+        "84" => "Administração Pública e Defesa; Segurança Social Obrigatória",
+        "85" => "Educação",
+        "86" => "Atividades de saúde humana",
+        "87" => "Atividades de apoio social com alojamento",
+        "88" => "Atividades de apoio social sem alojamento",
+        "90" => "Atividades de teatro, música, dança e artísticas",
+        "91" => "Bibliotecas, arquivos, museus e atividades culturais",
+        "92" => "Lotarias e outros jogos de aposta",
+        "93" => "Atividades desportivas, de diversão e recreativas",
+        "94" => "Atividades das organizações associativas",
+        "95" => "Reparação de computadores e bens de uso pessoal",
+        "96" => "Outras atividades de serviços pessoais",
+        "97" | "98" => "Atividades das famílias empregadoras",
+        "99" => "Organismos internacionais e instituições extraterritoriais",
+        _ => "Outras atividades económicas",
+    }
 }
 
 fn join_where(conds: &[String]) -> String {
@@ -3219,6 +4097,8 @@ pub struct EntityAnalytics {
     pub grupo_economico: Option<GleifGroupInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub benchmark_setor: Option<BpstatBenchmarkInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indicadores_contratacao: Option<ProcurementIndicators>,
 }
 
 impl EntityAnalytics {
@@ -3231,7 +4111,85 @@ impl EntityAnalytics {
             && self.top_concedentes_igf.is_empty()
             && self.grupo_economico.is_none()
             && self.benchmark_setor.is_none()
+            && self
+                .indicadores_contratacao
+                .as_ref()
+                .is_none_or(ProcurementIndicators::is_empty)
     }
+}
+
+/// Indicadores factuais e objetivos sobre padrões de contratação pública no Portal BASE.
+/// Não constituem juízo de ilegalidade ou irregularidade.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProcurementIndicators {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ajustes_diretos_acima_limiar: Vec<DirectAwardThresholdCluster>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub derrapagens_relevantes: Vec<SignificantModificationAlert>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concursos_concorrente_unico_adjudicatario: Option<SingleBidderStats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concursos_concorrente_unico_adjudicante: Option<SingleBidderStats>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub concentracoes_elevadas: Vec<ConcentrationAlert>,
+}
+
+impl ProcurementIndicators {
+    pub fn is_empty(&self) -> bool {
+        self.ajustes_diretos_acima_limiar.is_empty()
+            && self.derrapagens_relevantes.is_empty()
+            && self.concursos_concorrente_unico_adjudicatario.is_none()
+            && self.concursos_concorrente_unico_adjudicante.is_none()
+            && self.concentracoes_elevadas.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DirectAwardThresholdCluster {
+    pub papel_entidade: String,
+    pub contraparte_nif: String,
+    pub contraparte_nome: String,
+    pub ano: i64,
+    pub categoria: String,
+    pub limiar_ccp_eur: f64,
+    pub num_contratos: u64,
+    pub valor_total: f64,
+    pub valor_medio: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SignificantModificationAlert {
+    pub id_contrato: String,
+    pub papel_entidade: String,
+    pub ano: Option<i64>,
+    pub objeto: Option<String>,
+    pub preco_inicial: Option<f64>,
+    pub preco_alterado: Option<f64>,
+    pub delta_preco: Option<f64>,
+    pub delta_preco_pct: Option<f64>,
+    pub prazo_inicial: Option<i64>,
+    pub prazo_alterado: Option<i64>,
+    pub delta_prazo_dias: Option<i64>,
+    pub num_modificacoes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SingleBidderStats {
+    pub total_concursos_com_dados: u64,
+    pub concursos_1_concorrente: u64,
+    pub pct_1_concorrente: f64,
+    pub valor_1_concorrente: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConcentrationAlert {
+    pub papel_entidade: String,
+    pub contraparte_nif: String,
+    pub contraparte_nome: String,
+    pub num_contratos_parceiro: u64,
+    pub total_contratos_papel: u64,
+    pub valor_parceiro: f64,
+    pub quota_valor_pct: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -3574,7 +4532,7 @@ pub struct EuFtsGrantItem {
     pub nuts2: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Pt2030Summary {
     pub total_operacoes: u64,
     pub entidade_valor_contratualizado_total: f64,
@@ -3616,7 +4574,7 @@ pub struct Pt2030Operation {
     pub nota_candidatura: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Pt2020Summary {
     pub total_operacoes: u64,
     pub apoio_aprovado_proporcional_estimado: f64,
@@ -3647,7 +4605,7 @@ pub struct Pt2020Operation {
     pub concelho: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PrrSummary {
     pub totais_por_papel: Vec<PrrRoleTotal>,
     pub projetos: Vec<PrrProjectItem>,
@@ -3690,7 +4648,7 @@ pub struct PrrContratualizacaoItem {
     pub estado: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PortalBaseSummary {
     pub resumo_historico: Option<BaseHistoricalTotals>,
     pub como_adjudicatario: BaseRoleContracts,
@@ -3783,7 +4741,7 @@ pub struct BaseHistoricalTotals {
     pub tot_valor_adjudicante: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BaseRoleContracts {
     pub total_no_periodo: u64,
     pub valor_total_contratos_no_periodo: f64,
@@ -3861,7 +4819,7 @@ pub struct BaseContractItem {
     pub link_pecas: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SubvencoesSummary {
     pub total_recebidas: u64,
     pub valor_total_recebido: f64,
@@ -4150,6 +5108,84 @@ pub struct RankingEntry {
     pub registos: u64,
     pub valor_principal: f64,
     pub valor_secundario: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CohortTotals {
+    pub total_entidades: u64,
+    pub entidades_pme: u64,
+    pub entidades_nao_pme: u64,
+    pub entidades_startup: u64,
+    pub entidades_consignacao_irs: u64,
+    pub entidades_gleif: u64,
+    pub base_adjudicatario_contratos: u64,
+    pub base_adjudicatario_eur: f64,
+    pub base_adjudicante_contratos: u64,
+    pub base_adjudicante_eur: f64,
+    pub prr_entidades: u64,
+    pub prr_contratado_eur: f64,
+    pub prr_pago_eur: f64,
+    pub pt2030_entidades: u64,
+    pub pt2030_fundo_aprovado_eur: f64,
+    pub eu_fts_entidades: u64,
+    pub eu_fts_contratado_eur: f64,
+    pub bf_entidades: u64,
+    pub bf_total_eur: f64,
+    pub igf_entidades: u64,
+    pub igf_recebido_eur: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BucketCount {
+    pub chave: String,
+    pub designacao: String,
+    pub contagem: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SectorRankEntry {
+    pub cae_divisao: String,
+    pub designacao: String,
+    pub total_entidades: u64,
+    pub entidades_pme: u64,
+    pub base_adjudicatario_eur: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegionRankEntry {
+    pub sede: String,
+    pub total_entidades: u64,
+    pub entidades_pme: u64,
+    pub base_adjudicatario_eur: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SectorSummary {
+    pub cae_prefixo: String,
+    pub designacao_divisao: String,
+    pub totais: CohortTotals,
+    #[serde(default)]
+    pub top_sedes: Vec<BucketCount>,
+    #[serde(default)]
+    pub top_entidades: Vec<EntityCompactSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub benchmark_setor: Option<BpstatBenchmarkInfo>,
+    pub built_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegionSummary {
+    pub sede_pesquisada: String,
+    pub sede_canonica: String,
+    pub correspondencia: String,
+    pub totais: CohortTotals,
+    #[serde(default)]
+    pub top_caes: Vec<BucketCount>,
+    #[serde(default)]
+    pub top_entidades: Vec<EntityCompactSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub financas_municipais: Option<IneFinancasMunicipaisSummary>,
+    pub built_at: Option<String>,
 }
 
 #[cfg(test)]
@@ -4937,5 +5973,199 @@ mod tests {
             .unwrap();
         assert_eq!(mun_hits.len(), 1);
         assert_eq!(mun_hits[0].nif, "506609553");
+    }
+
+    #[test]
+    fn computes_procurement_indicators_for_split_direct_awards_modifications_single_bidder_and_concentration()
+     {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        register_sql_helpers(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pais)
+            VALUES
+                ('500051070', 'pessoa_coletiva', 'MUNICÍPIO TESTE', '84113', 'Lisboa', 'Portugal'),
+                ('500391670', 'pessoa_coletiva', 'FORNECEDOR SERVIÇOS LDA', '62010', 'Lisboa', 'Portugal'),
+                ('504615947', 'pessoa_coletiva', 'CONSTRUTORA OBRAS SA', '41200', 'Porto', 'Portugal');
+
+            -- 3 ajustes diretos de serviços abaixo de 20k€ no mesmo ano com o mesmo fornecedor (soma 46k€ > 20k€)
+            -- + 1 ajuste direto com criterios_materiais = 1 (deve ser excluído do cluster)
+            -- + 2 empreitadas abaixo de 30k€ no mesmo ano com outro fornecedor (soma 46k€ > 30k€)
+            -- + 2 concursos públicos (1 com concorrente único, 1 com 3 concorrentes)
+            INSERT INTO base_contratos (
+                id_contrato, ano, tipo_procedimento, tipo_contrato, objeto,
+                preco_contratual, prazo_execucao, criterios_materiais, num_concorrentes
+            ) VALUES
+                ('AD1', 2025, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 'Consultoria A', 18000.0, 90, 0, 1),
+                ('AD2', 2025, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 'Consultoria B', 15000.0, 90, 0, 1),
+                ('AD3', 2025, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 'Consultoria C', 13000.0, 90, 0, 1),
+                ('AD_MAT', 2025, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 'Exclusivo', 19000.0, 90, 1, 1),
+                ('EMP1', 2025, 'Ajuste Direto Regime Geral', 'Empreitadas de obras públicas', 'Obra 1', 24000.0, 60, 0, 1),
+                ('EMP2', 2025, 'Ajuste Direto Regime Geral', 'Empreitadas de obras públicas', 'Obra 2', 22000.0, 60, 0, 1),
+                ('CP1', 2025, 'Concurso público', 'Aquisição de serviços', 'Concurso Único', 200000.0, 365, 0, 1),
+                ('CP2', 2025, 'Concurso público', 'Aquisição de serviços', 'Concurso Normal', 100000.0, 100, 0, 3);
+
+            INSERT INTO base_contrato_partes (id_contrato, nif, papel, designacao) VALUES
+                ('AD1', '500051070', 'adjudicante', 'MUNICÍPIO TESTE'),
+                ('AD1', '500391670', 'adjudicatario', 'FORNECEDOR SERVIÇOS LDA'),
+                ('AD2', '500051070', 'adjudicante', 'MUNICÍPIO TESTE'),
+                ('AD2', '500391670', 'adjudicatario', 'FORNECEDOR SERVIÇOS LDA'),
+                ('AD3', '500051070', 'adjudicante', 'MUNICÍPIO TESTE'),
+                ('AD3', '500391670', 'adjudicatario', 'FORNECEDOR SERVIÇOS LDA'),
+                ('AD_MAT', '500051070', 'adjudicante', 'MUNICÍPIO TESTE'),
+                ('AD_MAT', '500391670', 'adjudicatario', 'FORNECEDOR SERVIÇOS LDA'),
+                ('EMP1', '500051070', 'adjudicante', 'MUNICÍPIO TESTE'),
+                ('EMP1', '504615947', 'adjudicatario', 'CONSTRUTORA OBRAS SA'),
+                ('EMP2', '500051070', 'adjudicante', 'MUNICÍPIO TESTE'),
+                ('EMP2', '504615947', 'adjudicatario', 'CONSTRUTORA OBRAS SA'),
+                ('CP1', '500051070', 'adjudicante', 'MUNICÍPIO TESTE'),
+                ('CP1', '500391670', 'adjudicatario', 'FORNECEDOR SERVIÇOS LDA'),
+                ('CP2', '500051070', 'adjudicante', 'MUNICÍPIO TESTE'),
+                ('CP2', '500391670', 'adjudicatario', 'FORNECEDOR SERVIÇOS LDA');
+
+            -- Modificações: CP1 sobe +30% (último preço = 260k); CP2 estende prazo em +200d
+            INSERT INTO base_modificacoes (id_contrato, ano, data_modificacao, preco_alterado, prazo_alterado) VALUES
+                ('CP1', 2025, '2025-05-01', 220000.0, 365),
+                ('CP1', 2025, '2025-09-01', 260000.0, 365),
+                ('CP2', 2025, '2025-08-01', 100000.0, 300);
+            "#,
+        )
+        .unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        let report = db.entity_analytics("500051070", 10).unwrap().unwrap();
+        let ind = report.analise.indicadores_contratacao.as_ref().unwrap();
+
+        // 2 clusters de ajustes diretos acima do limiar: 3 serviços (46k, excluindo AD_MAT) + 2 empreitadas (46k)
+        assert_eq!(ind.ajustes_diretos_acima_limiar.len(), 2);
+        let serv = ind
+            .ajustes_diretos_acima_limiar
+            .iter()
+            .find(|c| c.categoria == "bens_servicos")
+            .unwrap();
+        assert_eq!(serv.num_contratos, 3);
+        assert!((serv.valor_total - 46_000.0).abs() < 1e-6);
+        assert_eq!(serv.limiar_ccp_eur, 20_000.0);
+
+        let emp = ind
+            .ajustes_diretos_acima_limiar
+            .iter()
+            .find(|c| c.categoria == "empreitada")
+            .unwrap();
+        assert_eq!(emp.num_contratos, 2);
+        assert!((emp.valor_total - 46_000.0).abs() < 1e-6);
+        assert_eq!(emp.limiar_ccp_eur, 30_000.0);
+
+        // 2 derrapagens relevantes (CP1 +30% preço, CP2 +200d prazo)
+        assert_eq!(ind.derrapagens_relevantes.len(), 2);
+        let d_cp1 = ind
+            .derrapagens_relevantes
+            .iter()
+            .find(|d| d.id_contrato == "CP1")
+            .unwrap();
+        assert_eq!(d_cp1.delta_preco_pct, Some(30.0));
+        assert_eq!(d_cp1.num_modificacoes, 2);
+        let d_cp2 = ind
+            .derrapagens_relevantes
+            .iter()
+            .find(|d| d.id_contrato == "CP2")
+            .unwrap();
+        assert_eq!(d_cp2.delta_prazo_dias, Some(200));
+
+        // Concursos com concorrente único: 1 de 2 (50.0%, 200k€)
+        let sb = ind
+            .concursos_concorrente_unico_adjudicante
+            .as_ref()
+            .unwrap();
+        assert_eq!(sb.total_concursos_com_dados, 2);
+        assert_eq!(sb.concursos_1_concorrente, 1);
+        assert_eq!(sb.pct_1_concorrente, 50.0);
+        assert!((sb.valor_1_concorrente - 200_000.0).abs() < 1e-6);
+
+        // Concentração elevada no fornecedor 500391670 (> 80% do valor total)
+        assert_eq!(ind.concentracoes_elevadas.len(), 1);
+        assert_eq!(ind.concentracoes_elevadas[0].contraparte_nif, "500391670");
+        assert!(ind.concentracoes_elevadas[0].quota_valor_pct >= 70.0);
+    }
+
+    #[test]
+    fn aggregates_sector_and_region_summaries_with_bpstat_and_ine_finances() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        register_sql_helpers(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais)
+            VALUES
+                ('500391670', 'pessoa_coletiva', 'TECH ALPHA SA', '62010', 'Lisboa', 1, 'Portugal'),
+                ('501373357', 'pessoa_coletiva', 'TECH BETA LDA', '62020', 'LISBOA', 1, 'Portugal'),
+                ('504615947', 'pessoa_coletiva', 'METRO GRANDE SA', '62010', 'Grande Lisboa', 0, 'Portugal'),
+                ('516010085', 'pessoa_coletiva', 'GAIA SOFT LDA', '62010', 'Vila Nova de Gaia', 1, 'Portugal');
+            INSERT INTO startups (nif, firma, estatuto, file_date)
+            VALUES ('500391670', 'TECH ALPHA SA', 'StartUp', '2025-01-01');
+            INSERT INTO base_entidades_resumo (nif, designacao, num_contratos, tot_adjudicatario, tot_valor_adjudicatario, tot_adjudicante, tot_valor_adjudicante)
+            VALUES
+                ('500391670', 'TECH ALPHA SA', 5, 5, 500000.0, 0, 0.0),
+                ('501373357', 'TECH BETA LDA', 2, 2, 120000.0, 0, 0.0);
+            INSERT INTO bpstat_setor_benchmarks (
+                cae_cat_id, setor_nome, ano, num_empresas, margem_ebitda_pct, autonomia_financeira_pct
+            ) VALUES
+                ('7584', 'Informação e comunicação (rev 4)', 2025, 21000, 19.6, 40.5);
+            INSERT INTO ine_financas_municipais (
+                nif, dico, municipio_nome, ano, receitas_total_eur, despesas_total_eur, receitas_proprias_pct
+            ) VALUES
+                ('500051070', '1106', 'Lisboa', 2025, 1261654000.0, 1143894000.0, 74.9);
+            "#,
+        )
+        .unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        // Listagens globais
+        let sectors = db.list_sectors(10).unwrap();
+        assert_eq!(sectors.len(), 1);
+        assert_eq!(sectors[0].cae_divisao, "62");
+        assert_eq!(sectors[0].total_entidades, 4);
+
+        let regions = db.list_regions(10).unwrap();
+        assert_eq!(regions[0].total_entidades, 2); // Lisboa + LISBOA agrupados
+
+        // Sector summary `62`
+        let sec = db.sector_summary("62", 5).unwrap();
+        assert_eq!(sec.cae_prefixo, "62");
+        assert_eq!(sec.totais.total_entidades, 4);
+        assert_eq!(sec.totais.entidades_pme, 3);
+        assert_eq!(sec.totais.entidades_startup, 1);
+        assert!((sec.totais.base_adjudicatario_eur - 620_000.0).abs() < 1e-6);
+        assert_eq!(sec.top_entidades[0].nif, "500391670");
+        assert_eq!(
+            sec.benchmark_setor.as_ref().map(|b| b.cae_cat_id.as_str()),
+            Some("7584")
+        );
+
+        // Region summary exata `Lisboa` (junta Lisboa + LISBOA, NÃO mistura Grande Lisboa, e carrega INE Lisboa)
+        let reg = db.region_summary("Lisboa", 5).unwrap();
+        assert_eq!(reg.correspondencia, "exata");
+        assert_eq!(reg.totais.total_entidades, 2);
+        assert_eq!(
+            reg.financas_municipais.as_ref().map(|f| f.dico.as_str()),
+            Some("1106")
+        );
+
+        // Region summary parcial `Gaia` -> Vila Nova de Gaia
+        let reg_p = db.region_summary("Gaia", 5).unwrap();
+        assert_eq!(reg_p.correspondencia, "parcial");
+        assert_eq!(reg_p.totais.total_entidades, 1);
+        assert_eq!(reg_p.sede_canonica, "Vila Nova de Gaia");
     }
 }

@@ -15,6 +15,7 @@ use nifrs_core::bundle::{
 use nifrs_core::ingest::{BuildOptions, build_database};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
+use nifrs_core::report::{ReportFormat, render_entity_report};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -66,6 +67,36 @@ enum Commands {
         nif: String,
         /// Número máximo de parceiros por categoria (predefinido: 10, máximo: 50)
         #[arg(long, default_value_t = 10)]
+        top: usize,
+    },
+    /// Gera um dossiê completo exportável para uma entidade (Markdown ou HTML imprimível em PDF)
+    Report {
+        /// NIF português de 9 dígitos
+        nif: String,
+        /// Formato de saída: md | html (predefinido: md)
+        #[arg(long, default_value = "md")]
+        format: String,
+        /// Máximo de registos detalhados incluídos por fonte (predefinido: 15)
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+        /// Ficheiro de destino opcional (omite para escrever em stdout)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Análise agregada por setor económico (prefixo CAE de 2 a 5 dígitos); sem argumento lista os maiores setores
+    Sector {
+        /// Prefixo CAE (ex.: 62, 620, 11071). Se omitido, lista as maiores divisões CAE
+        cae: Option<String>,
+        /// Número máximo de setores ou entidades de topo (predefinido: 15)
+        #[arg(long, default_value_t = 15)]
+        top: usize,
+    },
+    /// Análise agregada por concelho/sede (incluindo Finanças Municipais INE); sem argumento lista os maiores concelhos
+    Region {
+        /// Nome do concelho ou sede (ex.: Lisboa, Porto, Braga). Se omitido, lista os maiores concelhos
+        sede: Option<String>,
+        /// Número máximo de concelhos ou entidades de topo (predefinido: 15)
+        #[arg(long, default_value_t = 15)]
         top: usize,
     },
     /// Pesquisa entidades por nome (full-text tolerante a acentos) e/ou filtros estruturados
@@ -214,6 +245,14 @@ fn main() -> ExitCode {
             cmd_lookup(&db_path, &nif, limit, cli.json, vies || cli.vies)
         }
         Some(Commands::Analyze { nif, top }) => cmd_analyze(&db_path, &nif, top, cli.json),
+        Some(Commands::Report {
+            nif,
+            format,
+            limit,
+            output,
+        }) => cmd_report(&db_path, &nif, &format, limit, output),
+        Some(Commands::Sector { cae, top }) => cmd_sector(&db_path, cae, top, cli.json),
+        Some(Commands::Region { sede, top }) => cmd_region(&db_path, sede, top, cli.json),
         Some(Commands::Search {
             query,
             sede,
@@ -291,7 +330,7 @@ fn main() -> ExitCode {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json, cli.vies)
             } else {
                 eprintln!(
-                    "Uso: nifrs <NIF> | nifrs analyze <NIF> | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
+                    "Uso: nifrs <NIF> | nifrs analyze <NIF> | nifrs report <NIF> | nifrs sector [CAE] | nifrs region [CONCELHO] | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
                 );
                 eprintln!("Executa `nifrs --help` para ver todas as opções.");
                 Ok(())
@@ -393,6 +432,94 @@ fn cmd_analyze(
             Ok(())
         }
     }
+}
+
+fn cmd_report(
+    db_path: &Path,
+    nif: &str,
+    format_raw: &str,
+    limit: usize,
+    output: Option<PathBuf>,
+) -> nifrs_core::error::Result<()> {
+    let fmt = ReportFormat::parse(format_raw)?;
+    let db = Database::open_readonly(db_path)?;
+    let Some(profile) = db.lookup_nif(nif, limit.clamp(1, 200))? else {
+        return Err(nifrs_core::error::NifrsError::Other(format!(
+            "Nenhum registo encontrado para o NIF {nif}."
+        )));
+    };
+    let rendered = render_entity_report(&profile, fmt);
+    match output {
+        Some(path) => {
+            if let Some(parent) = path.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&path, rendered)?;
+            eprintln!("Relatório gravado em {}", path.display());
+        }
+        None => {
+            print!("{rendered}");
+        }
+    }
+    Ok(())
+}
+
+fn cmd_sector(
+    db_path: &Path,
+    cae: Option<String>,
+    top: usize,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(db_path)?;
+    match cae.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(prefix) => {
+            let summary = db.sector_summary(prefix, top)?;
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&summary)?);
+            } else {
+                format::print_sector_summary(&summary);
+            }
+        }
+        None => {
+            let list = db.list_sectors(top)?;
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&list)?);
+            } else {
+                format::print_sector_list(&list);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn cmd_region(
+    db_path: &Path,
+    sede: Option<String>,
+    top: usize,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(db_path)?;
+    match sede.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(name) => {
+            let summary = db.region_summary(name, top)?;
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&summary)?);
+            } else {
+                format::print_region_summary(&summary);
+            }
+        }
+        None => {
+            let list = db.list_regions(top)?;
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&list)?);
+            } else {
+                format::print_region_list(&list);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
