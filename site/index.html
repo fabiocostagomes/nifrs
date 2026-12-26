@@ -346,6 +346,7 @@
         <button title="BAC3GEL">516010085</button>
         <button title="MEO">504615947</button>
         <button title="IAPMEI">501373357</button>
+        <button title="Município de Lisboa">500051070</button>
         <span id="scope"></span>
       </div>
       <p role="alert" id="error" hidden></p>
@@ -484,7 +485,7 @@
       </button>
     </div>
     <div class="split">
-      <span>Dados de <a href="https://dados.gov.pt/" target="_blank" rel="noopener noreferrer">dados.gov.pt</a>, <a href="https://info.portaldasfinancas.gov.pt/pt/dgci/divulgacao/Area_Beneficios_Fiscais/Paginas/default.aspx" target="_blank" rel="noopener noreferrer">AT</a>, <a href="https://ec.europa.eu/budget/financial-transparency-system/" target="_blank" rel="noopener noreferrer">Comissão Europeia</a> e <a href="https://www.gleif.org/" target="_blank" rel="noopener noreferrer">GLEIF</a> · Apenas pessoas coletivas e entidades públicas</span>
+      <span>Dados de <a href="https://dados.gov.pt/" target="_blank" rel="noopener noreferrer">dados.gov.pt</a>, <a href="https://info.portaldasfinancas.gov.pt/pt/dgci/divulgacao/Area_Beneficios_Fiscais/Paginas/default.aspx" target="_blank" rel="noopener noreferrer">AT</a>, <a href="https://ec.europa.eu/budget/financial-transparency-system/" target="_blank" rel="noopener noreferrer">Comissão Europeia</a>, <a href="https://www.gleif.org/" target="_blank" rel="noopener noreferrer">GLEIF</a>, <a href="https://bpstat.bportugal.pt/" target="_blank" rel="noopener noreferrer">Banco de Portugal</a> e <a href="https://www.ine.pt/" target="_blank" rel="noopener noreferrer">INE</a> · Apenas pessoas coletivas e entidades públicas</span>
       <span class="mono">Rust · MIT / Apache-2.0</span>
     </div>
   </footer>
@@ -629,6 +630,20 @@
           `<code>${esc(g.lei)}</code>` + (sub ? `<small>${esc(sub)}</small>` : ""),
           "1",
           "—"
+        ]);
+      }
+      if (p.financas_municipais) {
+        const fm = p.financas_municipais;
+        const u = fm.ultimo;
+        const subParts = [
+          u.despesas_total_eur != null && "Despesas " + eur(u.despesas_total_eur),
+          u.receitas_proprias_pct != null && "Rec. próprias " + percent(u.receitas_proprias_pct)
+        ].filter(Boolean).join(" · ");
+        rows.push([
+          `<button data-tab="8">Finanças Municipais (INE)${arrow}</button>`,
+          `Receitas totais (${esc(fm.ultimo_ano)})<small>${esc(fm.municipio_nome)} · DICO ${esc(fm.dico)}</small>`,
+          num(fm.evolucao_anual?.length || 1),
+          eur(u.receitas_total_eur) + (subParts ? `<small>${esc(subParts)}</small>` : "")
         ]);
       }
 
@@ -857,13 +872,15 @@
 
     function analyticsView(p) {
       const a = p?.analise;
-      const hasData = a && (a.base_como_adjudicatario || a.base_como_adjudicante ||
+      const fm = p?.financas_municipais;
+      const hasData = (a && (a.base_como_adjudicatario || a.base_como_adjudicante ||
         a.top_compradores_base?.length || a.top_fornecedores_base?.length ||
-        a.top_parceiros_consorcio?.length || a.top_concedentes_igf?.length || a.grupo_economico);
+        a.top_parceiros_consorcio?.length || a.top_concedentes_igf?.length ||
+        a.grupo_economico || a.benchmark_setor)) || !!fm;
       if (!hasData) {
         return empty(state.live
-          ? "Sem indicadores de contratação BASE, grupo económico GLEIF nem relações de parceiros suficientes para esta entidade."
-          : "Indicadores analíticos completos, grupo económico GLEIF e rede de parceiros estão disponíveis ao ligar à API local (nifrs serve).");
+          ? "Sem indicadores de contratação BASE, grupo económico GLEIF, benchmark setorial nem relações de parceiros suficientes para esta entidade."
+          : "Indicadores analíticos completos, grupo económico GLEIF, benchmark do setor (BdP) e rede de parceiros estão disponíveis ao ligar à API local (nifrs serve).");
       }
       let html = "";
       function renderSignals(title, s) {
@@ -942,20 +959,71 @@
         }
         return out;
       }
-      html += renderGroup(a.grupo_economico);
-      html += renderSignals("Portal BASE · Adjudicatário (Fornecedor)", a.base_como_adjudicatario);
-      html += renderSignals("Portal BASE · Adjudicante (Comprador)", a.base_como_adjudicante);
-      html += renderPartners("Principais Compradores (Portal BASE)", a.top_compradores_base);
-      html += renderPartners("Principais Fornecedores (Portal BASE)", a.top_fornecedores_base);
-      html += renderPartners("Parceiros em Consórcios (PRR / PT2030 / PT2020 / EU FTS)", a.top_parceiros_consorcio);
-      html += renderPartners("Principais Concedentes (Subvenções IGF)", a.top_concedentes_igf);
+      function renderBenchmark(bm) {
+        if (!bm) return "";
+        const s = bm.setor || {};
+        const nat = bm.media_nacional_snf;
+        const cmp = (v, n) => v == null ? "—" : (n != null ? `${percent(v)} (SNF ${percent(n)})` : percent(v));
+        const pairs = [
+          ["Setor BdP (CAE " + bm.cae_entidade + ")", bm.setor_nome],
+          ["Ano / Empresas no setor", `${bm.ano} · ${num(s.num_empresas)}`],
+          ["Margem EBITDA", cmp(s.margem_ebitda_pct, nat?.margem_ebitda_pct)],
+          ["Autonomia financeira", cmp(s.autonomia_financeira_pct, nat?.autonomia_financeira_pct)],
+          ["Rendibilidade capitais próprios (ROE)", cmp(s.rendibilidade_cp_pct, nat?.rendibilidade_cp_pct)],
+          ["Endividamento", cmp(s.endividamento_pct, nat?.endividamento_pct)],
+          ["Peso gastos com pessoal", cmp(s.peso_gastos_pessoal_pct, nat?.peso_gastos_pessoal_pct)],
+          ["Margem líquida", cmp(s.margem_liquida_pct, nat?.margem_liquida_pct)],
+          ["VN médio por empresa", eur(s.volume_negocios_medio_eur)],
+          ["Prazos médios (Rec. / Pag.)", `${s.prazo_medio_receb_dias != null ? num(s.prazo_medio_receb_dias) + "d" : "—"} / ${s.prazo_medio_pag_dias != null ? num(s.prazo_medio_pag_dias) + "d" : "—"}`]
+        ];
+        return `<h3>Benchmark do Setor (Banco de Portugal · CAE)</h3>` + values(pairs);
+      }
+      function renderMunicipal(m) {
+        if (!m) return "";
+        const u = m.ultimo || {};
+        let out = `<h3>Finanças Municipais (INE · ${esc(m.municipio_nome)} · ${esc(m.ultimo_ano)})</h3>` + values([
+          ["Receitas totais", eur(u.receitas_total_eur)],
+          ["Despesas totais", eur(u.despesas_total_eur)],
+          ["Receitas próprias", percent(u.receitas_proprias_pct)],
+          ["Despesas com pessoal", percent(u.despesas_pessoal_pct)],
+          ["Rec. / Desp. não financeiras", percent(u.racio_rec_desp_nf_pct)],
+          ["Peso dos impostos", percent(u.peso_impostos_pct)],
+          ["Receita não fin. / habitante", eur(u.receita_nf_por_habitante_eur)],
+          ["Impostos (IMI / IMT / IUC)", [u.imi_eur != null && "IMI " + eur(u.imi_eur), u.imt_eur != null && "IMT " + eur(u.imt_eur), u.iuc_eur != null && "IUC " + eur(u.iuc_eur)].filter(Boolean).join(" · ") || "—"]
+        ]);
+        if (m.evolucao_anual?.length > 1) {
+          out += table(
+            ["Ano", "Receitas", "Despesas", "Rec. próprias", "Pessoal", "Rácio NF"],
+            m.evolucao_anual.map(y => [
+              `<code>${esc(y.ano)}</code>`,
+              eur(y.receitas_total_eur),
+              eur(y.despesas_total_eur),
+              percent(y.receitas_proprias_pct),
+              percent(y.despesas_pessoal_pct),
+              percent(y.racio_rec_desp_nf_pct)
+            ]),
+            [1, 2, 3, 4, 5],
+            "compact"
+          );
+        }
+        return out;
+      }
+      html += renderMunicipal(fm);
+      html += renderBenchmark(a?.benchmark_setor);
+      html += renderGroup(a?.grupo_economico);
+      html += renderSignals("Portal BASE · Adjudicatário (Fornecedor)", a?.base_como_adjudicatario);
+      html += renderSignals("Portal BASE · Adjudicante (Comprador)", a?.base_como_adjudicante);
+      html += renderPartners("Principais Compradores (Portal BASE)", a?.top_compradores_base);
+      html += renderPartners("Principais Fornecedores (Portal BASE)", a?.top_fornecedores_base);
+      html += renderPartners("Parceiros em Consórcios (PRR / PT2030 / PT2020 / EU FTS)", a?.top_parceiros_consorcio);
+      html += renderPartners("Principais Concedentes (Subvenções IGF)", a?.top_concedentes_igf);
       return html;
     }
 
     function sourcesView() {
       const s = state.status;
       if (!s) return empty("Sem informação sobre as fontes.");
-      return `<h3>Fontes oficiais · dados.gov.pt, AT, Comissão Europeia &amp; GLEIF</h3>
+      return `<h3>Fontes oficiais · dados.gov.pt, AT, UE, GLEIF, Banco de Portugal &amp; INE</h3>
         <p class="note">${num(s.sources.length)} fontes · ${num(s.total_entities)} entidades na base integral
         ${s.built_at ? " · Atualização <time>" + esc(date(s.built_at)) + "</time>" : ""}</p>` +
         table(["Fonte", "Licença", "Mantidas", "Filtro RGPD", "Órfãs"], s.sources.map(source => [

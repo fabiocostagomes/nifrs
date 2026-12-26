@@ -21,19 +21,25 @@
 Experimenta a interface web minimalista (com dados reais de exemplo e ligação opcional ao teu `nifrs serve` local):
 **https://fabiocostagomes.github.io/nifrs/**
 
-## Fontes oficiais cruzadas (`dados.gov.pt` & AT)
+## Fontes oficiais cruzadas (`dados.gov.pt`, AT, UE, GLEIF, BdP & INE)
 
 | Fonte | Entidade Oficial | O que inclui |
 | :--- | :--- | :--- |
 | **PRR** | Recuperar Portugal | Projetos, entidades (separa *Beneficiário Final*, *Intermediário* e *Fornecedor*), contratualização, CAE, sede e ligação ao Portal BASE (`cd_base_gov`) |
 | **PT2030** | AD&C | Operações e entidades com valores individuais por beneficiário em consórcios |
 | **PT2020 + MAR2020** | AD&C | Operações aprovadas e quota proporcional por beneficiário |
+| **Fundos UE (EU FTS)** | Comissão Europeia | Fundos europeus de gestão direta (`2019–2025` em `data-latest`; `2007–2025` em `--full`): Horizonte Europa, Horizonte 2020, Erasmus+, CEF, LIFE, Digital Europe (`CC BY 4.0`) |
 | **Portal BASE** | IMPIC | Totais históricos acumulados de sempre + contratos detalhados (`2024–2026` no snapshot compacto; **`2012–2026`** em `--full`) como adjudicatário e adjudicante |
 | **Portal BASE — Modificações** | IMPIC | Modificações contratuais (`2024–2026` em `data-latest`; **`2012–2026`** em `--full`), derrapagens líquidas de preço e prazo e adendas ligadas por `id_contrato` (`other-pd`) |
 | **Portal BASE — Anúncios** | IMPIC | Anúncios de procedimentos de contratação pública (`2024–2026` em `data-latest`; **`2012–2026`** em `--full`), preço base, prazos de propostas e ligação ao Diário da República (`other-pd`) |
 | **Subvenções & Doações** | IGF | Registos anuais de subvenções recebidas e concedidas (`2020–2025`) |
 | **Benefícios Fiscais** | Autoridade Tributária (AT) | Benefícios fiscais declarados ao abrigo do Art.º 15.º-A do EBF (`2019–2025` por omissão; suporta `2015–2025`), discriminados nos 8 impostos (`IRC`, `IEC`, `ISV`, `IMT`, `IS`, `IUC`, `IVA`, `IMI`), `RETGS` e correção Art.º 92.º CIRC (`cc-by`) |
+| **Consignação IRS/IVA** | Autoridade Tributária (AT) | Listagem oficial de entidades autorizadas a beneficiar da consignação de IRS/IVA (`2015–2025`) |
 | **Estatuto Startup** | Startup Portugal / ARTE | Empresas reconhecidas com estatuto de Startup/Scaleup (Lei n.º 21/2023) |
+| **GLEIF (LEI L1 + L2)** | GLEIF | Código LEI, morada legal, estado, forma jurídica (`ELF`), BIC e árvore de grupo económico (empresa-mãe direta/última e subsidiárias PT/estrangeiras, `CC0`) |
+| **Central de Balanços** | Banco de Portugal (BPstat) | Benchmarks financeiros setoriais oficiais por **CAE** (Margem EBITDA, Autonomia Financeira, ROE, Endividamento, VN médio) comparados com a Média Nacional SNF |
+| **Finanças Municipais** | INE / DGAL | Receitas, despesas, impostos municipais (`IMI`/`IMT`/`IUC`/`Derrama`), % receitas próprias, % pessoal e receita por habitante dos 308 municípios (`2021–2025`, `cc-by`) |
+| **EU VIES (*opt-in*)** | Comissão Europeia | Validação de IVA intracomunitário em tempo real (`--vies` / `/vies` / MCP `validate_vat_vies` — nunca persiste no SQLite) |
 
 ## Instalação rápida
 
@@ -63,20 +69,23 @@ nifrs build --from-source
 ## Utilização
 
 ```bash
-# Interface terminal interativa (TUI com 9 separadores, análise, consórcios e export JSON/CSV)
+# Interface terminal interativa (TUI com 10 separadores, Fundos UE, análise, consórcios e export JSON/CSV)
 nifrs tui
 nifrs tui "agua fastio"
 
-# Consulta direta por NIF (2–40 ms)
+# Consulta direta por NIF (2–40 ms, 100% offline) e validação IVA UE opcional (--vies)
 nifrs 500391670
+nifrs 500100144 --vies
 nifrs 500391670 --json
 
-# Análise de contratação pública (BASE) & rede de parceiros (compradores, fornecedores, consórcios, IGF)
+# Análise de contratação pública (BASE), grupo económico (GLEIF), benchmark setorial (BdP) & rede de parceiros
 nifrs analyze 500391670 --top 10
 
 # Pesquisa full-text por nome (tolerante a acentos) e/ou filtros estruturados
 nifrs search "agua fastio"
 nifrs search --sede Lisboa --startup --fonte bf
+nifrs search --fonte eu-fts --limit 15
+nifrs search --fonte consignacao --sede Porto
 
 # Comparação lado-a-lado de 2 a 10 entidades
 nifrs compare 500391670 504615947 516010085
@@ -87,6 +96,7 @@ printf "500391670\n504615947\n" | nifrs batch --format table
 
 # Rankings agregados por fonte oficial com filtros
 nifrs top bf --ano 2025 --imposto IRC --limit 15
+nifrs top eu-fts --ano 2025 --limit 15
 nifrs top base-mod --ano 2026 --limit 15
 nifrs top base-anuncios --ano 2026 --limit 15
 nifrs top prr --sede Lisboa --pme true --limit 10
@@ -97,7 +107,7 @@ nifrs status
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as ferramentas `lookup_nif`, `analyze_entity`, `search_entities`, `compare_entities`, `top_entities` e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as 7 ferramentas `lookup_nif`, `analyze_entity`, `search_entities`, `compare_entities`, `top_entities`, `validate_vat_vies` (*opt-in* em tempo real) e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -122,6 +132,7 @@ Escuta **apenas em `127.0.0.1`** (local na tua máquina):
 - `GET /api/v1/status`
 - `GET /api/v1/entities/{nif}?limit=15`
 - `GET /api/v1/entities/{nif}/analytics?top=10`
+- `GET /api/v1/entities/{nif}/vies` *(validação IVA UE em tempo real, opt-in)*
 - `GET /api/v1/search?q={termo}&sede={sede}&startup=true&limit=20`
 - `GET /api/v1/rankings?fonte=bf&ano=2025&imposto=IRC&limit=20`
 - `GET /api/v1/compare?nifs=500391670,504615947`

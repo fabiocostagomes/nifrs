@@ -108,6 +108,18 @@
 
 ---
 
+## v0.7 — Fundos Europeus Diretos, Setor Social, GLEIF, EU VIES, BPstat & Finanças Municipais
+
+- [x] **EU FTS (`2019–2025` / `2007–2025`, `CC BY 4.0`):** fundos europeus de gestão direta (Horizonte Europa, Horizonte 2020, Erasmus+, CEF, LIFE, Digital Europe) com novo separador `Fundos UE` na TUI e Web UI, ranking `top eu-fts`, co-beneficiários em consórcios e filtro `search --fonte eu-fts`
+- [x] **AT Consignação IRS/IVA (`2015–2025`):** badge no cabeçalho e bloco compacto no Resumo (sem separador próprio) + `search --fonte consignacao`
+- [x] **GLEIF (`Level 1` + `Level 2` + `BIC-LEI`, `CC0`):** ingestão 1-passe em streaming do *Golden Copy*, LEI/morada legal/estado/BIC no cabeçalho/Resumo e árvore de **Grupo Económico** no separador `Análise`
+- [x] **EU VIES (*on-demand*, 100% *opt-in*):** validação de IVA intracomunitário em tempo real (`nifrs <NIF> --vies`, `GET /api/v1/entities/{nif}/vies`, ferramenta MCP `validate_vat_vies`, botão **"Validar IVA UE"** na Web UI) — nunca persiste no SQLite
+- [x] **Banco de Portugal — BPstat (Domain 169):** bloco **"Benchmark do Setor (Banco de Portugal · CAE)"** no separador `Análise` (com comparação frente à Média Nacional SNF e normalização de CAEs de 4 dígitos)
+- [x] **INE — Finanças Municipais (`2021–2025`, NUTS 2024, `cc-by`):** execução orçamental dos 308 municípios (tabela estática auditada DICO→NIPC) visível exclusivamente em entidades municipais no Resumo e `Análise` + `search --fonte municipios`
+- [x] **Cache condicional (`ETag` + `Last-Modified` + `Content-Length`) e fallback resiliente** para reutilizar a cache local se um portal secundário externo falhar temporariamente
+
+---
+
 ## Futuro — Publicação Externa & Automação
 
 - [ ] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** criar repositório com `Formula/nifrs.rb` a partir de [contrib/homebrew/nifrs.rb](./contrib/homebrew/nifrs.rb) para instalação via `brew install fabiocostagomes/tap/nifrs` (macOS & Linux) e automatizar atualização na release

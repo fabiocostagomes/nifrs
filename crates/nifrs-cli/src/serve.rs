@@ -347,7 +347,7 @@ async fn search_entities(
             ApiError::new(
                 StatusCode::BAD_REQUEST,
                 format!(
-                    "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif"
+                    "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios"
                 ),
             )
         })?),

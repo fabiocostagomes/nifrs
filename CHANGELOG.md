@@ -2,6 +2,18 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.7.0] — 2026-12-26
+
+### Adicionado
+- **6 novas fontes e funcionalidades oficiais gratuitas (esquema SQLite `v8`, 100% retrocompatível com `v1`–`v7`):**
+  - **EU Financial Transparency System — EU FTS (`2019–2025` em `data-latest`; `2007–2025` em `data-full`, Comissão Europeia, `CC BY 4.0`):** ingestão em *streaming* RFC 4180 (filtrando `Beneficiary country = Portugal` + `parse_collective_nif` com prioridade `VAT` → `Main registration` + redação RGPD segura para IDs europeus `101xxxxxx`). Novo separador **`Fundos UE`** (único separador adicionado nesta versão) na TUI (`ratatui`, 10 separadores `1–9, 0`) e Web UI, ranking `top eu-fts`, filtro `search --fonte eu-fts`, co-beneficiários EU FTS em consórcios na **`Análise`**, `compare`, `batch`, CSV export, API HTTP e MCP.
+  - **AT — Entidades Autorizadas à Consignação de IRS/IVA (`2015–2025`, Portal das Finanças):** ingestão de `.xls` (`2015`) e `.xlsx` (`2016–2025`) com validação `parse_collective_nif` e redação RGPD em texto livre. Integrado contextualmente como badge no cabeçalho e bloco compacto no **Resumo** (sem separador próprio) + `search --fonte consignacao`.
+  - **GLEIF — Global Legal Entity Identifier (`Level 1` + `Level 2` + `BIC-LEI`, `CC0`):** ingestão em *streaming* de 1 passe diretamente dos ficheiros *Golden Copy* (`.csv.zip`, sem descomprimir os 4,9 GB do `lei2` para disco, < 100 MB RAM). Código LEI, estado legal, forma jurídica (`ELF`), BIC e morada legal no cabeçalho/Resumo; árvore de **Grupo Económico (GLEIF Level 2)** (empresa-mãe direta/última, subsidiárias PT e estrangeiras, fundos e sucursais) integrada no separador **`Análise`**, com proteção RGPD (`SOLE_PROPRIETOR` PT e estrangeiros excluídos).
+  - **EU VIES — Validação de IVA Intracomunitário (*on-demand*, 100% *opt-in*):** consulta em tempo real à API REST oficial da Comissão Europeia (**nunca** persiste no SQLite; valida primeiro via `parse_collective_nif` e distingue `valid`, `invalid` e `unavailable`). Disponível via `nifrs <NIF> --vies`, `GET /api/v1/entities/{nif}/vies` (com cache TTL e semáforo de concorrência), 7.ª ferramenta MCP `validate_vat_vies` e botão **"Validar IVA UE"** na Web UI.
+  - **Banco de Portugal — BPstat Central de Balanços (Domain 169, `2006–2025`):** benchmarks financeiros setoriais oficiais (Margem EBITDA, Autonomia Financeira, ROE, Endividamento, Peso dos Gastos com Pessoal, Margem Líquida, VN médio por empresa, prazos médios) cruzados automaticamente por **CAE** (incluindo correção de normalização de CAEs de 4 dígitos) e comparados com a **Média Nacional SNF** no separador **`Análise`**.
+  - **INE — Finanças Municipais (`2021–2025`, NUTS 2024, `cc-by`):** execução orçamental das 308 câmaras municipais portuguesas (receitas, despesas, IMI/IMT/IUC/Derrama, % receitas próprias, % despesas com pessoal, rácio rec./desp. não financeiras e receita por habitante) cruzada de forma determinística via tabela auditada de 308 códigos DICO→NIPC, visível exclusivamente para entidades municipais no **Resumo** e **`Análise`** (zero ruído nas empresas privadas) + `search --fonte municipios`.
+- **Cache condicional e fallback resiliente na sincronização:** sidecar `.meta` em JSON (`ETag` + `Last-Modified` + `Content-Length`, retrocompatível com `.meta` legado), rejeição de downloads de 0 bytes e fallback automático para a cache local caso um portal secundário externo falhe temporariamente.
+
 ## [0.6.0] — 2026-12-25
 
 ### Adicionado

@@ -1,7 +1,7 @@
 use nifrs_core::query::{
-    BaseProcurementSignals, BatchEntityRow, CompareEntityItem, DatabaseStatus, EntityAnalytics,
-    EntityAnalyticsReport, EntityProfile, GleifGroupInfo, GleifRelationNode, PartnerSummary,
-    RankingResult, SearchHit,
+    BaseProcurementSignals, BatchEntityRow, BpstatBenchmarkInfo, CompareEntityItem, DatabaseStatus,
+    EntityAnalytics, EntityAnalyticsReport, EntityProfile, GleifGroupInfo, GleifRelationNode,
+    IneFinancasMunicipaisSummary, PartnerSummary, RankingResult, SearchHit,
 };
 use nifrs_core::vies::{ViesCheckResult, ViesStatus};
 
@@ -547,13 +547,17 @@ pub fn print_profile(p: &EntityProfile) {
         }
     }
 
+    if let Some(fm) = &p.financas_municipais {
+        print_financas_municipais(fm);
+    }
+
     if !p.analise.is_empty() {
         println!("\n[Análise & Rede de Parceiros]");
         print_analytics_body(&p.analise, 5);
     }
 
     println!(
-        "\nFontes oficiais: dados.gov.pt, AT, Comissão Europeia & GLEIF | snapshot: {}",
+        "\nFontes oficiais: dados.gov.pt, AT, Comissão Europeia, GLEIF, Banco de Portugal (BPstat) & INE | snapshot: {}",
         p.built_at.as_deref().unwrap_or("-")
     );
 }
@@ -743,6 +747,115 @@ fn print_analytics_body(a: &EntityAnalytics, max_partners: usize) {
     );
     if let Some(grp) = &a.grupo_economico {
         print_gleif_group(grp, max_partners);
+    }
+    if let Some(bm) = &a.benchmark_setor {
+        print_bpstat_benchmark(bm);
+    }
+}
+
+fn print_bpstat_benchmark(bm: &BpstatBenchmarkInfo) {
+    let s = &bm.setor;
+    let nat = bm.media_nacional_snf.as_ref();
+    let fmt_pct_cmp = |v: Option<f64>, n: Option<f64>| -> Option<String> {
+        let val = v?;
+        match n {
+            Some(nv) => Some(format!("{val:.1}% (SNF: {nv:.1}%)")),
+            None => Some(format!("{val:.1}%")),
+        }
+    };
+    println!(
+        "  • Benchmark do Setor (Banco de Portugal · BPstat {} · CAE {} → {}):",
+        bm.ano, bm.cae_entidade, bm.setor_nome
+    );
+    let mut row1 = Vec::new();
+    if let Some(x) = fmt_pct_cmp(s.margem_ebitda_pct, nat.and_then(|n| n.margem_ebitda_pct)) {
+        row1.push(format!("Margem EBITDA: {x}"));
+    }
+    if let Some(x) = fmt_pct_cmp(
+        s.autonomia_financeira_pct,
+        nat.and_then(|n| n.autonomia_financeira_pct),
+    ) {
+        row1.push(format!("Autonomia fin.: {x}"));
+    }
+    if let Some(x) = fmt_pct_cmp(
+        s.rendibilidade_cp_pct,
+        nat.and_then(|n| n.rendibilidade_cp_pct),
+    ) {
+        row1.push(format!("ROE: {x}"));
+    }
+    if !row1.is_empty() {
+        println!("      {}", row1.join(" | "));
+    }
+    let mut row2 = Vec::new();
+    if let Some(x) = fmt_pct_cmp(s.endividamento_pct, nat.and_then(|n| n.endividamento_pct)) {
+        row2.push(format!("Endividamento: {x}"));
+    }
+    if let Some(x) = fmt_pct_cmp(
+        s.peso_gastos_pessoal_pct,
+        nat.and_then(|n| n.peso_gastos_pessoal_pct),
+    ) {
+        row2.push(format!("Gastos pessoal: {x}"));
+    }
+    if let Some(v) = s.volume_negocios_medio_eur {
+        row2.push(format!("VN médio/empresa: {}", fmt_eur(v)));
+    }
+    if let Some(ne) = s.num_empresas {
+        row2.push(format!("Empresas no setor: {ne}"));
+    }
+    if !row2.is_empty() {
+        println!("      {}", row2.join(" | "));
+    }
+}
+
+fn print_financas_municipais(fm: &IneFinancasMunicipaisSummary) {
+    let u = &fm.ultimo;
+    println!(
+        "\n[Finanças Municipais — INE ({} · DICO {} · {})]",
+        fm.municipio_nome, fm.dico, fm.ultimo_ano
+    );
+    println!(
+        "  Receitas totais: {} | Despesas totais: {}{}",
+        u.receitas_total_eur
+            .map(fmt_eur)
+            .unwrap_or_else(|| "-".into()),
+        u.despesas_total_eur
+            .map(fmt_eur)
+            .unwrap_or_else(|| "-".into()),
+        u.receita_nf_por_habitante_eur
+            .map(|v| format!(" | Receita/hab.: {}", fmt_eur(v)))
+            .unwrap_or_default(),
+    );
+    let mut ratios = Vec::new();
+    if let Some(v) = u.receitas_proprias_pct {
+        ratios.push(format!("Receitas próprias: {v:.1}%"));
+    }
+    if let Some(v) = u.despesas_pessoal_pct {
+        ratios.push(format!("Despesas c/ pessoal: {v:.1}%"));
+    }
+    if let Some(v) = u.racio_rec_desp_nf_pct {
+        ratios.push(format!("Rec./Desp. não fin.: {v:.1}%"));
+    }
+    if let Some(v) = u.peso_impostos_pct {
+        ratios.push(format!("Peso impostos: {v:.1}%"));
+    }
+    if !ratios.is_empty() {
+        println!("  Indicadores: {}", ratios.join(" | "));
+    }
+    let mut fiscal = Vec::new();
+    if let Some(v) = u.imi_eur {
+        fiscal.push(format!("IMI: {}", fmt_eur(v)));
+    }
+    if let Some(v) = u.imt_eur {
+        fiscal.push(format!("IMT: {}", fmt_eur(v)));
+    }
+    if let Some(v) = u.iuc_eur {
+        fiscal.push(format!("IUC: {}", fmt_eur(v)));
+    }
+    if let Some(v) = u.derrama_eur {
+        fiscal.push(format!("Derrama: {}", fmt_eur(v)));
+    }
+    if !fiscal.is_empty() {
+        println!("  Impostos municipais: {}", fiscal.join(" | "));
     }
 }
 

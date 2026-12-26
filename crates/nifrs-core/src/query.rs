@@ -7,6 +7,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_ite
 use serde::{Deserialize, Serialize};
 
 use crate::error::{NifrsError, Result};
+use crate::ingest::bpstat::{BPSTAT_TOTAL_SNF_CAT_ID, map_cae_to_bpstat_sector, normalize_cae5};
 use crate::nif::{EntityKind, NifParseOutcome, parse_collective_nif, redact_personal_nifs_in_text};
 
 pub struct Database {
@@ -81,6 +82,7 @@ impl Database {
         let startup = self.load_startup(&nif)?;
         let consignacao_irs = self.load_consignacao_irs(&nif)?;
         let gleif = self.load_gleif(&nif)?;
+        let financas_municipais = self.load_financas_municipais(&nif)?;
         let pt2030 = self.load_pt2030(&nif, limit)?;
         let pt2020 = self.load_pt2020(&nif, limit)?;
         let prr = self.load_prr(&nif, limit)?;
@@ -88,7 +90,7 @@ impl Database {
         let portal_base = self.load_base(&nif, limit)?;
         let subvencoes = self.load_subvencoes(&nif, limit)?;
         let beneficios_fiscais = self.load_beneficios_fiscais(&nif, limit)?;
-        let analise = self.load_analytics(&nif, 8, limit.max(20))?;
+        let analise = self.load_analytics(&nif, cae.as_deref(), 8, limit.max(20))?;
         let built_at: Option<String> = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
@@ -108,6 +110,7 @@ impl Database {
             startup,
             consignacao_irs,
             gleif,
+            financas_municipais,
             pt2030,
             pt2020,
             prr,
@@ -147,7 +150,7 @@ impl Database {
         };
 
         let top_n = top_n.clamp(1, 50);
-        let analise = self.load_analytics(&nif, top_n, top_n.max(20))?;
+        let analise = self.load_analytics(&nif, cae.as_deref(), top_n, top_n.max(20))?;
         Ok(Some(EntityAnalyticsReport {
             nif,
             kind: EntityKind::from_db_str(&kind_str),
@@ -161,6 +164,7 @@ impl Database {
     fn load_analytics(
         &self,
         nif: &str,
+        cae: Option<&str>,
         top_n: usize,
         max_group_children: usize,
     ) -> Result<EntityAnalytics> {
@@ -186,6 +190,10 @@ impl Database {
         let top_parceiros_consorcio = self.load_consortium_partners(nif, top_n)?;
         let top_concedentes_igf = self.load_igf_grantors(nif, top_n)?;
         let grupo_economico = self.load_gleif_group(nif, max_group_children)?;
+        let benchmark_setor = match cae {
+            Some(c) => self.load_bpstat_benchmark(c)?,
+            None => None,
+        };
 
         Ok(EntityAnalytics {
             base_como_adjudicatario,
@@ -195,6 +203,7 @@ impl Database {
             top_parceiros_consorcio,
             top_concedentes_igf,
             grupo_economico,
+            benchmark_setor,
         })
     }
 
@@ -810,6 +819,15 @@ impl Database {
                     }
                     conds.push(
                         "EXISTS(SELECT 1 FROM gleif_entidades g WHERE g.nif = e.nif)".to_string(),
+                    );
+                }
+                SearchSourceFilter::Municipios => {
+                    if !self.table_exists("ine_financas_municipais")? {
+                        return Ok(Vec::new());
+                    }
+                    conds.push(
+                        "EXISTS(SELECT 1 FROM ine_financas_municipais m WHERE m.nif = e.nif)"
+                            .to_string(),
                     );
                 }
             }
@@ -1539,6 +1557,183 @@ impl Database {
             total_subsidiarias: total_subsidiarias as u64,
             subsidiarias,
             outras_relacoes,
+        }))
+    }
+
+    fn load_bpstat_benchmark(&self, raw_cae: &str) -> Result<Option<BpstatBenchmarkInfo>> {
+        if !self.table_exists("bpstat_setor_benchmarks")? {
+            return Ok(None);
+        }
+        let Some(cae_entidade) = normalize_cae5(raw_cae) else {
+            return Ok(None);
+        };
+        let Some(cae_cat_id) = map_cae_to_bpstat_sector(&cae_entidade) else {
+            return Ok(None);
+        };
+
+        let row_mapper =
+            |r: &rusqlite::Row<'_>| -> rusqlite::Result<(String, i64, BpstatSectorMetrics)> {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    BpstatSectorMetrics {
+                        num_empresas: r.get(2)?,
+                        num_pessoas: r.get(3)?,
+                        margem_ebitda_pct: r.get(4)?,
+                        margem_liquida_pct: r.get(5)?,
+                        autonomia_financeira_pct: r.get(6)?,
+                        endividamento_pct: r.get(7)?,
+                        rendibilidade_cp_pct: r.get(8)?,
+                        rendibilidade_ativo_pct: r.get(9)?,
+                        peso_gastos_pessoal_pct: r.get(10)?,
+                        cobertura_gastos_fin: r.get(11)?,
+                        custo_financiamento_pct: r.get(12)?,
+                        financiamentos_ativo_pct: r.get(13)?,
+                        prazo_medio_receb_dias: r.get(14)?,
+                        prazo_medio_pag_dias: r.get(15)?,
+                        pct_cp_negativo: r.get(16)?,
+                        pct_rl_negativo: r.get(17)?,
+                        pct_gastos_fin_gt_ebitda: r.get(18)?,
+                        volume_negocios_medio_eur: r.get(19)?,
+                    },
+                ))
+            };
+
+        const SELECT_SQL: &str = r#"
+            SELECT setor_nome, ano, num_empresas, num_pessoas,
+                   margem_ebitda_pct, margem_liquida_pct, autonomia_financeira_pct,
+                   endividamento_pct, rendibilidade_cp_pct, rendibilidade_ativo_pct,
+                   peso_gastos_pessoal_pct, cobertura_gastos_fin, custo_financiamento_pct,
+                   financiamentos_ativo_pct, prazo_medio_receb_dias, prazo_medio_pag_dias,
+                   pct_cp_negativo, pct_rl_negativo, pct_gastos_fin_gt_ebitda,
+                   volume_negocios_medio_eur
+            FROM bpstat_setor_benchmarks
+            WHERE cae_cat_id = ?1
+            ORDER BY ano DESC
+            LIMIT 1
+        "#;
+
+        let Some((setor_nome, ano, setor)) = self
+            .conn
+            .query_row(SELECT_SQL, [cae_cat_id], row_mapper)
+            .optional()?
+        else {
+            return Ok(None);
+        };
+
+        let media_nacional_snf = self
+            .conn
+            .query_row(
+                r#"
+                SELECT setor_nome, ano, num_empresas, num_pessoas,
+                       margem_ebitda_pct, margem_liquida_pct, autonomia_financeira_pct,
+                       endividamento_pct, rendibilidade_cp_pct, rendibilidade_ativo_pct,
+                       peso_gastos_pessoal_pct, cobertura_gastos_fin, custo_financiamento_pct,
+                       financiamentos_ativo_pct, prazo_medio_receb_dias, prazo_medio_pag_dias,
+                       pct_cp_negativo, pct_rl_negativo, pct_gastos_fin_gt_ebitda,
+                       volume_negocios_medio_eur
+                FROM bpstat_setor_benchmarks
+                WHERE cae_cat_id = ?1 AND ano = ?2
+                LIMIT 1
+                "#,
+                params![BPSTAT_TOTAL_SNF_CAT_ID, ano],
+                row_mapper,
+            )
+            .optional()?
+            .map(|(_, _, m)| m);
+
+        let mut stmt_hist = self.conn.prepare(
+            r#"
+            SELECT ano, margem_ebitda_pct, autonomia_financeira_pct, rendibilidade_cp_pct, endividamento_pct
+            FROM bpstat_setor_benchmarks
+            WHERE cae_cat_id = ?1
+            ORDER BY ano DESC
+            LIMIT 5
+            "#,
+        )?;
+        let serie_historica = stmt_hist
+            .query_map([cae_cat_id], |r| {
+                Ok(BpstatYearPoint {
+                    ano: r.get(0)?,
+                    margem_ebitda_pct: r.get(1)?,
+                    autonomia_financeira_pct: r.get(2)?,
+                    rendibilidade_cp_pct: r.get(3)?,
+                    endividamento_pct: r.get(4)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        Ok(Some(BpstatBenchmarkInfo {
+            cae_entidade,
+            cae_cat_id: cae_cat_id.to_string(),
+            setor_nome,
+            ano,
+            setor,
+            media_nacional_snf,
+            serie_historica,
+        }))
+    }
+
+    fn load_financas_municipais(&self, nif: &str) -> Result<Option<IneFinancasMunicipaisSummary>> {
+        if !self.table_exists("ine_financas_municipais")? {
+            return Ok(None);
+        }
+
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT dico, municipio_nome, ano,
+                   receitas_total_eur, receitas_correntes_eur, receitas_capital_eur,
+                   imi_eur, imt_eur, iuc_eur, derrama_eur,
+                   despesas_total_eur, despesas_correntes_eur, despesas_pessoal_eur,
+                   despesas_capital_eur, investimento_bens_cap_eur,
+                   receitas_proprias_pct, despesas_pessoal_pct,
+                   racio_rec_desp_nf_pct, peso_impostos_pct, receita_nf_por_habitante_eur
+            FROM ine_financas_municipais
+            WHERE nif = ?1
+            ORDER BY ano DESC
+            "#,
+        )?;
+        let rows: Vec<(String, String, IneFinancasMunicipaisAno)> = stmt
+            .query_map([nif], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    IneFinancasMunicipaisAno {
+                        ano: r.get(2)?,
+                        receitas_total_eur: r.get(3)?,
+                        receitas_correntes_eur: r.get(4)?,
+                        receitas_capital_eur: r.get(5)?,
+                        imi_eur: r.get(6)?,
+                        imt_eur: r.get(7)?,
+                        iuc_eur: r.get(8)?,
+                        derrama_eur: r.get(9)?,
+                        despesas_total_eur: r.get(10)?,
+                        despesas_correntes_eur: r.get(11)?,
+                        despesas_pessoal_eur: r.get(12)?,
+                        despesas_capital_eur: r.get(13)?,
+                        investimento_bens_cap_eur: r.get(14)?,
+                        receitas_proprias_pct: r.get(15)?,
+                        despesas_pessoal_pct: r.get(16)?,
+                        racio_rec_desp_nf_pct: r.get(17)?,
+                        peso_impostos_pct: r.get(18)?,
+                        receita_nf_por_habitante_eur: r.get(19)?,
+                    },
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let Some((dico, municipio_nome, ultimo)) = rows.first().cloned() else {
+            return Ok(None);
+        };
+        let ultimo_ano = ultimo.ano;
+        let evolucao_anual = rows.into_iter().map(|(_, _, a)| a).collect();
+
+        Ok(Some(IneFinancasMunicipaisSummary {
+            dico,
+            municipio_nome,
+            ultimo_ano,
+            ultimo,
+            evolucao_anual,
         }))
     }
 
@@ -2990,6 +3185,8 @@ pub struct EntityProfile {
     pub consignacao_irs: Option<ConsignacaoIrsInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gleif: Option<GleifInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub financas_municipais: Option<IneFinancasMunicipaisSummary>,
     pub pt2030: Pt2030Summary,
     pub pt2020: Pt2020Summary,
     pub prr: PrrSummary,
@@ -3020,6 +3217,8 @@ pub struct EntityAnalytics {
     pub top_concedentes_igf: Vec<PartnerSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grupo_economico: Option<GleifGroupInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub benchmark_setor: Option<BpstatBenchmarkInfo>,
 }
 
 impl EntityAnalytics {
@@ -3031,6 +3230,7 @@ impl EntityAnalytics {
             && self.top_parceiros_consorcio.is_empty()
             && self.top_concedentes_igf.is_empty()
             && self.grupo_economico.is_none()
+            && self.benchmark_setor.is_none()
     }
 }
 
@@ -3170,6 +3370,120 @@ pub struct GleifRelationNode {
     pub ownership_pct: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BpstatBenchmarkInfo {
+    pub cae_entidade: String,
+    pub cae_cat_id: String,
+    pub setor_nome: String,
+    pub ano: i64,
+    pub setor: BpstatSectorMetrics,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_nacional_snf: Option<BpstatSectorMetrics>,
+    #[serde(default)]
+    pub serie_historica: Vec<BpstatYearPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BpstatSectorMetrics {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_empresas: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_pessoas: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margem_ebitda_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margem_liquida_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autonomia_financeira_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endividamento_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendibilidade_cp_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendibilidade_ativo_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peso_gastos_pessoal_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cobertura_gastos_fin: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custo_financiamento_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub financiamentos_ativo_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prazo_medio_receb_dias: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prazo_medio_pag_dias: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pct_cp_negativo: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pct_rl_negativo: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pct_gastos_fin_gt_ebitda: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_negocios_medio_eur: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BpstatYearPoint {
+    pub ano: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margem_ebitda_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autonomia_financeira_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendibilidade_cp_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endividamento_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IneFinancasMunicipaisSummary {
+    pub dico: String,
+    pub municipio_nome: String,
+    pub ultimo_ano: i64,
+    pub ultimo: IneFinancasMunicipaisAno,
+    pub evolucao_anual: Vec<IneFinancasMunicipaisAno>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IneFinancasMunicipaisAno {
+    pub ano: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receitas_total_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receitas_correntes_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receitas_capital_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imi_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imt_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iuc_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derrama_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub despesas_total_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub despesas_correntes_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub despesas_pessoal_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub despesas_capital_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub investimento_bens_cap_eur: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receitas_proprias_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub despesas_pessoal_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub racio_rec_desp_nf_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peso_impostos_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receita_nf_por_habitante_eur: Option<f64>,
 }
 
 fn gleif_rel_label_pt(rel_type: &str, as_child: bool) -> &'static str {
@@ -3644,6 +3958,7 @@ pub enum SearchSourceFilter {
     Startup,
     Consignacao,
     Gleif,
+    Municipios,
 }
 
 impl SearchSourceFilter {
@@ -3663,6 +3978,7 @@ impl SearchSourceFilter {
             "startup" | "startups" => Some(Self::Startup),
             "consignacao" | "consignacao-irs" | "irs" => Some(Self::Consignacao),
             "gleif" | "lei" => Some(Self::Gleif),
+            "municipios" | "ine" | "financas-municipais" => Some(Self::Municipios),
             _ => None,
         }
     }
@@ -4552,5 +4868,74 @@ mod tests {
             })
             .unwrap();
         assert_eq!(gleif_hits.len(), 2);
+    }
+
+    #[test]
+    fn loads_bpstat_sector_benchmark_and_ine_municipal_finances() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        register_sql_helpers(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pais)
+            VALUES
+                ('500391670', 'pessoa_coletiva', 'EMPRESA AGRO SA', '1111', 'Braga', 'Portugal'),
+                ('506609553', 'pessoa_coletiva', 'MUNICÍPIO DE MONTEMOR-O-NOVO', '84113', 'Montemor-o-Novo', 'Portugal');
+            INSERT INTO bpstat_setor_benchmarks (
+                cae_cat_id, setor_nome, ano, num_empresas, margem_ebitda_pct,
+                autonomia_financeira_pct, rendibilidade_cp_pct, endividamento_pct
+            ) VALUES
+                ('7638', 'Agricultura, floresta e pesca', 2025, 18000, 19.5, 44.2, 11.3, 55.8),
+                ('7588', 'Total SNF', 2025, 490000, 13.8, 41.0, 10.5, 59.0);
+            INSERT INTO ine_financas_municipais (
+                nif, dico, municipio_nome, ano, receitas_total_eur, despesas_total_eur,
+                receitas_proprias_pct, despesas_pessoal_pct, racio_rec_desp_nf_pct,
+                peso_impostos_pct, receita_nf_por_habitante_eur
+            ) VALUES
+                ('506609553', '0706', 'Montemor-o-Novo', 2025, 25000000.0, 23500000.0, 38.4, 40.0, 106.4, 24.1, 1580.0);
+            "#,
+        )
+        .unwrap();
+        crate::schema::finalize_canonical_and_fts(&conn).unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        // Empresa com CAE '1111' -> normalizado para '01111' -> setor 7638 + sem finanças municipais
+        let p_emp = db.lookup_nif("500391670", 10).unwrap().unwrap();
+        assert_eq!(p_emp.cae.as_deref(), Some("01111"));
+        assert!(p_emp.financas_municipais.is_none());
+        let bm = p_emp.analise.benchmark_setor.as_ref().unwrap();
+        assert_eq!(bm.cae_cat_id, "7638");
+        assert_eq!(bm.setor.margem_ebitda_pct, Some(19.5));
+        assert_eq!(
+            bm.media_nacional_snf
+                .as_ref()
+                .and_then(|m| m.margem_ebitda_pct),
+            Some(13.8)
+        );
+
+        // Município (CAE 84113 fora SNF -> sem benchmark BPstat, mas com Finanças Municipais INE)
+        let p_mun = db.lookup_nif("506609553", 10).unwrap().unwrap();
+        assert!(p_mun.analise.benchmark_setor.is_none());
+        let fm = p_mun.financas_municipais.as_ref().unwrap();
+        assert_eq!(fm.dico, "0706");
+        assert_eq!(fm.ultimo_ano, 2025);
+        assert_eq!(fm.ultimo.receitas_total_eur, Some(25_000_000.0));
+        assert_eq!(fm.ultimo.receitas_proprias_pct, Some(38.4));
+
+        // Filtro de pesquisa por fonte `municipios`
+        let mun_hits = db
+            .search_entities_filtered(&SearchFilter {
+                fonte: Some(SearchSourceFilter::Municipios),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(mun_hits.len(), 1);
+        assert_eq!(mun_hits[0].nif, "506609553");
     }
 }
