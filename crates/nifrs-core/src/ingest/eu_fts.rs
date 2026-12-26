@@ -6,7 +6,7 @@ use std::path::Path;
 use chrono::NaiveDate;
 use rusqlite::{Connection, params};
 
-use crate::error::Result;
+use crate::error::{NifrsError, Result};
 use crate::ingest::common::{IngestStats, prepare_entity_stmts, upsert_entity};
 use crate::nif::{
     NifParseOutcome, clean_entity_name, normalize_header, parse_collective_nif,
@@ -53,10 +53,12 @@ fn parse_eu_date(raw: &str) -> Option<String> {
     if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%d/%m/%Y") {
         return Some(d.format("%Y-%m-%d").to_string());
     }
-    if trimmed.len() >= 10 && trimmed.as_bytes()[4] == b'-' {
-        return Some(trimmed[..10].to_string());
+    if let Some(prefix) = trimmed.get(..10)
+        && let Ok(d) = NaiveDate::parse_from_str(prefix, "%Y-%m-%d")
+    {
+        return Some(d.format("%Y-%m-%d").to_string());
     }
-    Some(trimmed.to_string())
+    None
 }
 
 fn parse_yes_no(raw: &str) -> Option<i64> {
@@ -206,6 +208,13 @@ pub fn ingest_eu_fts_csv(conn: &mut Connection, csv_path: &Path, ano: u16) -> Re
     let col_end_date = find_col(&hmap, &["project end date"]);
     let col_contract_type = find_col(&hmap, &["type of contract*", "type of contract"]);
     let col_mgmt_type = find_col(&hmap, &["management type"]);
+
+    if col_country.is_none() || (col_vat.is_none() && col_main_reg.is_none()) {
+        return Err(NifrsError::Other(format!(
+            "Ficheiro EU FTS inválido (cabeçalhos obrigatórios ausentes: país/NIF) em {}",
+            csv_path.display()
+        )));
+    }
 
     let mut stats = IngestStats::default();
     let mut record = csv::StringRecord::new();
@@ -369,6 +378,14 @@ mod tests {
         assert_eq!(parse_en_number("-425,604.00"), Some(-425_604.0));
         assert_eq!(parse_en_number("-"), None);
 
+        // Datas malformadas ou com caracteres UTF-8 multibyte nunca causam panic
+        assert_eq!(parse_eu_date("01/01/2025"), Some("2025-01-01".to_string()));
+        assert_eq!(
+            parse_eu_date("2025-01-15T00:00:00Z"),
+            Some("2025-01-15".to_string())
+        );
+        assert_eq!(parse_eu_date("2025-01-€"), None);
+
         // 101213727 passa Mod 11 como se fosse NIF singular 1xx, mas é um ID Horizon Europe
         assert_eq!(
             redact_eu_fts_text("101213727 - PIXEUROPE", Some("101213727")),
@@ -459,5 +476,19 @@ mod tests {
             )
             .unwrap();
         assert_eq!(nif2, "501389660");
+    }
+
+    #[test]
+    fn rejects_csv_missing_required_eu_fts_headers() {
+        let dir = std::env::temp_dir().join(format!("nifrs_eu_fts_bad_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let csv_path = dir.join("bad.csv");
+        std::fs::write(&csv_path, "status\ntemporarily unavailable\n").unwrap();
+
+        let mut conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        let res = ingest_eu_fts_csv(&mut conn, &csv_path, 2025);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(res.is_err());
     }
 }

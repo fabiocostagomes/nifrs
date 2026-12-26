@@ -1361,7 +1361,7 @@ impl Database {
                    tipo_gestao, tipo_beneficiario, nfpo, ngo, coordenador,
                    call_id, project_id, acronimo, assunto, data_inicio, data_fim,
                    montante_contratado, montante_estimado, montante_consumido,
-                   morada, cidade, codigo_postal, nuts2
+                   compromisso_total, morada, cidade, codigo_postal, nuts2
             FROM eu_fts_grants
             WHERE nif = ?1
             ORDER BY ano DESC, COALESCE(montante_contratado, montante_estimado, 0.0) DESC
@@ -1390,10 +1390,11 @@ impl Database {
                     montante_contratado: r.get(16)?,
                     montante_estimado: r.get(17)?,
                     montante_consumido: r.get(18)?,
-                    morada: r.get(19)?,
-                    cidade: r.get(20)?,
-                    codigo_postal: r.get(21)?,
-                    nuts2: r.get(22)?,
+                    compromisso_total: r.get(19)?,
+                    morada: r.get(20)?,
+                    cidade: r.get(21)?,
+                    codigo_postal: r.get(22)?,
+                    nuts2: r.get(23)?,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -2912,6 +2913,8 @@ pub struct EuFtsGrantItem {
     pub montante_estimado: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub montante_consumido: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compromisso_total: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morada: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

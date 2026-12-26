@@ -226,6 +226,9 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         if g.ngo == Some(true) {
             meta.push("NGO".to_string());
         }
+        if let Some(cons) = g.montante_consumido {
+            meta.push(format!("Consumido: {cons:.2}"));
+        }
         let loc_parts: Vec<&str> = [
             g.cidade.as_deref(),
             g.codigo_postal.as_deref(),
@@ -251,7 +254,7 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
                 },
                 "",
                 &opt_f64(g.montante_contratado.or(g.montante_estimado)),
-                &opt_f64(g.montante_consumido),
+                &opt_f64(g.compromisso_total),
                 g.data_inicio.as_deref().unwrap_or(&g.ano.to_string()),
                 g.tipo_contrato.as_deref().unwrap_or(""),
                 g.assunto.as_deref().or(g.acronimo.as_deref()).unwrap_or(""),

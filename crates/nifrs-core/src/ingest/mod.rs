@@ -627,6 +627,13 @@ fn resolve_secondary_url(
     let meta_path = cache_validator_path(&dest);
     let has_non_empty_cache = fs::metadata(&dest).ok().is_some_and(|m| m.len() > 0);
 
+    let restore_cached_meta = |meta: &mut ResolvedResource| {
+        let saved = read_cache_validator(&meta_path);
+        meta.last_modified = saved.as_ref().and_then(|s| s.last_modified.clone());
+        meta.etag = saved.as_ref().and_then(|s| s.etag.clone());
+        meta.filesize = fs::metadata(&dest).ok().map(|m| m.len());
+    };
+
     let remote_opt: Option<RemoteMetadata> = match client.head_validators(&meta.resource_url) {
         Ok(Some(remote)) => Some(remote),
         Ok(None) => {
@@ -643,6 +650,7 @@ fn resolve_secondary_url(
                     meta.fonte_key,
                     dest.display()
                 );
+                restore_cached_meta(&mut meta);
                 let sha256 = sha256_file(&dest)?;
                 return Ok(Some(PlannedFile {
                     job,
@@ -652,10 +660,10 @@ fn resolve_secondary_url(
                 }));
             }
             eprintln!(
-                "==> Aviso: falha ao contactar fonte secundária [{}] ({err}) e sem cache local — a ignorar.",
+                "==> Aviso: HEAD falhou para [{}] ({err}) — a tentar descarregar diretamente.",
                 meta.fonte_key
             );
-            return Ok(None);
+            None
         }
     };
 
@@ -701,6 +709,7 @@ fn resolve_secondary_url(
                     meta.fonte_key,
                     dest.display()
                 );
+                restore_cached_meta(&mut meta);
                 sha256_file(&dest)?
             }
             Err(err) => {
@@ -1147,10 +1156,13 @@ fn is_cache_valid(
         return false;
     };
 
-    if let Some(re) = remote_etag
-        && saved.etag.as_deref().map(str::trim) == Some(re)
-    {
-        return true;
+    let saved_etag = saved
+        .etag
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let (Some(re), Some(se)) = (remote_etag, saved_etag) {
+        return re == se;
     }
     if let Some(rlm) = remote_lm
         && saved.last_modified.as_deref().map(str::trim) == Some(rlm)
@@ -1216,6 +1228,14 @@ mod tests {
             &meta,
             Some(10),
             Some("Sat, 19 Dec 2026 00:00:00 GMT"),
+            Some("\"def-456\"")
+        ));
+        // ETag divergente invalida mesmo quando Last-Modified e tamanho coincidem
+        assert!(!is_cache_valid(
+            &file,
+            &meta,
+            Some(10),
+            Some("Fri, 18 Dec 2026 14:08:05 GMT"),
             Some("\"def-456\"")
         ));
 

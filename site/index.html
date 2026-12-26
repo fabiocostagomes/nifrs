@@ -711,14 +711,14 @@
           dated(g.data_fim, "Fim") +
           (val != null ? `<strong>${eur(val)}</strong>` : "");
         return record(
-          join([g.ano, g.project_id || g.ref_compromisso_legal, g.programa]),
+          [g.ano, g.project_id || g.ref_compromisso_legal, g.programa].filter(Boolean).join(" · "),
           g.acronimo || g.assunto,
           [
             g.acronimo && g.assunto && g.acronimo !== g.assunto ? g.assunto : "",
             g.departamento,
             g.tipo_contrato,
             g.tipo_gestao,
-            join([g.cidade, g.codigo_postal, g.nuts2])
+            [g.cidade, g.codigo_postal, g.nuts2].filter(Boolean).join(" · ")
           ],
           [
             ["Contratado", eur(val)],

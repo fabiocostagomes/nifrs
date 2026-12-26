@@ -8,7 +8,10 @@ use crate::ingest::common::{
     IngestStats, build_header_map, cell_to_opt_string, cell_to_string, prepare_entity_stmts,
     read_first_xlsx_sheet, upsert_entity,
 };
-use crate::nif::{NifParseOutcome, clean_entity_name, normalize_header, parse_collective_nif};
+use crate::nif::{
+    NifParseOutcome, clean_entity_name, normalize_header, parse_collective_nif,
+    redact_personal_nifs_in_text,
+};
 
 /// Lê a primeira folha de um ficheiro `.xls` (BIFF8, usado em 2015) ou `.xlsx` (`2016..=2025`).
 fn read_first_excel_sheet(path: &Path) -> Result<Range<Data>> {
@@ -154,13 +157,14 @@ pub fn ingest_at_consignacao_excel(
             };
 
             let raw_name = cell_to_opt_string(row, name_col).unwrap_or_default();
-            let designacao = clean_entity_name(&raw_name);
+            let designacao = redact_personal_nifs_in_text(&clean_entity_name(&raw_name));
             let final_name = if designacao.is_empty() {
                 nif.clone()
             } else {
                 designacao
             };
-            let localidade = cell_to_opt_string(row, loc_col).map(|s| clean_entity_name(&s));
+            let localidade = cell_to_opt_string(row, loc_col)
+                .map(|s| redact_personal_nifs_in_text(&clean_entity_name(&s)));
 
             let inserted = stmt_ins.execute(params![
                 &nif,

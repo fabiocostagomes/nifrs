@@ -171,6 +171,7 @@ impl DadosGovClient {
         let mut out = File::create(tmp_path)?;
         let mut hasher = Sha256::new();
         let mut buf = [0u8; 64 * 1024];
+        let mut total_bytes = 0u64;
         loop {
             let n = resp.read(&mut buf)?;
             if n == 0 {
@@ -178,8 +179,14 @@ impl DadosGovClient {
             }
             out.write_all(&buf[..n])?;
             hasher.update(&buf[..n]);
+            total_bytes += n as u64;
         }
         out.flush()?;
+        if total_bytes == 0 {
+            return Err(NifrsError::Other(format!(
+                "Download devolveu 0 bytes para {url}"
+            )));
+        }
         Ok(hex::encode(hasher.finalize()))
     }
 }
