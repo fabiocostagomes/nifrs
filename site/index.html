@@ -8,19 +8,51 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #0c0e0f;
-      --panel: #121517;
-      --hover: #191d1f;
-      --line: #282d30;
-      --edge: #3a4043;
-      --text: #eff2f2;
-      --secondary: #bcc3c5;
-      --muted: #929b9f;
-      --accent: #87e5c4;
-      --selected: #13221e;
+      --bg: #0b0e10;
+      --surface: #111619;
+      --panel: #151b1f;
+      --hover: #1b2227;
+      --line: #232b31;
+      --edge: #323d45;
+      --text: #f0f4f6;
+      --secondary: #bcc6cc;
+      --muted: #84929a;
+      --accent: #6ce5b9;
+      --accent-hover: #96f0cf;
+      --accent-soft: rgba(108, 229, 185, 0.12);
+      --selected: #11241e;
+      --blue: #6eb5ff;
+      --amber: #f2bd63;
+      --amber-soft: rgba(242, 189, 99, 0.11);
+      --rose: #f38ba8;
+      --violet: #b794f6;
+      --danger: #ff9f96;
       --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-      --gutter: clamp(18px, 4vw, 64px);
-      --gap: clamp(24px, 3.2vw, 48px);
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      --gutter: clamp(16px, 3.6vw, 56px);
+      --gap: clamp(22px, 3vw, 44px);
+    }
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --panel: #ffffff;
+      --hover: #eef2f6;
+      --line: #e2e8f0;
+      --edge: #cbd5e1;
+      --text: #0f172a;
+      --secondary: #334155;
+      --muted: #64748b;
+      --accent: #0f766e;
+      --accent-hover: #0d9488;
+      --accent-soft: rgba(15, 118, 110, 0.1);
+      --selected: #e6f6f3;
+      --blue: #2563eb;
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.1);
+      --rose: #dc2626;
+      --violet: #7c3aed;
+      --danger: #b91c1c;
     }
     * { box-sizing: border-box }
     [hidden] { display: none !important }
@@ -28,11 +60,11 @@
       margin: 0;
       background: var(--bg);
       color: var(--text);
-      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      font: 14px/1.52 var(--sans);
       font-variant-numeric: tabular-nums;
-      overflow-wrap: anywhere;
+      -webkit-font-smoothing: antialiased;
     }
-    h1, h2, h3, p, ul, dl, dd { margin: 0 }
+    h1, h2, h3, h4, p, ul, dl, dd { margin: 0 }
     ul { list-style: none; padding: 0 }
     button, input, select {
       font: inherit;
@@ -43,253 +75,642 @@
       border-radius: 0;
     }
     button, summary, select { cursor: pointer }
-    button, a { transition: color .12s, background-color .12s }
+    button, a { transition: color .14s, background-color .14s, border-color .14s }
     button, a, .flex { display: inline-flex; align-items: center; gap: 8px }
     button:hover, a:hover, summary:hover { color: var(--accent) }
     a { color: inherit; text-decoration: none }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
-    svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+    svg.icon, header svg, form svg, .hit svg, .overview button svg, #export svg, #copy svg, #expand svg, #mode svg {
+      width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round;
+    }
     code, kbd, .mono, .number, time { font-family: var(--mono) }
     .number { text-align: right; white-space: nowrap }
+    .col-nowrap { white-space: nowrap }
+    .col-wrap { overflow-wrap: break-word; word-break: normal; min-width: 170px }
     .split { display: flex; align-items: center; justify-content: space-between; gap: 12px }
     .muted, .note { color: var(--muted) }
-    .note { font-size: 13px }
+    .note { font-size: 13px; overflow-wrap: break-word }
     .accent { color: var(--accent) }
     .label, th, h3 {
-      font: 500 11px/1.5 var(--mono);
-      letter-spacing: .095em;
+      font: 600 10.5px/1.45 var(--mono);
+      letter-spacing: .085em;
       text-transform: uppercase;
       color: var(--muted);
     }
-    .wrap { width: min(1240px, 100% - var(--gutter) * 2); margin-inline: auto }
-    header { border-bottom: 1px solid var(--line) }
-    header .wrap { min-height: 68px; color: var(--secondary); font-size: 13px }
-    h1 { font: 700 24px/1 var(--mono); letter-spacing: -.075em; color: var(--text) }
-    h1 svg { width: 27px; height: 26px; stroke: none; fill: var(--accent) }
-    .brand { gap: 20px }
-    .brand span { border-left: 1px solid var(--edge); padding-left: 20px; color: var(--muted) }
-    .tools { gap: 24px }
+    .wrap { width: min(1260px, 100% - var(--gutter) * 2); margin-inline: auto }
+
+    /* Header */
+    header {
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+    header .wrap { min-height: 62px; color: var(--secondary); font-size: 13px }
+    h1 { font: 700 22px/1 var(--mono); letter-spacing: -.065em; color: var(--text) }
+    h1 svg { width: 25px; height: 24px; stroke: none; fill: var(--accent) }
+    .brand { gap: 16px }
+    .brand span { border-left: 1px solid var(--edge); padding-left: 16px; color: var(--muted); font-size: 12.5px }
+    .tools { gap: 18px }
     .connection { position: relative }
-    #mode { padding: 10px 0 }
-    #mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #d3b579 }
+    #mode { padding: 8px 10px; border-radius: 6px; border: 1px solid transparent }
+    #mode:hover { background: var(--hover); border-color: var(--line) }
+    #mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex: none }
     #mode.live::before { background: var(--accent) }
     #mode[aria-expanded=true] svg { transform: rotate(180deg) }
+    #theme-toggle {
+      width: 34px; height: 34px; justify-content: center;
+      border: 1px solid var(--line); border-radius: 6px; color: var(--secondary);
+    }
+    #theme-toggle:hover { background: var(--hover); border-color: var(--edge); color: var(--accent) }
     #popover {
       position: absolute;
-      z-index: 3;
-      top: calc(100% + 6px);
+      z-index: 20;
+      top: calc(100% + 8px);
       right: 0;
-      width: min(320px, 100vw - var(--gutter) * 2);
-      padding: 20px;
+      width: min(330px, 100vw - var(--gutter) * 2);
+      padding: 18px 20px;
       background: var(--panel);
       border: 1px solid var(--edge);
-      border-radius: 5px;
+      border-radius: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
     }
-    #popover p { margin: 10px 0 16px }
+    #popover p { margin: 10px 0 16px; font-size: 13px; color: var(--secondary) }
     #popover code { color: var(--text) }
-    #switch { padding: 7px 12px; background: var(--accent); color: var(--bg); border-radius: 3px; font-weight: 600 }
-    #switch:hover { background: #acf3db }
-    .search { margin: 32px 0 28px }
-    form {
+    #switch { padding: 8px 14px; background: var(--accent); color: #071410; border-radius: 5px; font-weight: 600; font-size: 13px }
+    [data-theme="light"] #switch { color: #ffffff }
+    #switch:hover { background: var(--accent-hover); color: #071410 }
+    [data-theme="light"] #switch:hover { color: #ffffff }
+
+    /* Global mode nav */
+    .nav-modes {
+      display: flex;
+      gap: 6px;
+      margin-top: 20px;
+      border-bottom: 1px solid var(--line);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .nav-modes::-webkit-scrollbar { display: none }
+    .nav-modes button {
+      position: relative;
+      padding: 10px 12px 12px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--muted);
+      white-space: nowrap;
+      flex: none;
+    }
+    .nav-modes button:hover { color: var(--text) }
+    .nav-modes button[aria-selected=true] { color: var(--accent); font-weight: 600 }
+    .nav-modes button[aria-selected=true]::after {
+      content: ""; position: absolute; inset: auto 10px 0; height: 2px; background: currentColor; border-radius: 2px 2px 0 0;
+    }
+
+    /* Search */
+    .search { margin: 24px 0 22px }
+    .search-form {
       display: flex;
       align-items: center;
-      padding: 0 18px;
-      gap: 14px;
-      background: var(--panel);
+      padding: 0 16px;
+      gap: 12px;
+      background: var(--surface);
       border: 1px solid var(--edge);
-      border-radius: 5px;
+      border-radius: 8px;
+      color: var(--secondary);
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .search-form:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .search-form > svg { width: 19px; height: 19px; color: var(--muted) }
+    .search-form input {
+      outline: none !important;
+      height: 50px;
+      flex: 1;
+      min-width: 0;
+      font-size: 15.5px;
+      color: var(--text);
+    }
+    .search-form input::placeholder { color: var(--muted) }
+    .search-form button { min-height: 38px; font-size: 13px; font-weight: 500; gap: 10px; white-space: nowrap }
+    .search-form button svg { color: var(--accent) }
+    kbd { color: var(--muted); font-size: 10.5px; line-height: 1.4 }
+    .search-form kbd { border: 1px solid var(--edge); border-radius: 4px; min-width: 22px; text-align: center; padding: 2px 5px; font-size: 11px }
+    .examples { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: 12px; color: var(--muted) }
+    .examples button {
+      font: 12px var(--mono);
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      background: var(--surface);
       color: var(--secondary);
     }
-    form:focus-within { border-color: var(--accent) }
-    form > svg { width: 20px; height: 20px }
-    input { outline: none !important; height: 54px; flex: 1; min-width: 0; font-size: 16px; color: var(--text) }
-    input::placeholder { color: var(--muted) }
-    form button { min-height: 40px; font-size: 13px; gap: 12px }
-    form button svg { color: var(--accent) }
-    kbd { color: var(--muted); font-size: 11px; line-height: 1.4 }
-    form kbd { border: 1px solid var(--edge); border-radius: 3px; min-width: 21px; text-align: center; padding: 2px 5px; font-size: 12px }
-    .examples { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 9px; font-size: 12px; color: var(--muted) }
-    .examples button { font: 12px var(--mono); min-height: 26px }
-    .examples button:hover { text-decoration: underline; text-underline-offset: 4px }
-    .examples span { align-self: center }
-    #scope { margin-left: auto }
-    #error { margin-top: 12px; color: #ffaba2; font-size: 14px }
-    .workspace { display: grid; grid-template-columns: minmax(240px, 26%) minmax(0, 1fr); align-items: start; gap: var(--gap) }
-    aside { position: sticky; top: 20px; border-right: 1px solid var(--line); padding-right: calc(var(--gap) * .75) }
-    .rail-header { height: 32px; margin-bottom: 12px }
-    #count { font: 12px var(--mono); color: var(--secondary) }
-    #results { max-height: calc(100vh - 90px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+    .examples button:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft) }
+    #scope { margin-left: auto; font: 11.5px var(--mono); color: var(--muted) }
+    #error { margin-top: 12px; color: var(--danger); font-size: 13.5px }
+
+    /* Workspace & rail */
+    .workspace { display: grid; grid-template-columns: minmax(250px, 26%) minmax(0, 1fr); align-items: start; gap: var(--gap) }
+    aside { position: sticky; top: 18px; border-right: 1px solid var(--line); padding-right: calc(var(--gap) * .65) }
+    .rail-header { height: 32px; margin-bottom: 10px }
+    #count { font: 12px var(--mono); color: var(--secondary); padding: 1px 7px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line) }
+    #results { max-height: calc(100vh - 100px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
     #results li + li { border-top: 1px solid var(--line) }
     .hit {
       display: grid;
-      gap: 6px;
+      gap: 5px;
       width: 100%;
-      padding: 16px;
+      padding: 13px 14px;
       text-align: left;
-      border-left: 2px solid transparent;
+      border-left: 2.5px solid transparent;
+      border-radius: 0 6px 6px 0;
       color: var(--secondary);
     }
-    .hit:hover { background: var(--panel); color: var(--text) }
+    .hit:hover { background: var(--surface); color: var(--text) }
     .hit:focus-visible, .tabs button:focus-visible { outline-offset: -2px }
-    .hit code { font-size: 13px; letter-spacing: .04em; color: var(--muted) }
+    .hit code { font-size: 12.5px; letter-spacing: .04em; color: var(--muted) }
     .hit[aria-current] { border-color: var(--accent); background: var(--selected); color: var(--text) }
     .hit[aria-current] code, .hit svg { color: var(--accent) }
     .hit:not([aria-current]) svg { visibility: hidden }
-    .hit-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.5; font-weight: 500 }
-    .hit small { color: var(--muted); font-size: 12px }
+    .hit-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.45; font-weight: 500; overflow-wrap: break-word }
+    .hit small { color: var(--muted); font-size: 11.5px }
     #expand { display: none }
-    #entity { scroll-margin-top: 20px }
-    .identity { min-height: 32px }
-    #nif { font: 14px var(--mono); letter-spacing: .045em }
-    #export { color: var(--secondary); font-size: 12px; padding: 6px 10px; border: 1px solid var(--edge); border-radius: 4px }
-    #export:hover { color: var(--accent); border-color: currentColor }
-    h2 { font-size: clamp(21px, 2vw, 28px); line-height: 1.23; letter-spacing: -.028em; font-weight: 600; margin: 12px 0; text-wrap: balance }
-    .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 0; font-size: 13px; color: var(--secondary) }
-    .meta > span + span::before { content: "·"; padding: 0 12px; color: var(--muted) }
-    .tabs { display: flex; gap: clamp(16px, 2vw, 32px); margin-top: 22px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin }
-    .tabs button { white-space: nowrap; flex-shrink: 0; position: relative; color: var(--muted); padding: 14px 0; font-size: 13px; font-weight: 500; gap: 7px }
-    .tabs button:hover { color: var(--text) }
-    .tabs [aria-selected=true], .tabs [aria-selected=true] kbd { color: var(--accent) }
-    .tabs [aria-selected=true]::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: currentColor }
-    .tabs button:focus-visible { outline-offset: -1px }
-    #content { padding-top: 24px; min-height: 240px; container-type: inline-size }
+
+    /* Entity header */
+    #entity { scroll-margin-top: 18px }
+    .identity {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      min-height: 34px;
+    }
+    .identity-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .identity-actions button { white-space: nowrap }
+    #nif {
+      font: 600 13.5px var(--mono);
+      letter-spacing: .05em;
+      padding: 4px 9px;
+      border-radius: 5px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(108, 229, 185, 0.25);
+      white-space: nowrap;
+    }
+    [data-theme="light"] #nif { border-color: rgba(15, 118, 110, 0.28) }
+    #export, .btn-ghost {
+      color: var(--secondary);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 10px;
+      border: 1px solid var(--edge);
+      border-radius: 6px;
+      background: var(--surface);
+      white-space: nowrap;
+    }
+    #export:hover, .btn-ghost:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft) }
+    h2 {
+      font-size: clamp(21px, 2.1vw, 27px);
+      line-height: 1.22;
+      letter-spacing: -.025em;
+      font-weight: 650;
+      margin: 12px 0 10px;
+      text-wrap: balance;
+      overflow-wrap: break-word;
+    }
+    .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; color: var(--secondary) }
+    .meta-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px;
+      border-radius: 5px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    .meta-pill.accent { color: var(--accent); border-color: rgba(108, 229, 185, 0.3); background: var(--accent-soft) }
+    [data-theme="light"] .meta-pill.accent { border-color: rgba(15, 118, 110, 0.3) }
+
+    /* Entity sub-tabs */
+    .tabs-wrap { position: relative; margin-top: 20px; border-bottom: 1px solid var(--line) }
+    .tabs {
+      display: flex;
+      gap: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 1px;
+    }
+    .tabs::-webkit-scrollbar { display: none }
+    .tabs button {
+      white-space: nowrap;
+      flex-shrink: 0;
+      position: relative;
+      color: var(--muted);
+      padding: 10px 7px 11px;
+      font-size: 12px;
+      font-weight: 500;
+      gap: 5px;
+      border-radius: 5px 5px 0 0;
+    }
+    .tabs button:hover { color: var(--text); background: var(--surface) }
+    .tabs button.tab-empty { opacity: 0.56 }
+    .tabs button.tab-empty:hover, .tabs button.tab-empty[aria-selected=true] { opacity: 1 }
+    .tabs [aria-selected=true], .tabs [aria-selected=true] kbd { color: var(--accent); font-weight: 600 }
+    .tabs [aria-selected=true]::after { content: ""; position: absolute; inset: auto 5px -1px; height: 2px; background: currentColor }
+    .tab-count {
+      font: 500 10px/1 var(--mono);
+      padding: 2px 4.5px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+    .tabs [aria-selected=true] .tab-count {
+      background: var(--accent-soft);
+      border-color: transparent;
+      color: var(--accent);
+    }
+
+    #content, #rk-table, #cmp-table, #agg-body { container-type: inline-size }
+    #content { padding-top: 22px; min-height: 260px }
+
+    /* KPI Cards & Grids */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+      gap: 10px;
+      margin: 0 0 20px;
+    }
+    .kpi-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-top: 2.5px solid var(--edge);
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .kpi-card.tone-accent { border-top-color: var(--accent) }
+    .kpi-card.tone-blue { border-top-color: var(--blue) }
+    .kpi-card.tone-amber { border-top-color: var(--amber) }
+    .kpi-card.tone-rose { border-top-color: var(--rose) }
+    .kpi-card.tone-violet { border-top-color: var(--violet) }
+    .kpi-card.wide { grid-column: span 2 }
+    .kpi-card.clickable { cursor: pointer; text-align: left; width: 100%; align-items: stretch; }
+    .kpi-card.clickable:hover { border-color: var(--accent); background: var(--hover); color: inherit }
+    .kpi-label {
+      font: 600 10px/1.35 var(--mono);
+      letter-spacing: .07em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .kpi-val {
+      font: 600 clamp(15px, 1.45vw, 18.5px)/1.25 var(--mono);
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .kpi-val.wrap-val { white-space: normal; font-size: 13.5px; font-family: var(--sans); font-weight: 600; line-height: 1.35 }
+    .kpi-sub { font-size: 12px; color: var(--muted); line-height: 1.38; overflow-wrap: break-word }
+
+    /* Visual panels & micro-charts */
+    .viz-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 15px 16px;
+      margin: 10px 0 18px;
+    }
+    .viz-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      margin-bottom: 12px;
+    }
+    .viz-title { font: 600 11px/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--secondary) }
+    .viz-meta { font: 12px var(--mono); color: var(--muted) }
+    .viz-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 12px; color: var(--secondary) }
+    .viz-legend-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
+    .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block }
+    .viz-svg { width: 100%; height: auto; display: block; overflow: visible }
+
+    /* Stacked bars */
+    .stack-row { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 8px }
+    .stack-row:last-of-type { margin-bottom: 0 }
+    .stack-lbl { font: 500 11px var(--mono); color: var(--muted); white-space: nowrap }
+    .stack-track { height: 12px; background: var(--hover); border-radius: 4px; overflow: hidden; display: flex; gap: 1px }
+    .stack-seg { height: 100%; min-width: 0; transition: width .25s ease }
+
+    /* Execution progress bar */
+    .exec-bar { margin: -8px 0 18px; padding: 11px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px }
+    .exec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 7px; font-size: 12px; color: var(--secondary) }
+    .exec-track { height: 7px; background: var(--hover); border-radius: 4px; overflow: hidden }
+    .exec-fill { height: 100%; background: var(--accent); border-radius: 4px }
+
+    /* Benchmark comparison tracks */
+    .bench-list { display: grid; gap: 12px }
+    .bench-row { display: grid; grid-template-columns: minmax(140px, 195px) minmax(0, 1fr) 156px; align-items: center; gap: 14px }
+    .bench-name { font-size: 12.5px; color: var(--secondary); font-weight: 500 }
+    .bench-track { position: relative; height: 10px; background: var(--hover); border-radius: 4px }
+    .bench-fill { height: 100%; border-radius: 4px; background: var(--accent) }
+    .bench-fill.neg { background: var(--rose) }
+    .bench-marker {
+      position: absolute; top: -3px; bottom: -3px; width: 2.5px;
+      background: var(--text); border-radius: 2px; transform: translateX(-50%);
+    }
+    .bench-nums { text-align: right; font: 12px var(--mono); white-space: nowrap }
+    .bench-nums small { display: block; font-size: 10.5px; color: var(--muted) }
+
+    /* Inline mini proportional bar inside tables */
+    .bar-cell { display: flex; flex-direction: column; align-items: flex-end; gap: 4px }
+    .bar-inline { width: min(96px, 100%); height: 4px; background: var(--hover); border-radius: 3px; overflow: hidden }
+    .bar-inline span { display: block; height: 100%; background: var(--accent); border-radius: 3px }
+
+    /* Callout */
+    .callout {
+      padding: 11px 14px;
+      background: var(--amber-soft);
+      border: 1px solid rgba(242, 189, 99, 0.28);
+      border-left: 3px solid var(--amber);
+      border-radius: 6px;
+      font-size: 12.5px;
+      color: var(--secondary);
+      margin: 8px 0 16px;
+    }
+
+    /* Tables */
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 6px 0 10px }
     table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px }
-    th, td { padding: 13px 10px; border-bottom: 1px solid var(--line) }
-    th { padding-top: 0; padding-bottom: 10px; font-size: 10.5px }
+    th, td { padding: 11px 10px; border-bottom: 1px solid var(--line); vertical-align: top }
+    th { padding-top: 2px; padding-bottom: 9px; font-size: 10.5px; white-space: nowrap }
     tr > :first-child { padding-left: 0 }
     tr > :last-child { padding-right: 0 }
-    .overview td { height: 56px }
-    .overview td:first-child { width: 23%; font-weight: 500 }
-    .overview button { font-weight: 500; text-align: left }
+    tbody tr:hover td { background: rgba(255, 255, 255, 0.018) }
+    [data-theme="light"] tbody tr:hover td { background: rgba(15, 23, 42, 0.024) }
+    .overview td { padding-block: 12px; vertical-align: middle }
+    .overview td:first-child { width: 25%; font-weight: 500; white-space: nowrap }
+    .overview button { font-weight: 550; text-align: left }
     .overview button svg { height: 13px; width: 13px; color: var(--muted) }
     .overview td:nth-child(2) { color: var(--secondary) }
-    .overview td:last-child { font-size: 14px }
-    td small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px }
+    .overview td:last-child { font-size: 13.5px }
+    td small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; font-family: var(--sans) }
+    td small.mono { font-family: var(--mono) }
     .empty { color: var(--muted); padding-block: 18px }
-    details { margin-top: 22px; color: var(--secondary); font-size: 13px }
-    details li { margin: 8px 0 0 16px }
-    h3 { margin: 28px 0 12px }
+    details { margin-top: 20px; color: var(--secondary); font-size: 13px }
+    details summary { font-weight: 500 }
+    details li { margin: 7px 0 0 16px }
+    h3 { margin: 28px 0 12px; display: flex; align-items: center; gap: 8px }
     h3:first-child { margin-top: 0 }
-    .values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr)); gap: 16px 22px }
-    dt { color: var(--muted); font-size: 12px; margin-bottom: 4px }
-    dd { font: 14px/1.45 var(--mono) }
-    #content > .values { padding-bottom: 20px; border-bottom: 1px solid var(--line) }
-    #content > .values dd { font-size: 16px }
-    .record { padding: 18px 0; border-top: 1px solid var(--line) }
-    .record .flex { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--muted) }
-    .record code { color: var(--secondary) }
-    .record h4 { margin: 7px 0; font-size: 15px; font-weight: 500 }
-    .record .values { margin-top: 14px }
-    .record strong { font: 14px var(--mono); margin-left: auto; color: var(--text) }
-    .tag { font: 11px var(--mono); letter-spacing: .03em; color: var(--accent) }
-    .tag::before { content: "[" }
-    .tag::after { content: "]" }
-    .roles { flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px }
-    .roles button { font-size: 13px; color: var(--muted); padding-block: 6px; border-bottom: 1px solid transparent }
-    .roles [aria-pressed=true], .roles button:hover { color: var(--accent); border-color: currentColor }
-    .sources { margin-top: 20px; font-size: 12px }
+    .section-sub { font-size: 12.5px; color: var(--secondary); font-weight: 500; margin: 16px 0 8px }
+
+    /* Records list */
+    .values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 12px 18px }
+    dt { color: var(--muted); font-size: 11.5px; margin-bottom: 3px }
+    dd { font: 13.5px/1.4 var(--mono); color: var(--text) }
+    .record { padding: 16px 0; border-top: 1px solid var(--line) }
+    .record .flex { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; color: var(--muted); align-items: center }
+    .record code { color: var(--secondary); white-space: nowrap }
+    .record h4 { margin: 7px 0 5px; font-size: 14.5px; font-weight: 550; line-height: 1.4; overflow-wrap: break-word }
+    .record .values { margin-top: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px }
+    .record strong { font: 600 13.5px var(--mono); margin-left: auto; color: var(--text); white-space: nowrap }
+    .tag {
+      font: 500 10.5px/1.3 var(--mono);
+      letter-spacing: .03em;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .tag.warn { color: var(--amber); background: var(--amber-soft) }
+    .roles { flex-wrap: wrap; gap: 8px 12px; margin-bottom: 14px }
+    .roles button {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 7px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      white-space: nowrap;
+    }
+    .roles [aria-pressed=true], .roles button:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .sources { margin-top: 14px; font-size: 12.5px }
     .sources td:first-child { width: 42% }
     .sources small { font-size: 11.5px }
-    .nav-modes { display: flex; gap: 22px; margin-top: 24px; border-bottom: 1px solid var(--line) }
-    .nav-modes button { position: relative; padding: 10px 0 12px; font-size: 13px; font-weight: 500; color: var(--muted) }
-    .nav-modes button[aria-selected=true] { color: var(--accent) }
-    .nav-modes button[aria-selected=true]::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: currentColor }
-    .panel-box { margin-top: 24px }
-    .filters-grid { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; margin-bottom: 20px }
-    .field { display: flex; flex-direction: column; gap: 4px; min-width: 110px }
-    .field label { font: 500 10.5px/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted) }
-    .field input, .field select { height: 34px; padding: 0 10px; font-size: 13px; background: var(--bg); border: 1px solid var(--edge); border-radius: 4px; color: var(--text); max-width: none }
-    .field input:focus, .field select:focus { border-color: var(--accent) }
-    .field-check { flex-direction: row; align-items: center; gap: 7px; min-height: 34px; min-width: auto; padding-right: 6px }
-    .field-check input { width: 15px; height: 15px; flex: none }
-    .btn-primary { height: 34px; padding: 0 14px; background: var(--accent); color: var(--bg); border-radius: 4px; font-size: 13px; font-weight: 600 }
-    .btn-primary:hover { background: #acf3db; color: var(--bg) }
-    .btn-ghost { color: var(--secondary); font-size: 12px; padding: 6px 10px; border: 1px solid var(--edge); border-radius: 4px }
-    .btn-ghost:hover { color: var(--accent); border-color: currentColor }
+
+    /* Filters panels (Rankings, Compare, Aggregates) */
+    .panel-box { margin-top: 22px }
+    .filters-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 12px;
+      align-items: end;
+      padding: 16px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      margin-bottom: 18px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 110px }
+    .field label { font: 600 10px/1.3 var(--mono); letter-spacing: .075em; text-transform: uppercase; color: var(--muted); white-space: normal }
+    .field input, .field select {
+      height: 36px;
+      flex: 0 0 auto;
+      width: 100%;
+      padding: 0 10px;
+      font-size: 13px;
+      background: var(--bg);
+      border: 1px solid var(--edge);
+      border-radius: 6px;
+      color: var(--text);
+      outline: none;
+    }
+    .field input:focus, .field select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    .field-check {
+      flex-direction: row;
+      align-items: center;
+      gap: 7px;
+      height: 36px;
+      min-width: auto;
+      padding: 0 10px;
+      background: var(--bg);
+      border: 1px solid var(--edge);
+      border-radius: 6px;
+    }
+    .field-check input { width: 15px; height: 15px; flex: none; margin: 0; accent-color: var(--accent) }
+    .field-check label { cursor: pointer }
+    .btn-primary {
+      height: 36px;
+      padding: 0 16px;
+      background: var(--accent);
+      color: #071410;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    [data-theme="light"] .btn-primary { color: #ffffff }
+    .btn-primary:hover { background: var(--accent-hover); color: #071410 }
+    [data-theme="light"] .btn-primary:hover { color: #ffffff }
     .link-btn { color: var(--text); font-weight: 500; text-align: left }
     .link-btn:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
-    .compare-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px }
-    .chip { padding: 4px 10px; border: 1px solid var(--edge); border-radius: 4px; font: 12px var(--mono); color: var(--secondary); background: var(--panel) }
-    .chip button { margin-left: 6px; color: var(--muted) }
-    .compare-table th { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--text); vertical-align: top }
-    .compare-table th small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px }
-    .compare-table td:first-child { color: var(--secondary); font-weight: 500; width: 220px }
-    footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 22px 0 32px; color: var(--muted); font-size: 12px }
-    .install { gap: 16px; flex-wrap: wrap; margin-bottom: 16px }
-    .install a { color: var(--secondary) }
+
+    /* Compare */
+    .compare-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px }
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 10px;
+      border: 1px solid var(--edge);
+      border-radius: 6px;
+      font: 12px var(--mono);
+      color: var(--secondary);
+      background: var(--surface);
+    }
+    .chip button { margin-left: 4px; color: var(--muted); font-size: 14px; line-height: 1 }
+    .chip button:hover { color: var(--danger) }
+    .compare-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+    .compare-table { margin: 0 }
+    .compare-table th, .compare-table td { padding: 11px 14px }
+    .compare-table th { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-family: var(--sans); color: var(--text); vertical-align: top; min-width: 175px; white-space: normal }
+    .compare-table th small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; font-family: var(--mono); font-size: 11px }
+    .compare-table th:first-child, .compare-table td:first-child {
+      position: sticky; left: 0; z-index: 2;
+      background: var(--surface);
+      color: var(--secondary);
+      font-weight: 550;
+      min-width: 170px;
+      width: 215px;
+      border-right: 1px solid var(--line);
+      padding-left: 14px;
+    }
+    .compare-table td.cmp-max {
+      color: var(--accent);
+      font-weight: 600;
+      background: var(--accent-soft);
+    }
+
+    /* Footer */
+    footer { border-top: 1px solid var(--line); margin-top: 44px; padding: 22px 0 32px; color: var(--muted); font-size: 12px }
+    .install { gap: 14px; flex-wrap: wrap; margin-bottom: 16px }
+    .install a { color: var(--secondary); white-space: nowrap }
     .install a:hover { color: var(--accent) }
-    .command { flex: 1; min-width: 0; gap: 12px }
-    select { font-size: 12px; color: var(--secondary); background: var(--bg); max-width: 120px }
-    #command { color: var(--secondary); overflow-wrap: anywhere }
-    #copy { padding-block: 6px; flex-shrink: 0 }
-    footer .split { flex-wrap: wrap }
+    .command { flex: 1; min-width: 180px; gap: 10px; padding: 6px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px }
+    #commands {
+      font-size: 12px;
+      color: var(--secondary);
+      background: var(--surface);
+      border: 1px solid var(--edge);
+      border-radius: 6px;
+      padding: 6px 10px;
+      height: 32px;
+      min-width: 175px;
+      max-width: 220px;
+    }
+    #command { color: var(--secondary); overflow-wrap: anywhere; font-size: 12px }
+    #copy { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); flex-shrink: 0; font-size: 12px }
+    #copy:hover { border-color: var(--accent) }
+    footer .split { flex-wrap: wrap; gap: 8px 16px }
+    footer .split a { text-decoration: underline; text-underline-offset: 2px; color: var(--secondary) }
+
+    /* Container responsive cards (narrow panes & mobile) */
     @container (max-width: 640px) {
+      .kpi-card.wide { grid-column: auto }
+      .bench-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px }
+      .bench-track { grid-column: 1 / -1; order: 3 }
       .compact, .compact tbody, .compact tr, .compact td { display: block }
       .compact thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
-      .compact tr { display: grid; gap: 5px 12px; padding: 14px 0; border-bottom: 1px solid var(--line); grid-template-columns: 1fr auto }
-      .compact tr:first-child { padding-top: 0 }
-      .compact tr td, .compact tr td:first-child { padding: 0; border: 0; width: auto; height: auto; font-size: 13px }
-      .compact td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif }
-      .overview tr { grid-template-columns: minmax(0, 1fr) minmax(0, 52%) }
-      .overview td:last-child small { white-space: normal }
-      .overview button { overflow-wrap: normal }
-      .overview td:nth-child(2) { grid-row: 2; grid-column: 1; font-size: 12px }
-      .overview td:last-child { grid-column: 2; grid-row: 1 }
-      .overview td:nth-child(3) { grid-column: 2; grid-row: 2; font-size: 12px }
-      .compact:not(.overview) tr { display: flex; flex-wrap: wrap; justify-content: space-between }
-      .compact:not(.overview) td:first-child { width: 100% }
+      .compact tr {
+        display: grid;
+        gap: 6px 12px;
+        padding: 13px 0;
+        border-bottom: 1px solid var(--line);
+        grid-template-columns: 1fr auto;
+      }
+      .compact tr:first-child { padding-top: 2px }
+      .compact tr td, .compact tr td:first-child { padding: 0; border: 0; width: auto; height: auto; font-size: 13px; white-space: normal; min-width: 0 }
+      .compact td[data-label]::before {
+        content: attr(data-label) " · ";
+        color: var(--muted);
+        font: 500 11px var(--mono);
+        text-transform: uppercase;
+        letter-spacing: .04em;
+      }
+      .overview tr { grid-template-columns: minmax(0, 1fr) auto }
+      .overview td:first-child { grid-column: 1; grid-row: 1 }
+      .overview td:last-child { grid-column: 2; grid-row: 1; text-align: right }
+      .overview td:nth-child(2) { grid-column: 1; grid-row: 2; font-size: 12px }
+      .overview td:nth-child(3) { grid-column: 2; grid-row: 2; font-size: 12px; text-align: right }
+      .compact:not(.overview) tr { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 14px }
       .compact:not(.overview) td { text-align: left }
-      .compact:not(.overview) .number { white-space: normal }
-      .sources td:nth-child(2) { width: 100% }
-      .record .values, .values { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)) }
-      .values dd, #content > .values dd { font-size: 13px }
+      .compact:not(.overview) td.card-full { width: 100% }
+      .compact:not(.overview) .bar-cell { align-items: flex-start }
+      .compact:not(.overview) .bar-inline { display: none }
+      .sources td:first-child, .sources td:nth-child(2) { width: 100% }
+    }
+
+    @media (max-width: 1320px) {
+      .tabs kbd { display: none }
     }
     @media (max-width: 1020px) {
-      .tabs { gap: 0; justify-content: space-between }
-      .tabs kbd { display: none }
-      .tabs button { padding-inline: 3px }
-      .hit { padding: 13px }
+      .hit { padding: 12px }
     }
-    @media (max-width: 790px) {
-      .workspace { grid-template-columns: minmax(0, 1fr); gap: 20px }
+    @media (max-width: 820px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); gap: 18px }
       aside { position: static; border-right: 0; border-block: 1px solid var(--line); padding: 0 }
       .rail-header { height: 44px; margin: 0 }
-      #expand { display: inline-flex; margin-left: auto; font-size: 12px; color: var(--secondary); padding: 10px 0 }
+      #expand { display: inline-flex; margin-left: auto; font-size: 12px; color: var(--secondary); padding: 8px 0 }
       #expand[aria-expanded=true] svg { transform: rotate(180deg) }
-      #results { max-height: 42vh }
       #expand[aria-expanded=false] { color: var(--accent) }
+      #results { max-height: 42vh }
       aside:not(.open) #results { display: none }
-      .search { margin: 22px 0 16px }
+      .search { margin: 18px 0 14px }
       .brand span, #scope { display: none }
       #content { padding-top: 18px }
-      .tabs { margin-top: 14px }
-      header .wrap { min-height: 58px }
+      header .wrap { min-height: 56px }
       footer { margin-top: 28px }
       .command { flex-basis: 100%; order: 2 }
-      .install { gap: 8px 16px }
+      .install { gap: 8px 12px }
     }
-    @media (max-width: 550px) {
-      .tools { gap: 16px }
-      .tools a span, form button span, form kbd, .examples span { display: none }
+    @media (max-width: 560px) {
+      .tools { gap: 10px }
+      .tools a span, .search-form button span, .search-form kbd, .examples > span:first-child { display: none }
       .connection { position: static }
-      #popover { top: 53px; right: var(--gutter) }
-      form { padding-inline: 12px; gap: 9px }
-      form button { padding: 0 5px }
-      input { height: 48px }
-      .examples { gap: 4px 8px; justify-content: space-between }
-      .examples button { font-size: 11px; min-height: 28px }
-      .meta { font-size: 12px }
-      .meta > span + span::before { padding: 0 7px }
-      .tabs button { font-size: 12px; padding: 12px 0 }
-      .tabs { column-gap: 6px }
+      #popover { top: 56px; right: var(--gutter) }
+      .search-form { padding-inline: 12px; gap: 8px }
+      .search-form input { height: 46px; font-size: 15px }
+      .examples { gap: 6px }
+      .examples button { font-size: 11px; padding: 3px 7px }
+      .tabs button { font-size: 12px; padding: 10px 8px 11px }
       .record strong { margin-left: 0 }
-      .command { align-items: start }
-      #copy span:empty { display: none }
-    }
-    @media (max-width: 370px) {
-      .tabs button { font-size: 11px }
-      .tabs { column-gap: 4px }
-      .overview button svg { display: none }
+      .filters-grid { padding: 12px; gap: 9px 10px }
+      .filters-grid .field { flex: 1 1 135px; min-width: 120px }
+      .filters-grid .field-check { flex: 0 0 auto }
+      .compare-table th:first-child, .compare-table td:first-child { min-width: 138px; width: 148px; padding-inline: 10px }
+      .compare-table th, .compare-table td { padding: 9px 10px; min-width: 155px }
     }
   </style>
 </head>
@@ -315,6 +736,7 @@
             <button id="switch"></button>
           </div>
         </div>
+        <button id="theme-toggle" type="button" aria-label="Alternar tema claro/escuro" title="Alternar tema claro/escuro"></button>
         <a href="https://github.com/fabiocostagomes/nifrs" target="_blank" rel="noopener noreferrer" aria-label="nifrs no GitHub">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 22v-3c-4 1-4-2-6-3m12 6v-4a3 3 0 0 0-1-2.5c4-.5 7-2 7-7A5 5 0 0 0 19.5 5 6 6 0 0 0 19 1.5S17.5 1 15 3a12 12 0 0 0-6 0C6.5 1 5 1.5 5 1.5A6 6 0 0 0 4.5 5 5 5 0 0 0 3 8.5c0 5 3 6.5 7 7A3 3 0 0 0 9 18v1"/></svg>
           <span>GitHub</span>
@@ -333,9 +755,9 @@
 
     <div id="view-entities">
     <div class="search">
-      <form role="search">
+      <form class="search-form" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
-        <input id="query" type="search" autocomplete="off" spellcheck="false" aria-keyshortcuts="/" aria-label="Pesquisar por NIF de 9 dígitos ou nome da entidade" placeholder="NIF ou nome da entidade">
+        <input id="query" type="search" autocomplete="off" spellcheck="false" aria-keyshortcuts="/" aria-label="Pesquisar por NIF de 9 dígitos ou nome da entidade" placeholder="NIF (9 dígitos) ou nome da entidade">
         <kbd id="shortcut" aria-hidden="true">/</kbd>
         <button aria-label="Pesquisar"><span>Pesquisar</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v10H4m5-5-5 5 5 5"/></svg>
@@ -367,14 +789,14 @@
 
       <section aria-label="Ficha da entidade">
         <div id="entity" hidden>
-          <div class="split identity">
+          <div class="identity">
             <code id="nif" class="accent"></code>
-            <div class="flex">
+            <div class="identity-actions">
               <button id="check-vies" class="btn-ghost" type="button" title="Consulta em tempo real no serviço EU VIES (requer API local)">Validar IVA UE</button>
-              <button id="pin-compare" class="btn-ghost">+ Comparar</button>
+              <button id="pin-compare" class="btn-ghost" type="button">+ Comparar</button>
               <button id="report-html" class="btn-ghost" type="button" title="Abrir dossiê imprimível em PDF (HTML)">Relatório PDF/HTML</button>
               <button id="report-md" class="btn-ghost" type="button" title="Descarregar dossiê em Markdown">Relatório MD</button>
-              <button id="export">
+              <button id="export" type="button">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
                 Exportar JSON
               </button>
@@ -384,7 +806,9 @@
           <div id="meta" class="meta"></div>
           <p id="vies-result" class="note" style="margin-top:10px" hidden></p>
         </div>
-        <div class="tabs" role="tablist" aria-label="Vistas" id="tabs"></div>
+        <div class="tabs-wrap">
+          <div class="tabs" role="tablist" aria-label="Vistas" id="tabs"></div>
+        </div>
         <div id="content" role="tabpanel" tabindex="0"></div>
       </section>
     </div>
@@ -392,7 +816,7 @@
 
     <section id="view-rankings" class="panel-box" hidden aria-label="Rankings agregados">
       <div class="filters-grid">
-        <div class="field">
+        <div class="field" style="min-width:210px">
           <label for="rk-fonte">Fonte</label>
           <select id="rk-fonte">
             <option value="bf">Benefícios Fiscais (AT)</option>
@@ -406,11 +830,7 @@
             <option value="igf">Subvenções IGF</option>
           </select>
         </div>
-        <div class="field" style="width:92px;min-width:84px">
-          <label for="rk-ano">Ano</label>
-          <input id="rk-ano" type="number" min="2012" max="2030" placeholder="Todos">
-        </div>
-        <div class="field" style="width:110px;min-width:96px">
+        <div class="field" id="rk-imposto-wrap" style="width:118px;min-width:104px">
           <label for="rk-imposto">Imposto (AT)</label>
           <select id="rk-imposto">
             <option value="">Todos</option>
@@ -424,15 +844,23 @@
             <option value="IS">IS</option>
           </select>
         </div>
-        <div class="field">
-          <label for="rk-sede">Sede / Região</label>
+        <div class="field" id="rk-papel-wrap" style="min-width:155px" hidden>
+          <label for="rk-papel">Papel</label>
+          <select id="rk-papel"></select>
+        </div>
+        <div class="field" style="width:94px;min-width:86px">
+          <label for="rk-ano">Ano</label>
+          <input id="rk-ano" type="number" min="2012" max="2030" placeholder="Todos">
+        </div>
+        <div class="field" style="min-width:140px">
+          <label for="rk-sede">Sede / Concelho</label>
           <input id="rk-sede" type="text" placeholder="ex.: Lisboa">
         </div>
-        <div class="field" style="width:96px;min-width:86px">
+        <div class="field" style="width:96px;min-width:88px">
           <label for="rk-cae">CAE</label>
           <input id="rk-cae" type="text" placeholder="ex.: 620">
         </div>
-        <div class="field" style="width:94px;min-width:86px">
+        <div class="field" style="width:96px;min-width:88px">
           <label for="rk-pme">PME</label>
           <select id="rk-pme">
             <option value="">Todos</option>
@@ -451,7 +879,7 @@
         <button id="rk-run" class="btn-primary" type="button">Atualizar</button>
       </div>
       <p id="rk-meta" class="note" style="margin-bottom:14px"></p>
-      <p id="rk-error" role="alert" style="color:#ffaba2;margin-bottom:12px" hidden></p>
+      <p id="rk-error" role="alert" style="color:var(--danger);margin-bottom:12px" hidden></p>
       <div id="rk-table"></div>
     </section>
 
@@ -465,13 +893,13 @@
         <button id="cmp-clear" class="btn-ghost" type="button">Limpar</button>
       </div>
       <div id="cmp-chips" class="compare-chips"></div>
-      <p id="cmp-error" role="alert" style="color:#ffaba2;margin-bottom:12px" hidden></p>
+      <p id="cmp-error" role="alert" style="color:var(--danger);margin-bottom:12px" hidden></p>
       <div id="cmp-table"></div>
     </section>
 
     <section id="view-aggregates" class="panel-box" hidden aria-label="Análise por setor CAE e concelho">
       <div class="filters-grid">
-        <div class="field" style="width:170px;min-width:150px">
+        <div class="field" style="width:225px;min-width:215px">
           <label for="agg-kind">Dimensão</label>
           <select id="agg-kind">
             <option value="sector">Setor económico (CAE)</option>
@@ -482,7 +910,7 @@
           <label for="agg-query">Código CAE (2–5 dígitos) ou Concelho (vazio lista os maiores)</label>
           <input id="agg-query" type="text" placeholder="ex.: 62, 11071 ou Lisboa, Porto">
         </div>
-        <div class="field" style="width:82px;min-width:74px">
+        <div class="field" style="width:84px;min-width:74px">
           <label for="agg-top">Limite</label>
           <input id="agg-top" type="number" min="1" max="50" value="15">
         </div>
@@ -490,7 +918,7 @@
         <button id="agg-list" class="btn-ghost" type="button">Ver Top</button>
       </div>
       <p id="agg-meta" class="note" style="margin-bottom:14px"></p>
-      <p id="agg-error" role="alert" style="color:#ffaba2;margin-bottom:12px" hidden></p>
+      <p id="agg-error" role="alert" style="color:var(--danger);margin-bottom:12px" hidden></p>
       <div id="agg-body"></div>
     </section>
   </main>
@@ -501,7 +929,7 @@
       <select aria-label="Comando para o terminal" id="commands">
         <option value="brew install fabiocostagomes/tap/nifrs">Instalar (Homebrew)</option>
         <option value="nifrs update">Obter dados</option>
-        <option value="nifrs tui">Terminal</option>
+        <option value="nifrs tui">Terminal (TUI)</option>
         <option value="nifrs analyze 500391670">Análise &amp; Rede</option>
         <option value="nifrs report 504615947 --format html -o meo.html">Dossiê HTML/PDF</option>
         <option value="nifrs sector 62">Setor CAE</option>
@@ -539,43 +967,142 @@
     };
     const state = {
       live: false, status: null, profile: null, tab: 0, buyer: false,
-      request: null, rkReq: null, cmpReq: null, viesReq: null, loading: false, appMode: "entities",
+      request: null, rkReq: null, cmpReq: null, aggReq: null, viesReq: null,
+      loading: false, appMode: "entities",
       compareNifs: ["500391670", "504615947"]
     };
-    const currency = new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR", useGrouping: true });
-    const decimal = new Intl.NumberFormat("pt-PT", { maximumFractionDigits: 4, useGrouping: true });
-    const eur = n => n == null ? "—" : currency.format(n);
-    const num = n => n == null ? "—" : decimal.format(n);
-    const percent = n => n == null ? "—" : num(n) + " %";
-    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
+
+    // === Tema Claro / Escuro ===
+    const sunIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>';
+    const moonIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    function applyTheme(theme) {
+      const isLight = theme === "light";
+      document.documentElement.dataset.theme = isLight ? "light" : "dark";
+      $("theme-toggle").innerHTML = isLight ? moonIcon : sunIcon;
+      $("theme-toggle").title = isLight ? "Mudar para tema escuro" : "Mudar para tema claro";
+      $("theme-toggle").setAttribute("aria-label", $("theme-toggle").title);
+      try { localStorage.setItem("nifrs_theme", isLight ? "light" : "dark"); } catch {}
+    }
+    (() => {
+      let saved = "dark";
+      try { saved = localStorage.getItem("nifrs_theme") || "dark"; } catch {}
+      applyTheme(saved);
+    })();
+    $("theme-toggle").onclick = () => {
+      applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+    };
+
+    // === Sanitização CP1252, XSS e Formatação pt-PT ===
+    const cp1252Map = {
+      0x80: "\u20AC", 0x82: "\u201A", 0x83: "\u0192", 0x84: "\u201E", 0x85: "\u2026",
+      0x86: "\u2020", 0x87: "\u2021", 0x88: "\u02C6", 0x89: "\u2030", 0x8A: "\u0160",
+      0x8B: "\u2039", 0x8C: "\u0152", 0x8E: "\u017D", 0x91: "\u2018", 0x92: "\u2019",
+      0x93: "\u201C", 0x94: "\u201D", 0x95: "\u2022", 0x96: "\u2013", 0x97: "\u2014",
+      0x98: "\u02DC", 0x99: "\u2122", 0x9A: "\u0161", 0x9B: "\u203A", 0x9C: "\u0153",
+      0x9E: "\u017E", 0x9F: "\u0178"
+    };
+    const cleanText = s => String(s ?? "").replace(/[\u0080-\u009F]/g, ch => cp1252Map[ch.charCodeAt(0)] || "");
+    const esc = s => cleanText(s).replace(/[&<>"']/g, c => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
     }[c]));
+
+    const currency = new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR", useGrouping: true });
+    const decimal = new Intl.NumberFormat("pt-PT", { maximumFractionDigits: 1, useGrouping: true });
+    const decimal2 = new Intl.NumberFormat("pt-PT", { maximumFractionDigits: 2, useGrouping: true });
+    const intFmt = new Intl.NumberFormat("pt-PT", { maximumFractionDigits: 0, useGrouping: true });
+    const cleanZero = (n, eps = 0.005) => (n == null || !Number.isFinite(n)) ? null : (Math.abs(n) < eps ? 0 : n);
+    const eur = n => { const v = cleanZero(n, 0.005); return v == null ? "—" : currency.format(v); };
+    const eurSigned = n => { const v = cleanZero(n, 0.005); return v == null ? "—" : (v > 0 ? "+" : "") + currency.format(v); };
+    const compactEur = n => {
+      const v = cleanZero(n, 0.005);
+      if (v == null) return "—";
+      const sign = v < 0 ? "-" : "";
+      const a = Math.abs(v);
+      if (a >= 1e9) return sign + decimal2.format(a / 1e9) + " mil M€";
+      if (a >= 1e6) return sign + decimal.format(a / 1e6) + " M€";
+      if (a >= 1e4) return sign + decimal.format(a / 1e3) + " k€";
+      return currency.format(v);
+    };
+    const num = n => { const v = cleanZero(n, 1e-6); return v == null ? "—" : decimal.format(v); };
+    const intNum = n => n == null ? "—" : intFmt.format(Math.round(n));
+    const percent = n => { const v = cleanZero(n, 0.05); return v == null ? "—" : decimal.format(v) + " %"; };
+    const percentSigned = n => {
+      const v = cleanZero(n, 0.05);
+      if (v == null) return "—";
+      return (v > 0 ? "+" : "") + decimal.format(v) + " %";
+    };
     const join = parts => parts.filter(Boolean).map(esc).join(" · ");
     const empty = text => '<p class="empty">' + esc(text) + '</p>';
-    const tag = text => '<span class="tag">' + esc(text) + '</span>';
+    const tag = (text, cls = "") => `<span class="tag${cls ? " " + cls : ""}">${esc(text)}</span>`;
     const date = value => {
       if (!value) return "";
       const d = new Date(value);
-      return isNaN(d) ? value : d.toLocaleDateString("pt-PT", { timeZone: "UTC" });
+      return isNaN(d) ? cleanText(value) : d.toLocaleDateString("pt-PT", { timeZone: "UTC" });
     };
     const dated = (value, label) => value ? `<span>${label} <time>${esc(date(value))}</time></span>` : "";
     const arrow = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>';
 
     function period() {
-      const years = state.status.sources.map(s => /^base_contratos_(\d{4})$/.exec(s.fonte)?.[1]).filter(Boolean).sort();
+      const years = (state.status?.sources || []).map(s => /^base_contratos_(\d{4})$/.exec(s.fonte)?.[1]).filter(Boolean).sort();
       if (!years.length) return "Período disponível";
       return years.length === 1 ? years[0] : years[0] + "–" + years.at(-1);
     }
 
+    // === Componentes reutilizáveis ===
+    function kpiGrid(cards) {
+      return `<div class="kpi-grid">${cards.map(c => {
+        const tone = c.tone ? ` tone-${c.tone}` : "";
+        const wide = c.wide ? " wide" : "";
+        const valCls = c.wrapVal ? "kpi-val wrap-val" : "kpi-val";
+        const titleAttr = c.title ? ` title="${esc(c.title)}"` : "";
+        const body = `<span class="kpi-label">${esc(c.label)}</span>` +
+          `<span class="${valCls}"${titleAttr}>${esc(c.value)}</span>` +
+          (c.sub ? `<span class="kpi-sub">${esc(c.sub)}</span>` : "");
+        if (c.tab != null) {
+          return `<button type="button" class="kpi-card clickable${tone}${wide}" data-tab="${c.tab}">${body}</button>`;
+        }
+        return `<div class="kpi-card${tone}${wide}">${body}</div>`;
+      }).join("")}</div>`;
+    }
+
+    function execBar(label, executed, total) {
+      if (!total || total <= 0.005) return "";
+      const pct = Math.max(0, Math.min(100, (executed / total) * 100));
+      return `<div class="exec-bar">
+        <div class="exec-head"><span>${esc(label)}</span><span class="mono">${eur(executed)} / ${eur(total)} · <strong class="accent">${percent(pct)}</strong></span></div>
+        <div class="exec-track"><div class="exec-fill" style="width:${pct.toFixed(1)}%"></div></div>
+      </div>`;
+    }
+
+    function barCell(text, value, maxVal, sub = "") {
+      const pct = maxVal > 0 ? Math.max(2, Math.min(100, (Math.max(0, value) / maxVal) * 100)) : 0;
+      return `<div class="bar-cell"><span>${text}</span>${value > 0 && maxVal > 0 ? `<div class="bar-inline"><span style="width:${pct.toFixed(1)}%"></span></div>` : ""}${sub ? `<small>${sub}</small>` : ""}</div>`;
+    }
+
     // Only the cell contents below contain markup. Escape source text at the point of use.
-    function table(headers, rows, numeric, type = "", labels = headers) {
-      const attrs = i => numeric.includes(i) ? ' class="number"' : "";
-      return `<table class="compact ${type}"><thead><tr>
-        ${headers.map((h, i) => `<th scope="col"${attrs(i)}>${h}</th>`).join("")}</tr></thead>
+    function table(headers, rows, numeric = [], opts = {}) {
+      const type = typeof opts === "string" ? opts : (opts.type || "");
+      const labels = (typeof opts === "object" && opts.labels) || headers;
+      const nowrapCols = (typeof opts === "object" && opts.nowrap) || [];
+      const wrapCols = (typeof opts === "object" && opts.wrap) || [];
+      const fullCardCols = (typeof opts === "object" && opts.cardFull) || [];
+      const wrapClass = type === "compare-table" ? "compare-wrap" : "table-wrap";
+      const tableClass = type === "compare-table" ? "compare-table" : `compact ${type}`.trim();
+      return `<div class="${wrapClass}"><table class="${tableClass}"><thead><tr>
+        ${headers.map((h, i) => `<th scope="col"${numeric.includes(i) ? ' class="number"' : ""}>${h}</th>`).join("")}</tr></thead>
         <tbody>${rows.map(row => `<tr>${row.map((cell, i) => {
-          const label = i && (type !== "overview" || i === 2) ? ` data-label="${esc(labels[i])}"` : "";
-          return `<td${attrs(i)}${label}>${cell}</td>`;
-        }).join("")}</tr>`).join("")}</tbody></table>`;
+          const isCompare = type === "compare-table";
+          const label = !isCompare && i && (type !== "overview" || i === 2) ? ` data-label="${esc(labels[i])}"` : "";
+          const rawCell = typeof cell === "object" && cell !== null && "html" in cell ? cell : { html: cell, extraClass: "" };
+          const baseCls = [];
+          if (numeric.includes(i)) baseCls.push("number");
+          if (nowrapCols.includes(i)) baseCls.push("col-nowrap");
+          if (wrapCols.includes(i)) baseCls.push("col-wrap");
+          if (fullCardCols.includes(i)) baseCls.push("card-full");
+          if (rawCell.extraClass) baseCls.push(rawCell.extraClass);
+          const clsAttr = baseCls.length ? ` class="${baseCls.join(" ")}"` : "";
+          return `<td${clsAttr}${label}>${rawCell.html}</td>`;
+        }).join("")}</tr>`).join("")}</tbody></table></div>`;
     }
 
     function values(pairs) {
@@ -584,7 +1111,7 @@
     }
 
     function records(title, items, render, total) {
-      const count = total > items.length ? `${num(items.length)} de ${num(total)}` : num(items.length);
+      const count = total > items.length ? `${intNum(items.length)} de ${intNum(total)}` : intNum(items.length);
       return `<h3>${esc(title)} · ${count}</h3>` +
         (items.length ? items.map(render).join("") : empty("Sem registos disponíveis."));
     }
@@ -593,9 +1120,198 @@
       return `<article class="record">
         <div class="flex"><code>${esc(code)}</code>${extra}</div>
         ${title && title !== "--" ? `<h4>${esc(title)}</h4>` : ""}
-        <p class="note">${join(description)}</p>
+        ${description.filter(Boolean).length ? `<p class="note">${join(description)}</p>` : ""}
         ${amounts.length ? values(amounts) : ""}
       </article>`;
+    }
+
+    // === Micro-visualizações SVG/CSS puras ===
+    function renderMunicipalCharts(fm) {
+      let out = "";
+      // 1. Evolução anual Receitas vs Despesas (SVG agrupado)
+      const series = [...(fm.evolucao_anual || [])]
+        .filter(y => y.receitas_total_eur != null || y.despesas_total_eur != null)
+        .sort((a, b) => a.ano - b.ano)
+        .slice(-6);
+      if (series.length >= 2) {
+        const maxVal = Math.max(1, ...series.flatMap(y => [y.receitas_total_eur || 0, y.despesas_total_eur || 0]));
+        const W = 640, padL = 96, padR = 14, padT = 18, plotH = 118, baseY = padT + plotH;
+        const plotW = W - padL - padR;
+        const gW = plotW / series.length;
+        const bW = Math.max(14, Math.min(34, gW * 0.29));
+        const gap = 4;
+        let svg = "";
+        for (let s = 0; s <= 3; s++) {
+          const frac = s / 3;
+          const y = baseY - plotH * frac;
+          svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`;
+          svg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11.5" fill="var(--muted)" font-family="var(--mono)">${esc(compactEur(maxVal * frac))}</text>`;
+        }
+        let hasMissing = false;
+        series.forEach((yrow, idx) => {
+          const cx = padL + gW * (idx + 0.5);
+          const rx = cx - bW - gap / 2;
+          const dx = cx + gap / 2;
+          if (yrow.receitas_total_eur != null) {
+            const rec = Math.max(0, yrow.receitas_total_eur);
+            const rh = Math.max(rec <= 0 ? 1.5 : 0, (rec / maxVal) * plotH);
+            svg += `<rect x="${rx.toFixed(1)}" y="${(baseY - rh).toFixed(1)}" width="${bW.toFixed(1)}" height="${rh.toFixed(1)}" rx="2.5" fill="var(--accent)"><title>${yrow.ano} · Receitas: ${esc(eur(rec))}</title></rect>`;
+          } else {
+            hasMissing = true;
+            svg += `<rect x="${rx.toFixed(1)}" y="${(baseY - 20).toFixed(1)}" width="${bW.toFixed(1)}" height="20" rx="2" fill="none" stroke="var(--muted)" stroke-dasharray="2,2"><title>${yrow.ano} · Receitas: sem dados</title></rect>`;
+            svg += `<text x="${(rx + bW / 2).toFixed(1)}" y="${(baseY - 6).toFixed(1)}" text-anchor="middle" font-size="9" fill="var(--muted)" font-family="var(--mono)">s/d</text>`;
+          }
+          if (yrow.despesas_total_eur != null) {
+            const desp = Math.max(0, yrow.despesas_total_eur);
+            const dh = Math.max(desp <= 0 ? 1.5 : 0, (desp / maxVal) * plotH);
+            svg += `<rect x="${dx.toFixed(1)}" y="${(baseY - dh).toFixed(1)}" width="${bW.toFixed(1)}" height="${dh.toFixed(1)}" rx="2.5" fill="var(--amber)"><title>${yrow.ano} · Despesas: ${esc(eur(desp))}</title></rect>`;
+          } else {
+            hasMissing = true;
+            svg += `<rect x="${dx.toFixed(1)}" y="${(baseY - 20).toFixed(1)}" width="${bW.toFixed(1)}" height="20" rx="2" fill="none" stroke="var(--muted)" stroke-dasharray="2,2"><title>${yrow.ano} · Despesas: sem dados</title></rect>`;
+            svg += `<text x="${(dx + bW / 2).toFixed(1)}" y="${(baseY - 6).toFixed(1)}" text-anchor="middle" font-size="9" fill="var(--muted)" font-family="var(--mono)">s/d</text>`;
+          }
+          svg += `<text x="${cx.toFixed(1)}" y="${(baseY + 19).toFixed(1)}" text-anchor="middle" font-size="12.5" fill="var(--secondary)" font-family="var(--mono)" font-weight="600">${yrow.ano}</text>`;
+        });
+        out += `<div class="viz-card">
+          <div class="viz-head">
+            <span class="viz-title">Evolução Orçamental · Receitas vs. Despesas (${series[0].ano}–${series.at(-1).ano})</span>
+            <span class="viz-meta">INE · ${esc(fm.municipio_nome)}</span>
+          </div>
+          <svg class="viz-svg" viewBox="0 0 ${W} 162" role="img" aria-label="Evolução de receitas e despesas municipais">${svg}</svg>
+          <div class="viz-legend">
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--accent)"></span>Receitas totais</span>
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--amber)"></span>Despesas totais</span>
+            ${hasMissing ? '<span class="viz-legend-item"><span class="swatch" style="background:none;border:1px dashed var(--muted)"></span>s/d = sem dados publicados</span>' : ""}
+          </div>
+        </div>`;
+      }
+      // 2. Composição fiscal municipal (IMT / IMI / Derrama / IUC)
+      const u = fm.ultimo || {};
+      const taxes = [
+        { lbl: "IMT", val: u.imt_eur, col: "var(--blue)" },
+        { lbl: "IMI", val: u.imi_eur, col: "var(--accent)" },
+        { lbl: "Derrama", val: u.derrama_eur, col: "var(--violet)" },
+        { lbl: "IUC", val: u.iuc_eur, col: "var(--amber)" }
+      ].filter(t => t.val != null && t.val > 0);
+      if (taxes.length) {
+        const sum = taxes.reduce((s, t) => s + t.val, 0);
+        out += `<div class="viz-card">
+          <div class="viz-head">
+            <span class="viz-title">Composição dos Impostos Municipais (${esc(fm.ultimo_ano)})</span>
+            <span class="viz-meta">Total: ${eur(sum)}</span>
+          </div>
+          <div class="stack-track" style="height:13px">${taxes.map(t =>
+            `<div class="stack-seg" style="width:${((t.val / sum) * 100).toFixed(2)}%;background:${t.col}" title="${t.lbl}: ${esc(eur(t.val))}"></div>`
+          ).join("")}</div>
+          <div class="viz-legend">${taxes.map(t =>
+            `<span class="viz-legend-item"><span class="swatch" style="background:${t.col}"></span>${t.lbl}: <strong class="mono">${compactEur(t.val)}</strong> (${percent((t.val / sum) * 100)})</span>`
+          ).join("")}</div>
+        </div>`;
+      }
+      return out;
+    }
+
+    function renderBenchmarkBlock(bm) {
+      if (!bm) return "";
+      const s = bm.setor || {};
+      const nat = bm.media_nacional_snf;
+      const ratios = [
+        ["Margem EBITDA", s.margem_ebitda_pct, nat?.margem_ebitda_pct],
+        ["Autonomia financeira", s.autonomia_financeira_pct, nat?.autonomia_financeira_pct],
+        ["ROE (Cap. próprios)", s.rendibilidade_cp_pct, nat?.rendibilidade_cp_pct],
+        ["Endividamento", s.endividamento_pct, nat?.endividamento_pct],
+        ["Peso gastos c/ pessoal", s.peso_gastos_pessoal_pct, nat?.peso_gastos_pessoal_pct],
+        ["Margem líquida", s.margem_liquida_pct, nat?.margem_liquida_pct]
+      ].filter(([, sv]) => sv != null);
+
+      let out = `<h3>Benchmark do Setor (Banco de Portugal · BPstat ${esc(bm.ano)})</h3>`;
+      const metaCards = [
+        { label: `Setor BdP · CAE ${bm.cae_entidade}`, value: bm.setor_nome, wrapVal: true, wide: true, tone: "blue",
+          sub: s.num_empresas != null ? `${intNum(s.num_empresas)} empresas no setor` : "" },
+        { label: "VN médio / empresa", value: eur(s.volume_negocios_medio_eur),
+          sub: nat?.volume_negocios_medio_eur != null ? `Média SNF: ${compactEur(nat.volume_negocios_medio_eur)}` : "" },
+        { label: "Prazos médios (Rec. / Pag.)",
+          value: `${s.prazo_medio_receb_dias != null ? num(s.prazo_medio_receb_dias) + "d" : "—"} / ${s.prazo_medio_pag_dias != null ? num(s.prazo_medio_pag_dias) + "d" : "—"}`,
+          sub: nat?.prazo_medio_receb_dias != null ? `SNF: ${num(nat.prazo_medio_receb_dias)}d / ${num(nat.prazo_medio_pag_dias)}d` : "" }
+      ];
+      out += kpiGrid(metaCards);
+
+      if (ratios.length) {
+        const maxAbs = Math.max(100, ...ratios.flatMap(([, sv, nv]) => [Math.abs(sv), nv != null ? Math.abs(nv) : 0]));
+        out += `<div class="viz-card">
+          <div class="viz-head">
+            <span class="viz-title">Rácios do Setor vs. Média Nacional SNF</span>
+            <span class="viz-meta">${esc(bm.ano)}</span>
+          </div>
+          <div class="bench-list">${ratios.map(([lbl, sv, nv]) => {
+            const w = Math.max(0, Math.min(100, (Math.abs(sv) / maxAbs) * 100));
+            const marker = nv != null && nv >= 0
+              ? `<span class="bench-marker" style="left:${Math.min(100, (nv / maxAbs) * 100).toFixed(1)}%" title="Média nacional SNF: ${percent(nv)}"></span>`
+              : "";
+            const diff = nv != null ? cleanZero(sv - nv, 0.05) : null;
+            const diffTxt = diff != null ? `(${diff > 0 ? "+" : ""}${num(diff)} pp)` : "";
+            return `<div class="bench-row">
+              <span class="bench-name">${esc(lbl)}</span>
+              <div class="bench-track"><div class="bench-fill${sv < 0 ? " neg" : ""}" style="width:${w.toFixed(1)}%"></div>${marker}</div>
+              <span class="bench-nums">${percent(sv)}${nv != null ? `<small>SNF ${percent(nv)} ${diffTxt}</small>` : ""}</span>
+            </div>`;
+          }).join("")}</div>
+          <div class="viz-legend">
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--accent)"></span>Setor CAE</span>
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--text);width:3px;height:11px"></span>Média Nacional SNF</span>
+          </div>
+        </div>`;
+      }
+      return out;
+    }
+
+    // === Vistas da Ficha de Entidade ===
+    function computeTabCounts(p) {
+      if (!p) return Array(views.length).fill(null);
+      const prrCnt = (p.prr?.totais_por_papel || []).reduce((s, r) => s + (r.num_projetos || 0), 0) || (p.prr?.contratualizacao?.length || 0);
+      const base = p.portal_base || {};
+      const baseCnt = (base.como_adjudicatario?.total_no_periodo || 0) + (base.como_adjudicante?.total_no_periodo || 0)
+        || (base.resumo_historico?.num_contratos || 0);
+      const igfCnt = (p.subvencoes?.total_recebidas || 0) + (p.subvencoes?.total_concedidas || 0);
+      const a = p.analise;
+      const hasAnalytics = !!(p.financas_municipais || (a && (
+        a.base_como_adjudicatario || a.base_como_adjudicante || a.benchmark_setor ||
+        a.grupo_economico || a.indicadores_contratacao ||
+        a.top_compradores_base?.length || a.top_fornecedores_base?.length ||
+        a.top_parceiros_consorcio?.length || a.top_concedentes_igf?.length
+      )));
+      return [
+        null,
+        prrCnt,
+        p.pt2030?.total_operacoes || 0,
+        p.pt2020?.total_operacoes || 0,
+        p.eu_fts?.total_registos || 0,
+        baseCnt,
+        igfCnt,
+        p.beneficios_fiscais?.total_registos || 0,
+        hasAnalytics ? "•" : 0,
+        state.status?.sources?.length ?? null
+      ];
+    }
+
+    function updateTabBadges() {
+      const counts = computeTabCounts(state.profile);
+      tabs.forEach((btn, i) => {
+        const badge = btn.querySelector(".tab-count");
+        const c = counts[i];
+        if (c == null) {
+          badge.hidden = true;
+          btn.classList.remove("tab-empty");
+        } else if (c === "•") {
+          badge.hidden = false;
+          badge.textContent = "•";
+          btn.classList.remove("tab-empty");
+        } else {
+          badge.hidden = false;
+          badge.textContent = c >= 10000 ? `${Math.round(c / 1000)}k` : intNum(c);
+          btn.classList.toggle("tab-empty", c === 0 && i !== 0 && i !== sourcesTab);
+        }
+      });
     }
 
     function overview(p) {
@@ -603,10 +1319,93 @@
       const fts = p.eu_fts || { total_registos: 0, total_projetos_distintos: 0, montante_contratado_total: 0, montante_consumido_total: 0, anos_abrangidos: [], totais_por_programa: [], registos: [] };
       const bf = p.beneficios_fiscais || { total_registos: 0, valor_total: 0, anos_abrangidos: [], totais_por_ano: [], totais_por_imposto: [], registos: [] };
       const cons = p.consignacao_irs;
+
+      // Hero KPI strip no topo de Resumo
+      const hero = [];
+      const h = base.resumo_historico;
+      const sup = base.como_adjudicatario, buy = base.como_adjudicante;
+      const adjV = h ? h.tot_valor_adjudicatario : sup.valor_total_contratos_no_periodo;
+      const adjN = h ? h.tot_adjudicatario : sup.total_no_periodo;
+      const buyV = h ? h.tot_valor_adjudicante : buy.valor_total_contratos_no_periodo;
+      const buyN = h ? h.tot_adjudicante : buy.total_no_periodo;
+      if (buyN || adjN) {
+        if (buyV >= adjV && buyN > 0) {
+          hero.push({
+            label: "Portal BASE · Adjudicante",
+            value: compactEur(buyV),
+            sub: `${intNum(buyN)} contratos históricos${adjN ? ` · Forn.: ${compactEur(adjV)}` : ""}`,
+            tone: "blue", tab: 5
+          });
+        } else {
+          hero.push({
+            label: "Portal BASE · Adjudicatário",
+            value: compactEur(adjV),
+            sub: `${intNum(adjN)} contratos históricos${buyN ? ` · Comp.: ${compactEur(buyV)}` : ""}`,
+            tone: "blue", tab: 5
+          });
+        }
+      }
+      // Separa estritamente verbas recebidas como Beneficiário Final das verbas geridas como
+      // Beneficiário Intermediário e nunca soma `contratualizacao` limitada por `limit=30`.
+      const prrBfTot = (prr.totais_por_papel || [])
+        .filter(r => r.papel === "Beneficiário Final")
+        .reduce((s, r) => s + (r.valor_contratado || 0), 0);
+      const prrIntermRows = (prr.totais_por_papel || []).filter(r => (r.papel || "").includes("Intermediário"));
+      const prrIntermTot = prrIntermRows.reduce((s, r) => s + (r.valor_contratado || 0), 0);
+      const prrIntermProj = prrIntermRows.reduce((s, r) => s + (r.num_projetos || 0), 0);
+      const euTot = prrBfTot + (a.entidade_fundo_aprovado_total || 0) + (b.apoio_aprovado_proporcional_estimado || 0) + (fts.montante_contratado_total || 0);
+      if (euTot > 0) {
+        const parts = [];
+        if (prrBfTot > 0) parts.push("PRR (Benef. Final) " + compactEur(prrBfTot));
+        if (a.entidade_fundo_aprovado_total > 0) parts.push("PT2030 " + compactEur(a.entidade_fundo_aprovado_total));
+        if (b.apoio_aprovado_proporcional_estimado > 0) parts.push("PT2020 " + compactEur(b.apoio_aprovado_proporcional_estimado));
+        if (fts.montante_contratado_total > 0) parts.push("EU FTS " + compactEur(fts.montante_contratado_total));
+        hero.push({
+          label: "Fundos Europeus & PRR",
+          value: compactEur(euTot),
+          sub: parts.join(" · "),
+          tone: "accent",
+          tab: prrBfTot > 0 ? 1 : (a.total_operacoes ? 2 : (b.total_operacoes ? 3 : 4))
+        });
+      }
+      if (prrIntermTot > 0 && hero.length < 4) {
+        hero.push({
+          label: "PRR · Intermediação",
+          value: compactEur(prrIntermTot),
+          sub: `${intNum(prrIntermProj)} projetos (Benef. Intermediário)`,
+          tone: "violet", tab: 1
+        });
+      }
+      if (p.financas_municipais?.ultimo?.receitas_total_eur != null) {
+        const fm = p.financas_municipais;
+        const u = fm.ultimo;
+        hero.push({
+          label: `Receitas Municipais (${fm.ultimo_ano})`,
+          value: compactEur(u.receitas_total_eur),
+          sub: [u.despesas_total_eur != null && "Desp. " + compactEur(u.despesas_total_eur), u.receitas_proprias_pct != null && "Rec. próprias " + percent(u.receitas_proprias_pct)].filter(Boolean).join(" · "),
+          tone: "violet", tab: 8
+        });
+      }
+      if (bf.total_registos > 0 && hero.length < 4) {
+        hero.push({
+          label: "Benefícios Fiscais (AT)",
+          value: compactEur(bf.valor_total),
+          sub: `${intNum(bf.total_registos)} registos · ${bf.totais_por_imposto.slice(0, 3).map(i => i.imposto).join(", ")}`,
+          tone: "amber", tab: 7
+        });
+      } else if (igf.total_recebidas > 0 && hero.length < 4) {
+        hero.push({
+          label: "Subvenções IGF (Recebidas)",
+          value: compactEur(igf.valor_total_recebido),
+          sub: `${intNum(igf.total_recebidas)} registos`,
+          tone: "amber", tab: 6
+        });
+      }
+
       const rows = [];
       function add(tab, title, metric, count, amount, sub = "") {
         const name = tab ? `<button data-tab="${tab}">${title}${arrow}</button>` : title;
-        rows.push([name, metric, num(count), (count ? eur(amount) : "—") + (sub ? `<small>${sub}</small>` : "")]);
+        rows.push([name, metric, intNum(count), (count ? eur(amount) : "—") + (sub ? `<small>${sub}</small>` : "")]);
       }
       for (const r of prr.totais_por_papel) {
         add(1, "PRR", esc(r.papel) + "<small>Contratado</small>", r.num_projetos, r.valor_contratado, "Pago " + eur(r.valor_pago));
@@ -619,16 +1418,14 @@
       add(4, "Fundos UE", "EU FTS · Contratado", fts.total_registos, fts.montante_contratado_total,
         fts.total_registos ? "Consumido " + eur(fts.montante_consumido_total) : "");
 
-      const h = base.resumo_historico;
-      const supplier = base.como_adjudicatario, buyer = base.como_adjudicante;
       function contracts(label, n1, v1, n2, v2) {
         if (!n1 && !n2) add(5, "Portal BASE", label, 0);
         if (n1) add(5, "Portal BASE", label + "<small>Adjudicatário</small>", n1, v1);
         if (n2) add(5, "Portal BASE", label + "<small>Adjudicante</small>", n2, v2);
       }
       contracts("Histórico", h?.tot_adjudicatario, h?.tot_valor_adjudicatario, h?.tot_adjudicante, h?.tot_valor_adjudicante);
-      contracts(`<span class="mono">${period()}</span>`, supplier.total_no_periodo, supplier.valor_total_contratos_no_periodo,
-        buyer.total_no_periodo, buyer.valor_total_contratos_no_periodo);
+      contracts(`<span class="mono">${period()}</span>`, sup.total_no_periodo, sup.valor_total_contratos_no_periodo,
+        buy.total_no_periodo, buy.valor_total_contratos_no_periodo);
       add(6, "IGF", "Verbas recebidas", igf.total_recebidas, igf.valor_total_recebido);
       if (igf.total_concedidas) add(6, "IGF", "Verbas concedidas", igf.total_concedidas, igf.valor_total_concedido);
       const bfYears = bf.anos_abrangidos?.length
@@ -648,7 +1445,7 @@
         rows.push([
           "Consignação IRS/IVA",
           esc(stLabel) + `<small class="mono">${esc(span)}${cons.localidade ? " · " + esc(cons.localidade) : ""}</small>`,
-          num(cons.anos_autorizados.length),
+          intNum(cons.anos_autorizados.length),
           "—"
         ]);
       }
@@ -673,22 +1470,55 @@
         rows.push([
           `<button data-tab="8">Finanças Municipais (INE)${arrow}</button>`,
           `Receitas totais (${esc(fm.ultimo_ano)})<small>${esc(fm.municipio_nome)} · DICO ${esc(fm.dico)}</small>`,
-          num(fm.evolucao_anual?.length || 1),
+          intNum(fm.evolucao_anual?.length || 1),
           eur(u.receitas_total_eur) + (subParts ? `<small>${esc(subParts)}</small>` : "")
         ]);
       }
 
       const aliases = p.nomes_alternativos;
-      return table(["Fonte", "Indicador", "Registos", "Valor"], rows, [2, 3], "overview") +
-        (aliases.length ? `<details><summary>Outros nomes · ${num(aliases.length)}</summary>
+      return (hero.length ? kpiGrid(hero) : "") +
+        table(["Fonte", "Indicador", "Registos", "Valor"], rows, [2, 3], { type: "overview" }) +
+        (aliases.length ? `<details><summary>Outros nomes registados · ${intNum(aliases.length)}</summary>
           <ul>${aliases.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>` : "");
     }
 
     function prrView({ prr }) {
       const roles = prr.totais_por_papel;
       if (!roles.length && !prr.contratualizacao.length && !prr.projetos.length) return empty("Sem registos no PRR.");
-      let html = roles.length ? table(["Papel", "Projetos", "Contratado", "Pago"],
-        roles.map(r => [esc(r.papel), num(r.num_projetos), eur(r.valor_contratado), eur(r.valor_pago)]), [1, 2, 3]) : "";
+      let html = "";
+      if (roles.length === 1) {
+        const r = roles[0];
+        const isInterm = (r.papel || "").includes("Intermediário");
+        html += kpiGrid([
+          { label: `PRR · ${r.papel} (Contratado)`, value: eur(r.valor_contratado), sub: `${intNum(r.num_projetos)} projetos`, tone: isInterm ? "violet" : "accent" },
+          { label: `PRR · ${r.papel} (Pago)`, value: eur(r.valor_pago), sub: r.valor_contratado > 0 ? `Execução ${percent((r.valor_pago / r.valor_contratado) * 100)}` : "", tone: "blue" }
+        ]) + execBar(`Taxa de pagamento PRR (${r.papel})`, r.valor_pago, r.valor_contratado);
+      } else if (roles.length > 1) {
+        // Nunca misturar verbas de papéis heterogéneos (ex.: Beneficiário Final vs. Intermediário vs. Fornecedor)
+        html += kpiGrid(roles.map(r => {
+          const isInterm = (r.papel || "").includes("Intermediário");
+          const execTxt = r.valor_contratado > 0 ? ` · ${percent((r.valor_pago / r.valor_contratado) * 100)} pago` : "";
+          return {
+            label: `PRR · ${r.papel}`,
+            value: compactEur(r.valor_contratado),
+            title: eur(r.valor_contratado),
+            sub: `${intNum(r.num_projetos)} proj. · Pago ${compactEur(r.valor_pago)}${execTxt}`,
+            tone: isInterm ? "violet" : (r.papel === "Beneficiário Final" ? "accent" : "blue")
+          };
+        }));
+        for (const r of roles) {
+          if (r.valor_contratado > 0.005) {
+            html += execBar(`Taxa de pagamento PRR (${r.papel})`, r.valor_pago, r.valor_contratado);
+          }
+        }
+      }
+      if (roles.length) {
+        html += table(
+          ["Papel", "Projetos", "Contratado", "Pago"],
+          roles.map(r => [esc(r.papel), intNum(r.num_projetos), eur(r.valor_contratado), eur(r.valor_pago)]),
+          [1, 2, 3], { nowrap: [0] }
+        );
+      }
       if (prr.contratualizacao.length) {
         html += records("Contratualização", prr.contratualizacao, c =>
           record(c.cd_contrato || c.cd_investimento, c.ds_contrato, [c.estado], [
@@ -700,7 +1530,7 @@
         return record(x.cd_projeto, x.ds_projeto, [x.papel_entidade, x.nota_final_candidatura != null && "Nota " + num(x.nota_final_candidatura)], [
           ["Entidade · contratado", eur(x.entidade_valor_contratado)], ["Entidade · pago", eur(x.entidade_valor_pago)],
           ["Projeto · aprovado", eur(x.projeto_valor_aprovado_total)], ["Projeto · pago", eur(x.projeto_valor_pago_total)]
-        ], dated(x.dt_inicio, "Início") + dated(x.dt_efetiva_conclusao, "Conclusão") + (partial ? tag("Possível consórcio · valor parcial") : ""));
+        ], dated(x.dt_inicio, "Início") + dated(x.dt_efetiva_conclusao, "Conclusão") + (partial ? tag("Consórcio · valor parcial") : ""));
       });
     }
 
@@ -710,12 +1540,14 @@
     }
 
     function pt2030View({ pt2030: p }) {
-      return values([
-        ["Contratualizado", eur(p.entidade_valor_contratualizado_total)],
-        ["Fundo aprovado", eur(p.entidade_fundo_aprovado_total)],
-        ["Fundo executado", eur(p.entidade_fundo_executado_total)],
-        ["Fundo pago", eur(p.entidade_fundo_pago_total)]
-      ]) + records("Operações PT2030", p.operacoes, op =>
+      if (!p.total_operacoes && !p.operacoes.length) return empty("Sem operações registadas no PT2030.");
+      return kpiGrid([
+        { label: "Contratualizado", value: eur(p.entidade_valor_contratualizado_total), tone: "blue" },
+        { label: "Fundo aprovado", value: eur(p.entidade_fundo_aprovado_total), tone: "accent" },
+        { label: "Fundo executado", value: eur(p.entidade_fundo_executado_total) },
+        { label: "Fundo pago", value: eur(p.entidade_fundo_pago_total) }
+      ]) + execBar("Execução paga sobre fundo aprovado (PT2030)", p.entidade_fundo_pago_total, p.entidade_fundo_aprovado_total) +
+      records("Operações PT2030", p.operacoes, op =>
         record(op.codigo_operacao, op.nome, [
           op.papel, op.fundo_sigla, op.estado, op.programa,
           op.objetivo_especifico || op.objetivo_estrategico,
@@ -729,10 +1561,12 @@
     }
 
     function pt2020View({ pt2020: p }) {
-      return values([
-        ["Quota aprovada estimada", eur(p.apoio_aprovado_proporcional_estimado)],
-        ["Quota executada estimada", eur(p.apoio_executado_proporcional_estimado)]
-      ]) + records("Operações PT2020 / MAR2020", p.operacoes, op =>
+      if (!p.total_operacoes && !p.operacoes.length) return empty("Sem operações registadas no PT2020 / MAR2020.");
+      return kpiGrid([
+        { label: "Quota aprovada estimada", value: eur(p.apoio_aprovado_proporcional_estimado), sub: `${intNum(p.total_operacoes)} operações`, tone: "accent" },
+        { label: "Quota executada estimada", value: eur(p.apoio_executado_proporcional_estimado), tone: "blue" }
+      ]) + execBar("Execução estimada sobre quota aprovada (PT2020)", p.apoio_executado_proporcional_estimado, p.apoio_aprovado_proporcional_estimado) +
+      records("Operações PT2020 / MAR2020", p.operacoes, op =>
         record(join([op.programa_fonte, op.codigo_operacao]), op.designacao, [
           op.programa_operacional, op.fundo_sigla, op.estado, op.natureza_investimento,
           op.concelho || op.distrito || op.nuts2
@@ -748,27 +1582,37 @@
       const yearsSpan = fts.anos_abrangidos.length === 1
         ? String(fts.anos_abrangidos[0])
         : `${Math.min(...fts.anos_abrangidos)}–${Math.max(...fts.anos_abrangidos)}`;
-      let html = values([
-        ["Montante contratado", eur(fts.montante_contratado_total)],
-        ["Montante consumido", eur(fts.montante_consumido_total)],
-        ["Registos / Projetos", `${num(fts.total_registos)} / ${num(fts.total_projetos_distintos)}`],
-        ["Período", yearsSpan]
-      ]);
+      let html = kpiGrid([
+        { label: "Montante contratado", value: eur(fts.montante_contratado_total), tone: "accent" },
+        { label: "Montante consumido", value: eur(fts.montante_consumido_total), tone: "blue" },
+        { label: "Registos / Projetos", value: `${intNum(fts.total_registos)} / ${intNum(fts.total_projetos_distintos)}`, sub: `Período ${yearsSpan}` }
+      ]) + execBar("Taxa de consumo EU FTS", fts.montante_consumido_total, fts.montante_contratado_total);
       if (fts.totais_por_programa?.length) {
+        const maxProg = Math.max(...fts.totais_por_programa.map(pr => pr.montante_contratado || 0));
         html += "<h3>Por programa europeu</h3>" + table(
           ["Programa", "Registos", "Contratado", "Consumido"],
-          fts.totais_por_programa.map(pr => [esc(pr.programa), num(pr.num_registos), eur(pr.montante_contratado), eur(pr.montante_consumido)]),
-          [1, 2, 3]
+          fts.totais_por_programa.map(pr => [
+            esc(pr.programa),
+            intNum(pr.num_registos),
+            barCell(eur(pr.montante_contratado), pr.montante_contratado, maxProg),
+            eur(pr.montante_consumido)
+          ]),
+          [1, 2, 3], { wrap: [0], cardFull: [0] }
         );
       }
       return html + records("Projetos e contratos UE (EU FTS)", fts.registos, g => {
         const val = g.montante_contratado ?? g.montante_estimado;
+        const execPct = (val > 0 && g.montante_consumido != null) ? (g.montante_consumido / val) * 100 : null;
         const extra = (g.coordenador ? tag("Coordenador") : "") +
           (g.nfpo ? tag("NFPO") : "") +
           (g.ngo ? tag("NGO") : "") +
           dated(g.data_inicio, "Início") +
-          dated(g.data_fim, "Fim") +
-          (val != null ? `<strong>${eur(val)}</strong>` : "");
+          dated(g.data_fim, "Fim");
+        const amts = [
+          ["Contratado", eur(val)],
+          ["Consumido", eur(g.montante_consumido)]
+        ];
+        if (execPct != null) amts.push(["Execução", percent(Math.min(100, execPct))]);
         return record(
           [g.ano, g.project_id || g.ref_compromisso_legal, g.programa].filter(Boolean).join(" · "),
           g.acronimo || g.assunto,
@@ -779,10 +1623,7 @@
             g.tipo_gestao,
             [g.cidade, g.codigo_postal, g.nuts2].filter(Boolean).join(" · ")
           ],
-          [
-            ["Contratado", eur(val)],
-            ["Consumido", eur(g.montante_consumido)]
-          ],
+          amts,
           extra
         );
       }, fts.total_registos);
@@ -794,17 +1635,17 @@
       const an = b.anuncios || { total_anuncios: 0, preco_base_total: 0, registos: [] };
       const bucket = state.buyer ? b.como_adjudicante : b.como_adjudicatario;
       const role = (buyer, text, count) => `<button data-buyer="${buyer}" aria-pressed="${state.buyer === buyer}">
-        ${text} <code>${num(count)}</code></button>`;
-      const modSection = m.total_modificacoes ? `<h3>Modificações contratuais · ${num(m.total_modificacoes)}</h3>` +
-        values([
-          ["Contratos modificados", num(m.total_contratos_modificados)],
-          ["Desvio preço líquido", eur(m.delta_preco_total)],
-          ["Desvio prazo acumulado", (m.delta_prazo_dias_total >= 0 ? "+" : "") + num(m.delta_prazo_dias_total) + " dias"]
+        ${text} <code>${intNum(count)}</code></button>`;
+      const modSection = m.total_modificacoes ? `<h3>Modificações contratuais · ${intNum(m.total_modificacoes)}</h3>` +
+        kpiGrid([
+          { label: "Contratos modificados", value: intNum(m.total_contratos_modificados), tone: "amber" },
+          { label: "Desvio preço líquido", value: eurSigned(m.delta_preco_total), tone: m.delta_preco_total > 0 ? "rose" : "accent" },
+          { label: "Desvio prazo acumulado", value: (m.delta_prazo_dias_total >= 0 ? "+" : "") + intNum(m.delta_prazo_dias_total) + " dias" }
         ]) +
         records("Adendas e derrapagens", m.registos, item => {
-          const extra = (item.delta_preco_pct != null ? tag((item.delta_preco_pct >= 0 ? "+" : "") + num(item.delta_preco_pct) + " % preço") : "") +
-            (item.delta_prazo_dias != null ? tag((item.delta_prazo_dias >= 0 ? "+" : "") + num(item.delta_prazo_dias) + "d prazo") : "") +
-            (item.delta_preco != null ? `<strong>${eur(item.delta_preco)}</strong>` : "");
+          const extra = (item.delta_preco_pct != null ? tag(percentSigned(item.delta_preco_pct) + " preço", item.delta_preco_pct >= 25 ? "warn" : "") : "") +
+            (item.delta_prazo_dias != null ? tag((item.delta_prazo_dias >= 0 ? "+" : "") + intNum(item.delta_prazo_dias) + "d prazo", item.delta_prazo_dias >= 180 ? "warn" : "") : "") +
+            (item.delta_preco != null ? `<strong>${eurSigned(item.delta_preco)}</strong>` : "");
           return record(join(["#" + item.id_contrato, date(item.data_modificacao), item.papel]),
             item.objeto, [item.tipo_ato, item.fundamento, item.subcontratados && "Subcontratados: " + item.subcontratados],
             [
@@ -813,10 +1654,10 @@
             ], extra);
         }, m.total_modificacoes) : "";
       const safeUrl = u => (typeof u === "string" && /^https?:\/\//i.test(u)) ? u : "";
-      const anSection = an.total_anuncios ? `<h3>Anúncios publicados (adjudicante) · ${num(an.total_anuncios)}</h3>` +
-        values([
-          ["Anúncios publicados", num(an.total_anuncios)],
-          ["Preço base acumulado", eur(an.preco_base_total)]
+      const anSection = an.total_anuncios ? `<h3>Anúncios publicados (adjudicante) · ${intNum(an.total_anuncios)}</h3>` +
+        kpiGrid([
+          { label: "Anúncios publicados", value: intNum(an.total_anuncios), tone: "blue" },
+          { label: "Preço base acumulado", value: eur(an.preco_base_total), tone: "accent" }
         ]) +
         records("Anúncios de procedimento", an.registos, item => {
           const dr = safeUrl(item.url_dr);
@@ -829,38 +1670,44 @@
             item.descricao, [item.modelo_anuncio, item.tipo_ato, item.tipos_contrato, item.cpv && "CPV " + item.cpv],
             [], extra);
         }, an.total_anuncios) : "";
-      return "<h3>Portal BASE · Histórico</h3>" + (h ? values([
-        ["Contratos", num(h.num_contratos)],
-        [`Adjudicatário · ${num(h.tot_adjudicatario)}`, eur(h.tot_valor_adjudicatario)],
-        [`Adjudicante · ${num(h.tot_adjudicante)}`, eur(h.tot_valor_adjudicante)]
+      return "<h3>Portal BASE · Resumo Histórico</h3>" + (h ? kpiGrid([
+        { label: "Contratos históricos", value: intNum(h.num_contratos) },
+        { label: "Como Adjudicatário", value: eur(h.tot_valor_adjudicatario), sub: `${intNum(h.tot_adjudicatario)} contratos`, tone: "accent" },
+        { label: "Como Adjudicante", value: eur(h.tot_valor_adjudicante), sub: `${intNum(h.tot_adjudicante)} contratos`, tone: "blue" }
       ]) : empty("Sem registos históricos.")) +
         `<h3>Contratos · ${period()}</h3>
         <div class="flex roles" role="group" aria-label="Papel da entidade">
           ${role(false, "Adjudicatário", b.como_adjudicatario.total_no_periodo)}
           ${role(true, "Adjudicante", b.como_adjudicante.total_no_periodo)}
-        </div>` + values([["Valor total dos contratos", eur(bucket.valor_total_contratos_no_periodo)]]) +
+        </div>` + kpiGrid([
+          { label: state.buyer ? "Valor contratado como Adjudicante" : "Valor contratado como Adjudicatário",
+            value: eur(bucket.valor_total_contratos_no_periodo),
+            sub: `${intNum(bucket.total_no_periodo)} contratos em ${period()}`,
+            tone: state.buyer ? "blue" : "accent" }
+        ]) +
         records("Contratos detalhados", bucket.contratos, c =>
           record(join(["#" + c.id_contrato, date(c.data_celebracao) || c.ano]), c.objeto,
             [
               c.tipo_procedimento, c.estado, c.cpv && "CPV " + c.cpv,
-              c.preco_base != null && "Base " + eur(c.preco_base) + (c.variacao_vs_base_pct != null ? " (" + (c.variacao_vs_base_pct >= 0 ? "+" : "") + num(c.variacao_vs_base_pct) + " %)" : ""),
-              c.num_concorrentes != null && num(c.num_concorrentes) + " conc.",
-              c.num_convidados != null && num(c.num_convidados) + " conv.",
+              c.preco_base != null && "Base " + eur(c.preco_base) + (c.variacao_vs_base_pct != null ? " (" + percentSigned(c.variacao_vs_base_pct) + ")" : ""),
+              c.num_concorrentes != null && intNum(c.num_concorrentes) + " conc.",
+              c.num_convidados != null && intNum(c.num_convidados) + " conv.",
               c.fundamento_ajuste_direto,
               c.tipo_mec || c.regime
             ], [],
             (c.prr_linked ? tag("PRR") : "") +
             (c.ecologico ? tag("Ecológico") : "") +
-            (c.num_adjudicatarios > 1 ? tag("Consórcio · " + num(c.num_adjudicatarios)) : "") +
-            (c.delta_preco_pct != null ? tag("Mod " + (c.delta_preco_pct >= 0 ? "+" : "") + num(c.delta_preco_pct) + " %") : "") +
-            (c.delta_prazo_dias != null ? tag((c.delta_prazo_dias >= 0 ? "+" : "") + num(c.delta_prazo_dias) + "d") : "") +
+            (c.num_adjudicatarios > 1 ? tag("Consórcio · " + intNum(c.num_adjudicatarios)) : "") +
+            (c.delta_preco_pct != null ? tag("Mod " + percentSigned(c.delta_preco_pct), c.delta_preco_pct >= 25 ? "warn" : "") : "") +
+            (c.delta_prazo_dias != null ? tag((c.delta_prazo_dias >= 0 ? "+" : "") + intNum(c.delta_prazo_dias) + "d", c.delta_prazo_dias >= 180 ? "warn" : "") : "") +
             `<strong>${eur(c.preco_contratual)}</strong>`), bucket.total_no_periodo) + modSection + anSection;
     }
 
     function igfView({ subvencoes: s }) {
-      return values([
-        [`Recebidas · ${num(s.total_recebidas)}`, eur(s.valor_total_recebido)],
-        [`Concedidas · ${num(s.total_concedidas)}`, eur(s.valor_total_concedido)]
+      if (!s.total_recebidas && !s.total_concedidas) return empty("Sem subvenções ou doações registadas na IGF.");
+      return kpiGrid([
+        { label: "Subvenções recebidas", value: eur(s.valor_total_recebido), sub: `${intNum(s.total_recebidas)} registos`, tone: "accent" },
+        { label: "Subvenções concedidas", value: eur(s.valor_total_concedido), sub: `${intNum(s.total_concedidas)} registos`, tone: "blue" }
       ]) + records("Subvenções e doações recebidas", s.recebidas, item => {
         const type = { subvencao: "Subvenção", doacao: "Doação" }[item.tipo] || item.tipo;
         return record(join([item.ano, type, date(item.data_decisao), item.contraparte_nif]), item.contraparte_nome,
@@ -874,28 +1721,33 @@
       const yearsSpan = bf.anos_abrangidos.length === 1
         ? String(bf.anos_abrangidos[0])
         : `${Math.min(...bf.anos_abrangidos)}–${Math.max(...bf.anos_abrangidos)}`;
-      let html = values([
-        ["Total líquido", eur(bf.valor_total)],
-        ["Registos", num(bf.total_registos)],
-        ["Período", yearsSpan]
+      let html = kpiGrid([
+        { label: "Total líquido (AT)", value: eur(bf.valor_total), tone: "amber" },
+        { label: "Registos publicados", value: intNum(bf.total_registos) },
+        { label: "Período abrangido", value: yearsSpan }
       ]);
       if (bf.totais_por_imposto.length) {
+        const maxImp = Math.max(...bf.totais_por_imposto.map(i => Math.abs(i.valor_total || 0)));
         html += "<h3>Por imposto</h3>" + table(["Imposto", "Registos", "Valor líquido"],
-          bf.totais_por_imposto.map(i => [`<code>${esc(i.imposto)}</code>`, num(i.num_registos), eur(i.valor_total)]), [1, 2]);
+          bf.totais_por_imposto.map(i => [
+            `<code>${esc(i.imposto)}</code>`,
+            intNum(i.num_registos),
+            barCell(eur(i.valor_total), i.valor_total, maxImp)
+          ]), [1, 2], { nowrap: [0] });
       }
       if (bf.totais_por_ano.length) {
         html += "<h3>Evolução anual</h3>" + table(["Ano", "RETGS", "Registos", "Valor líquido"],
           bf.totais_por_ano.map(a => [
             `<code>${esc(a.ano)}</code>`,
             a.retgs == null ? "—" : (a.retgs ? tag("Sim") : "Não"),
-            num(a.num_registos),
+            intNum(a.num_registos),
             eur(a.valor_total)
-          ]), [2, 3]);
+          ]), [2, 3], { nowrap: [0, 1] });
       }
       return html + records("Benefícios fiscais detalhados", bf.registos, item => {
         const imp = item.sub_imposto ? `${item.imposto} / ${item.sub_imposto}` : item.imposto;
         const extra = (item.retgs ? tag("RETGS") : "") +
-          (item.valor < 0 ? tag("Correção Art. 92.º") : "") +
+          (item.valor < 0 ? tag("Correção Art. 92.º", "warn") : "") +
           `<strong>${eur(item.valor)}</strong>`;
         return record(join([item.ano, imp]), item.beneficio, [item.categoria], [], extra);
       }, bf.total_registos);
@@ -914,27 +1766,80 @@
           : "Indicadores analíticos completos, grupo económico GLEIF, benchmark do setor (BdP) e rede de parceiros estão disponíveis ao ligar à API local (nifrs serve).");
       }
       let html = "";
+
       function renderSignals(title, s) {
         if (!s) return "";
-        const pairs = [
-          ["Contratos analisados", `${num(s.total_contratos)} (${eur(s.valor_total)})`],
-          ["Ajuste direto", `${percent(s.ajustes_diretos_pct)} (${num(s.ajustes_diretos_count)} · ${percent(s.ajustes_diretos_valor_pct)} €)`],
-          ["Consulta prévia", `${percent(s.consultas_previas_pct)} (${num(s.consultas_previas_count)} · ${percent(s.consultas_previas_valor_pct)} €)`],
-          ["Concursos", `${percent(s.concursos_pct)} (${num(s.concursos_count)} · ${percent(s.concursos_valor_pct)} €)`]
-        ];
-        if (s.variacao_media_vs_base_pct != null) pairs.push(["Var. média vs base", `${s.variacao_media_vs_base_pct >= 0 ? "+" : ""}${num(s.variacao_media_vs_base_pct)} %`]);
-        if (s.media_concorrentes != null) pairs.push(["Média concorrentes", num(s.media_concorrentes)]);
-        if (s.media_convidados != null) pairs.push(["Média convidados", num(s.media_convidados)]);
-        if (s.contratos_modificados_count) pairs.push(["Contratos modificados", `${num(s.contratos_modificados_count)} (${percent(s.contratos_modificados_pct)})`]);
-        if (s.contratos_ecologicos_count) pairs.push(["Contratos ecológicos", `${num(s.contratos_ecologicos_count)} (${percent(s.contratos_ecologicos_pct)})`]);
-        if (s.concentracao_top1_pct != null) {
-          pairs.push(["Concentração Top-1 / Top-3", `${percent(s.concentracao_top1_pct)}${s.concentracao_top3_pct != null ? " / " + percent(s.concentracao_top3_pct) : ""}`]);
+        const hasMonetary = Number.isFinite(s.valor_total) && s.valor_total > 0.005;
+        const otherCnt = Math.max(0, 100 - s.ajustes_diretos_pct - s.consultas_previas_pct - s.concursos_pct);
+        const otherVal = hasMonetary
+          ? Math.max(0, 100 - s.ajustes_diretos_valor_pct - s.consultas_previas_valor_pct - s.concursos_valor_pct)
+          : 0;
+        const valShare = pct => hasMonetary ? `${percent(pct)} €` : "indisp. €";
+        let out = `<h3>${esc(title)}</h3>`;
+        out += `<div class="viz-card">
+          <div class="viz-head">
+            <span class="viz-title">Mix de Procedimentos · Portal BASE</span>
+            <span class="viz-meta">${intNum(s.total_contratos)} contratos · ${eur(s.valor_total)}</span>
+          </div>
+          <div class="stack-row">
+            <span class="stack-lbl">Contratos</span>
+            <div class="stack-track">
+              <div class="stack-seg" style="width:${s.ajustes_diretos_pct.toFixed(2)}%;background:var(--amber)" title="Ajuste direto: ${percent(s.ajustes_diretos_pct)}"></div>
+              <div class="stack-seg" style="width:${s.consultas_previas_pct.toFixed(2)}%;background:var(--blue)" title="Consulta prévia: ${percent(s.consultas_previas_pct)}"></div>
+              <div class="stack-seg" style="width:${s.concursos_pct.toFixed(2)}%;background:var(--accent)" title="Concursos: ${percent(s.concursos_pct)}"></div>
+              <div class="stack-seg" style="width:${otherCnt.toFixed(2)}%;background:var(--violet)" title="Outros: ${percent(otherCnt)}"></div>
+            </div>
+          </div>
+          <div class="stack-row">
+            <span class="stack-lbl">Valor (€)</span>
+            ${hasMonetary ? `<div class="stack-track">
+              <div class="stack-seg" style="width:${s.ajustes_diretos_valor_pct.toFixed(2)}%;background:var(--amber)" title="Ajuste direto: ${percent(s.ajustes_diretos_valor_pct)}"></div>
+              <div class="stack-seg" style="width:${s.consultas_previas_valor_pct.toFixed(2)}%;background:var(--blue)" title="Consulta prévia: ${percent(s.consultas_previas_valor_pct)}"></div>
+              <div class="stack-seg" style="width:${s.concursos_valor_pct.toFixed(2)}%;background:var(--accent)" title="Concursos: ${percent(s.concursos_valor_pct)}"></div>
+              <div class="stack-seg" style="width:${otherVal.toFixed(2)}%;background:var(--violet)" title="Outros: ${percent(otherVal)}"></div>
+            </div>` : `<span class="note" style="font-size:11.5px">Distribuição monetária indisponível (sem valor publicado)</span>`}
+          </div>
+          <div class="viz-legend">
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--amber)"></span>Ajuste direto: <strong class="mono">${percent(s.ajustes_diretos_pct)}</strong> (${intNum(s.ajustes_diretos_count)} · ${valShare(s.ajustes_diretos_valor_pct)})</span>
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--blue)"></span>Consulta prévia: <strong class="mono">${percent(s.consultas_previas_pct)}</strong> (${intNum(s.consultas_previas_count)} · ${valShare(s.consultas_previas_valor_pct)})</span>
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--accent)"></span>Concursos: <strong class="mono">${percent(s.concursos_pct)}</strong> (${intNum(s.concursos_count)} · ${valShare(s.concursos_valor_pct)})</span>
+            <span class="viz-legend-item"><span class="swatch" style="background:var(--violet)"></span>Outros: <strong class="mono">${percent(otherCnt)}</strong> (${valShare(otherVal)})</span>
+          </div>
+        </div>`;
+
+        const cards = [];
+        if (s.variacao_media_vs_base_pct != null) {
+          cards.push({ label: "Var. média vs. preço base", value: percentSigned(s.variacao_media_vs_base_pct), sub: "Desconto ou acréscimo médio" });
         }
-        return `<h3>${esc(title)}</h3>` + values(pairs);
+        if (s.media_concorrentes != null || s.media_convidados != null) {
+          cards.push({
+            label: "Concorrentes / Convidados",
+            value: `${s.media_concorrentes != null ? num(s.media_concorrentes) : "—"} / ${s.media_convidados != null ? num(s.media_convidados) : "—"}`,
+            sub: "Média nos procedimentos com dados"
+          });
+        }
+        if (s.contratos_modificados_count) {
+          cards.push({ label: "Contratos modificados", value: percent(s.contratos_modificados_pct), sub: `${intNum(s.contratos_modificados_count)} contratos`, tone: "amber" });
+        }
+        if (s.contratos_ecologicos_count) {
+          cards.push({ label: "Contratos ecológicos", value: percent(s.contratos_ecologicos_pct), sub: `${intNum(s.contratos_ecologicos_count)} contratos`, tone: "accent" });
+        }
+        if (s.concentracao_top1_pct != null) {
+          cards.push({
+            label: "Concentração Top-1 / Top-3",
+            value: `${percent(s.concentracao_top1_pct)}${s.concentracao_top3_pct != null ? " / " + percent(s.concentracao_top3_pct) : ""}`,
+            sub: "Quota do valor nos principais parceiros",
+            tone: s.concentracao_top1_pct >= 50 ? "amber" : "blue"
+          });
+        }
+        if (cards.length) out += kpiGrid(cards);
+        return out;
       }
+
       function renderPartners(title, list) {
         if (!list?.length) return "";
-        return `<h3>${esc(title)} · ${num(list.length)}</h3>` + table(
+        const maxVal = Math.max(...list.map(it => it.valor_total || 0));
+        return `<h3>${esc(title)} · ${intNum(list.length)}</h3>` + table(
           ["NIF", "Entidade", "Registos", "Valor"],
           list.map(it => {
             const canOpen = state.live || !!demo?.profiles?.[it.nif];
@@ -948,28 +1853,28 @@
             return [
               nifCell,
               nameCell,
-              num(it.contagem),
-              eur(it.valor_total) + (it.quota_valor_pct != null ? `<small>${percent(it.quota_valor_pct)}</small>` : "")
+              intNum(it.contagem),
+              barCell(eur(it.valor_total), it.valor_total, maxVal, it.quota_valor_pct != null ? percent(it.quota_valor_pct) : "")
             ];
           }),
-          [2, 3],
-          "compact"
+          [2, 3], { nowrap: [0], wrap: [1], cardFull: [1] }
         );
       }
+
       function renderGroup(grp) {
         if (!grp) return "";
         const sections = [
           ["Empresa-mãe direta", grp.empresa_mae_direta],
           ["Empresa-mãe última", grp.empresa_mae_ultima],
           [grp.total_subsidiarias > (grp.subsidiarias?.length || 0)
-            ? `Subsidiárias (${num(grp.subsidiarias.length)} de ${num(grp.total_subsidiarias)})`
-            : `Subsidiárias (${num(grp.total_subsidiarias || grp.subsidiarias?.length || 0)})`, grp.subsidiarias],
+            ? `Subsidiárias (${intNum(grp.subsidiarias.length)} de ${intNum(grp.total_subsidiarias)})`
+            : `Subsidiárias (${intNum(grp.total_subsidiarias || grp.subsidiarias?.length || 0)})`, grp.subsidiarias],
           ["Outras relações societárias / fundos", grp.outras_relacoes]
         ].filter(([, list]) => list?.length);
         if (!sections.length) return "";
         let out = `<h3>Grupo Económico (GLEIF Level 2 · <code>${esc(grp.lei)}</code>)</h3>`;
         for (const [heading, list] of sections) {
-          out += `<p class="note" style="margin:12px 0 6px">${esc(heading)}</p>` + table(
+          out += `<p class="section-sub">${esc(heading)}</p>` + table(
             ["Identificador", "Entidade", "País", "Relação"],
             list.map(n => {
               const canOpen = n.nif && (state.live || !!demo?.profiles?.[n.nif]);
@@ -984,44 +1889,22 @@
                 (n.ownership_pct != null ? `<small class="mono">${percent(n.ownership_pct)}</small>` : "");
               return [idCell, nameCell, `<code>${esc(n.pais || "—")}</code>`, relCell];
             }),
-            [],
-            "compact"
+            [], { nowrap: [0, 2, 3], wrap: [1], cardFull: [1] }
           );
         }
         return out;
       }
-      function renderBenchmark(bm) {
-        if (!bm) return "";
-        const s = bm.setor || {};
-        const nat = bm.media_nacional_snf;
-        const cmp = (v, n) => v == null ? "—" : (n != null ? `${percent(v)} (SNF ${percent(n)})` : percent(v));
-        const pairs = [
-          ["Setor BdP (CAE " + bm.cae_entidade + ")", bm.setor_nome],
-          ["Ano / Empresas no setor", `${bm.ano} · ${num(s.num_empresas)}`],
-          ["Margem EBITDA", cmp(s.margem_ebitda_pct, nat?.margem_ebitda_pct)],
-          ["Autonomia financeira", cmp(s.autonomia_financeira_pct, nat?.autonomia_financeira_pct)],
-          ["Rendibilidade capitais próprios (ROE)", cmp(s.rendibilidade_cp_pct, nat?.rendibilidade_cp_pct)],
-          ["Endividamento", cmp(s.endividamento_pct, nat?.endividamento_pct)],
-          ["Peso gastos com pessoal", cmp(s.peso_gastos_pessoal_pct, nat?.peso_gastos_pessoal_pct)],
-          ["Margem líquida", cmp(s.margem_liquida_pct, nat?.margem_liquida_pct)],
-          ["VN médio por empresa", eur(s.volume_negocios_medio_eur)],
-          ["Prazos médios (Rec. / Pag.)", `${s.prazo_medio_receb_dias != null ? num(s.prazo_medio_receb_dias) + "d" : "—"} / ${s.prazo_medio_pag_dias != null ? num(s.prazo_medio_pag_dias) + "d" : "—"}`]
-        ];
-        return `<h3>Benchmark do Setor (Banco de Portugal · CAE)</h3>` + values(pairs);
-      }
+
       function renderMunicipal(m) {
         if (!m) return "";
         const u = m.ultimo || {};
-        let out = `<h3>Finanças Municipais (INE · ${esc(m.municipio_nome)} · ${esc(m.ultimo_ano)})</h3>` + values([
-          ["Receitas totais", eur(u.receitas_total_eur)],
-          ["Despesas totais", eur(u.despesas_total_eur)],
-          ["Receitas próprias", percent(u.receitas_proprias_pct)],
-          ["Despesas com pessoal", percent(u.despesas_pessoal_pct)],
-          ["Rec. / Desp. não financeiras", percent(u.racio_rec_desp_nf_pct)],
-          ["Peso dos impostos", percent(u.peso_impostos_pct)],
-          ["Receita não fin. / habitante", eur(u.receita_nf_por_habitante_eur)],
-          ["Impostos (IMI / IMT / IUC)", [u.imi_eur != null && "IMI " + eur(u.imi_eur), u.imt_eur != null && "IMT " + eur(u.imt_eur), u.iuc_eur != null && "IUC " + eur(u.iuc_eur)].filter(Boolean).join(" · ") || "—"]
+        let out = `<h3>Finanças Municipais (INE · ${esc(m.municipio_nome)} · ${esc(m.ultimo_ano)})</h3>` + kpiGrid([
+          { label: "Receitas totais", value: compactEur(u.receitas_total_eur), title: eur(u.receitas_total_eur), sub: [eur(u.receitas_total_eur), u.receitas_proprias_pct != null && `Rec. próprias ${percent(u.receitas_proprias_pct)}`].filter(Boolean).join(" · "), tone: "accent" },
+          { label: "Despesas totais", value: compactEur(u.despesas_total_eur), title: eur(u.despesas_total_eur), sub: [eur(u.despesas_total_eur), u.despesas_pessoal_pct != null && `Pessoal ${percent(u.despesas_pessoal_pct)}`].filter(Boolean).join(" · "), tone: "amber" },
+          { label: "Rec. / Desp. não fin.", value: percent(u.racio_rec_desp_nf_pct), sub: u.peso_impostos_pct != null ? `Peso impostos ${percent(u.peso_impostos_pct)}` : "", tone: "blue" },
+          { label: "Receita NF / habitante", value: eur(u.receita_nf_por_habitante_eur), sub: `DICO ${m.dico}` }
         ]);
+        out += renderMunicipalCharts(m);
         if (m.evolucao_anual?.length > 1) {
           out += table(
             ["Ano", "Receitas", "Despesas", "Rec. próprias", "Pessoal", "Rácio NF"],
@@ -1033,12 +1916,12 @@
               percent(y.despesas_pessoal_pct),
               percent(y.racio_rec_desp_nf_pct)
             ]),
-            [1, 2, 3, 4, 5],
-            "compact"
+            [1, 2, 3, 4, 5], { nowrap: [0] }
           );
         }
         return out;
       }
+
       function renderProcurementIndicators(ind) {
         if (!ind) return "";
         const hasAny = ind.ajustes_diretos_acima_limiar?.length ||
@@ -1048,22 +1931,38 @@
           ind.concentracoes_elevadas?.length;
         if (!hasAny) return "";
         let out = `<h3>Indicadores Objetivos de Contratação Pública (Portal BASE)</h3>` +
-          `<p class="note">Sinais puramente factuais derivados dos registos do Portal BASE — não constituem juízo de ilegalidade ou irregularidade.</p>`;
+          `<div class="callout"><strong>Nota metodológica:</strong> sinais puramente factuais derivados dos registos publicados no Portal BASE — não constituem juízo de ilegalidade ou irregularidade.</div>`;
         const kpis = [];
         if (ind.concursos_concorrente_unico_adjudicatario) {
           const s = ind.concursos_concorrente_unico_adjudicatario;
-          kpis.push(["Concursos 1 concorrente (adjudicatário)", `${num(s.concursos_1_concorrente)} de ${num(s.total_concursos_com_dados)} (${percent(s.pct_1_concorrente)}) · ${eur(s.valor_1_concorrente)}`]);
+          kpis.push({
+            label: "Concursos 1 concorrente · Adjudicatário",
+            value: percent(s.pct_1_concorrente),
+            sub: `${intNum(s.concursos_1_concorrente)} de ${intNum(s.total_concursos_com_dados)} concursos · ${eur(s.valor_1_concorrente)}`,
+            tone: "amber"
+          });
         }
         if (ind.concursos_concorrente_unico_adjudicante) {
           const s = ind.concursos_concorrente_unico_adjudicante;
-          kpis.push(["Concursos 1 concorrente (adjudicante)", `${num(s.concursos_1_concorrente)} de ${num(s.total_concursos_com_dados)} (${percent(s.pct_1_concorrente)}) · ${eur(s.valor_1_concorrente)}`]);
+          kpis.push({
+            label: "Concursos 1 concorrente · Adjudicante",
+            value: percent(s.pct_1_concorrente),
+            sub: `${intNum(s.concursos_1_concorrente)} de ${intNum(s.total_concursos_com_dados)} concursos · ${eur(s.valor_1_concorrente)}`,
+            tone: "amber"
+          });
         }
         for (const c of (ind.concentracoes_elevadas || [])) {
-          kpis.push([`Concentração (${c.papel_entidade})`, `${percent(c.quota_valor_pct)} (${num(c.num_contratos_parceiro)}/${num(c.total_contratos_papel)} · ${eur(c.valor_parceiro)}) com ${c.contraparte_nif} — ${c.contraparte_nome}`]);
+          kpis.push({
+            label: `Concentração elevada (${c.papel_entidade})`,
+            value: percent(c.quota_valor_pct),
+            sub: `${intNum(c.num_contratos_parceiro)}/${intNum(c.total_contratos_papel)} contr. · ${eur(c.valor_parceiro)} · ${c.contraparte_nif} ${c.contraparte_nome}`,
+            tone: "rose",
+            wide: true
+          });
         }
-        if (kpis.length) out += values(kpis);
+        if (kpis.length) out += kpiGrid(kpis);
         if (ind.ajustes_diretos_acima_limiar?.length) {
-          out += `<p class="note" style="margin:12px 0 6px">Ajustes diretos sucessivos abaixo do limiar CCP cuja soma anual o ultrapassa</p>` + table(
+          out += `<p class="section-sub">Ajustes diretos sucessivos abaixo do limiar CCP cuja soma anual o ultrapassa</p>` + table(
             ["Ano", "Papel", "Contraparte", "Categoria", "Contratos", "Soma Anual"],
             ind.ajustes_diretos_acima_limiar.map(cl => {
               const canOpen = state.live || !!demo?.profiles?.[cl.contraparte_nif];
@@ -1075,33 +1974,34 @@
                 esc(cl.papel_entidade),
                 cpCell,
                 cl.categoria === "empreitada" ? "Empreitada (>30k €)" : "Bens/Serv. (>20k €)",
-                num(cl.num_contratos),
+                intNum(cl.num_contratos),
                 eur(cl.valor_total)
               ];
             }),
-            [4, 5],
-            "compact"
+            [4, 5], { nowrap: [0, 1, 3], wrap: [2], cardFull: [2] }
           );
         }
         if (ind.derrapagens_relevantes?.length) {
-          out += `<p class="note" style="margin:12px 0 6px">Modificações com derrapagem relevante (Δ preço ≥ +25% ou Δ prazo ≥ +180d)</p>` + table(
+          out += `<p class="section-sub">Modificações com derrapagem relevante (Δ preço ≥ +25% ou Δ prazo ≥ +180d)</p>` + table(
             ["Contrato", "Ano", "Papel", "Δ Preço", "Δ Prazo", "Objeto"],
             ind.derrapagens_relevantes.map(d => [
               `<code>#${esc(d.id_contrato)}</code>`,
               `<code>${esc(d.ano ?? "—")}</code>`,
               esc(d.papel_entidade),
-              d.delta_preco != null ? `${eur(d.delta_preco)}${d.delta_preco_pct != null ? ` (${d.delta_preco_pct >= 0 ? "+" : ""}${num(d.delta_preco_pct)}%)` : ""}` : "—",
-              d.delta_prazo_dias != null ? `${d.delta_prazo_dias >= 0 ? "+" : ""}${num(d.delta_prazo_dias)}d` : "—",
+              d.delta_preco != null
+                ? `${eurSigned(d.delta_preco)}${d.delta_preco_pct != null ? `<small class="mono">${percentSigned(d.delta_preco_pct)}</small>` : ""}`
+                : "—",
+              d.delta_prazo_dias != null ? `${d.delta_prazo_dias >= 0 ? "+" : ""}${intNum(d.delta_prazo_dias)}d` : "—",
               esc(d.objeto || "—")
             ]),
-            [3, 4],
-            "compact"
+            [3, 4], { nowrap: [0, 1, 2], wrap: [5], cardFull: [5] }
           );
         }
         return out;
       }
+
       html += renderMunicipal(fm);
-      html += renderBenchmark(a?.benchmark_setor);
+      html += renderBenchmarkBlock(a?.benchmark_setor);
       html += renderGroup(a?.grupo_economico);
       html += renderSignals("Portal BASE · Adjudicatário (Fornecedor)", a?.base_como_adjudicatario);
       html += renderSignals("Portal BASE · Adjudicante (Comprador)", a?.base_como_adjudicante);
@@ -1117,12 +2017,12 @@
       const s = state.status;
       if (!s) return empty("Sem informação sobre as fontes.");
       return `<h3>Fontes oficiais · dados.gov.pt, AT, UE, GLEIF, Banco de Portugal &amp; INE</h3>
-        <p class="note">${num(s.sources.length)} fontes · ${num(s.total_entities)} entidades na base integral
+        <p class="note">${intNum(s.sources.length)} fontes · ${intNum(s.total_entities)} entidades na base integral
         ${s.built_at ? " · Atualização <time>" + esc(date(s.built_at)) + "</time>" : ""}</p>` +
         table(["Fonte", "Licença", "Mantidas", "Filtro RGPD", "Órfãs"], s.sources.map(source => [
           `<code>${esc(source.fonte)}</code><small>${esc(source.entidade_oficial)}</small>`,
-          `<code>${esc(source.license)}</code>`, num(source.rows_kept), num(source.rows_filtered_rgpd), num(source.orphans)
-        ]), [2, 3, 4], "sources");
+          `<code>${esc(source.license)}</code>`, intNum(source.rows_kept), intNum(source.rows_filtered_rgpd), intNum(source.orphans)
+        ]), [2, 3, 4], { type: "sources", nowrap: [1], cardFull: [0] });
     }
 
     const renderers = [overview, prrView, pt2030View, pt2020View, euFtsView, baseView, igfView, bfView, analyticsView, sourcesView];
@@ -1133,7 +2033,7 @@
       button.setAttribute("role", "tab");
       button.setAttribute("aria-controls", "content");
       button.setAttribute("aria-keyshortcuts", key);
-      button.innerHTML = `<kbd aria-hidden="true">${key}</kbd>${label}`;
+      button.innerHTML = `<kbd aria-hidden="true">${key}</kbd><span>${label}</span><span class="tab-count" hidden></span>`;
       button.onclick = () => showTab(index, true);
       $("tabs").append(button);
       return button;
@@ -1146,6 +2046,11 @@
         tab.tabIndex = i === index ? 0 : -1;
       });
       if (focus) tabs[index].focus();
+      if (index > 0 || focus) {
+        tabs[index].scrollIntoView({ behavior: focus ? "smooth" : "instant", block: "nearest", inline: "nearest" });
+      } else {
+        $("tabs").scrollLeft = 0;
+      }
       const panel = $("content");
       panel.setAttribute("aria-labelledby", tabs[index].id);
       if (state.loading) panel.innerHTML = empty("A consultar…");
@@ -1172,7 +2077,7 @@
       if (button.hasAttribute("data-buyer")) {
         state.buyer = button.dataset.buyer === "true";
         showTab(state.tab);
-        $("content").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+        $("content").querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
       }
     };
 
@@ -1191,18 +2096,29 @@
       }
       if (p) {
         const base = p.portal_base;
-        state.buyer = !base.como_adjudicatario.total_no_periodo && base.como_adjudicante.total_no_periodo > 0;
+        const perAdj = base.como_adjudicatario?.total_no_periodo || 0;
+        const perBuy = base.como_adjudicante?.total_no_periodo || 0;
+        if (perAdj || perBuy) {
+          state.buyer = perBuy > perAdj;
+        } else {
+          const h = base.resumo_historico;
+          state.buyer = !!(h && h.tot_adjudicante > h.tot_adjudicatario);
+        }
         $("nif").textContent = "NIF " + p.nif;
-        $("name").textContent = p.nome_principal;
+        $("name").textContent = cleanText(p.nome_principal);
         const g = p.gleif;
-        $("meta").innerHTML = [
-          esc(kinds[p.kind] || p.kind), esc(p.sede), p.cae && `<code>CAE ${esc(p.cae)}</code>`,
-          p.pme == null ? "" : (p.pme ? "PME" : "Não PME"),
-          p.startup && `<span class="accent">${esc(p.startup.estatuto)}</span>`,
-          p.consignacao_irs && `<span class="accent">${esc(p.consignacao_irs.ativo_ultimo_ano_disponivel ? `Consignação IRS/IVA (${p.consignacao_irs.ultimo_ano})` : `Consignação IRS/IVA (até ${p.consignacao_irs.ultimo_ano})`)}</span>`,
-          g && `<code>LEI ${esc(g.lei)}</code>${g.entity_status ? " (" + esc(g.entity_status) + ")" : ""}`
-        ].filter(Boolean).map(item => `<span>${item}</span>`).join("");
+        const pills = [
+          [esc(kinds[p.kind] || p.kind), ""],
+          p.sede && [esc(p.sede), ""],
+          p.cae && [`<code>CAE ${esc(p.cae)}</code>`, ""],
+          p.pme != null && [p.pme ? "PME" : "Não PME", ""],
+          p.startup && [esc(p.startup.estatuto), "accent"],
+          p.consignacao_irs && [esc(p.consignacao_irs.ativo_ultimo_ano_disponivel ? `Consignação IRS/IVA (${p.consignacao_irs.ultimo_ano})` : `Consignação IRS/IVA (até ${p.consignacao_irs.ultimo_ano})`), "accent"],
+          g && [`<code>LEI ${esc(g.lei)}</code>${g.entity_status ? " · " + esc(g.entity_status) : ""}`, ""]
+        ].filter(Boolean);
+        $("meta").innerHTML = pills.map(([txt, cls]) => `<span class="meta-pill${cls ? " " + cls : ""}">${txt}</span>`).join("");
       }
+      updateTabBadges();
       showTab(state.tab);
     }
 
@@ -1251,7 +2167,7 @@
 
     function showHits(hits, initial = false) {
       $("rail-title").textContent = initial ? "Entidades" : "Resultados";
-      $("count").textContent = num(hits.length);
+      $("count").textContent = intNum(hits.length);
       $("expand").hidden = !hits.length;
       expand(false);
       $("results").innerHTML = hits.map(h => `
@@ -1287,16 +2203,17 @@
       $("mode-label").textContent = live ? "API local" : "Demonstração";
       $("mode").classList.toggle("live", live);
       $("mode-title").textContent = live ? "API local ligada" : "Ligar à API local";
-      const server = embedded ? esc(location.origin) :
-        "http://127.0.0.1:8080";
+      const server = embedded ? esc(location.origin) : "http://127.0.0.1:8080";
       const localNote = embedded ? "" : " <code>127.0.0.1</code> é o teu próprio computador.";
       $("mode-info").innerHTML = live
         ? `As consultas são enviadas para <code>${server}</code>.${localNote}`
         : `Executa <code>nifrs serve</code> para consultar a base local em <code>${server}</code>.${localNote}`;
       $("switch").textContent = live ? "Usar demonstração" : "Ligar à API local";
-      $("scope").textContent = live ? num(status.total_entities) + " entidades · " + num(status.sources.length) + " fontes"
-        : demo ? num(Object.keys(demo.profiles).length) + " entidades de exemplo" : "";
+      $("scope").textContent = live ? intNum(status.total_entities) + " entidades · " + intNum(status.sources.length) + " fontes"
+        : demo ? intNum(Object.keys(demo.profiles).length) + " entidades de exemplo" : "";
       $("query").value = "";
+      updateTabBadges();
+      syncRankingFilters();
     }
 
     function loadDemo() {
@@ -1314,7 +2231,6 @@
       return data;
     }
 
-    // One active lookup at a time, including mode changes and the follow-up profile fetch.
     async function run(task, connecting = false) {
       state.request?.abort();
       const controller = new AbortController();
@@ -1368,7 +2284,7 @@
       else connect();
     };
 
-    const normalize = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    const normalize = s => cleanText(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
     function search() {
       const raw = $("query").value.trim();
       const q = /^(?:PT\s*)?[\d .-]+$/i.test(raw) ? raw.replace(/\D/g, "") : raw;
@@ -1391,7 +2307,6 @@
           });
           selected = hits[0];
         } else if (/^\d{9}$/.test(q)) {
-          // A consulta direta preserva a mensagem RGPD devolvida pela API.
           selected = await profile(q, signal);
           hits = [selected];
         } else {
@@ -1406,7 +2321,7 @@
         showProfile(selected || await profile(hits[0].nif, signal));
       });
     }
-    document.querySelector("form").onsubmit = event => {
+    document.querySelector(".search-form").onsubmit = event => {
       event.preventDefault();
       search();
     };
@@ -1448,20 +2363,21 @@
       if (event.target.matches("input, textarea, select, [contenteditable]")) return;
       if (event.key === "/") {
         event.preventDefault();
+        if (state.appMode !== "entities") setAppMode("entities");
         $("query").focus();
         $("query").select();
-      } else if (/^[1-9]$/.test(event.key)) {
+      } else if (state.appMode === "entities" && /^[1-9]$/.test(event.key)) {
         event.preventDefault();
         showTab(Number(event.key) - 1, true);
-      } else if (event.key === "0" && tabs.length >= 10) {
+      } else if (state.appMode === "entities" && event.key === "0" && tabs.length >= 10) {
         event.preventDefault();
         showTab(9, true);
       }
     });
 
     function buildClientReportMarkdown(p) {
-      const lines = [`# ${p.nome_principal} (NIF ${p.nif}) — Resumo (Modo Demonstração)`, ""];
-      lines.push(`- **Tipo:** ${p.kind || "-"}`);
+      const lines = [`# ${cleanText(p.nome_principal)} (NIF ${p.nif}) — Resumo (Modo Demonstração)`, ""];
+      lines.push(`- **Tipo:** ${kinds[p.kind] || p.kind || "-"}`);
       if (p.cae) lines.push(`- **CAE:** ${p.cae}`);
       if (p.sede) lines.push(`- **Sede:** ${p.sede}`);
       if (p.gleif?.lei) lines.push(`- **GLEIF LEI:** ${p.gleif.lei} (${p.gleif.entity_status || "-"})`);
@@ -1469,18 +2385,18 @@
       if (p.consignacao_irs) lines.push(`- **Consignação IRS/IVA:** último ano ${p.consignacao_irs.ultimo_ano}`);
       lines.push("", "## Resumo", "");
       for (const r of (p.prr?.totais_por_papel || [])) {
-        lines.push(`- **PRR (${r.papel}):** ${eur(r.valor_contratado)} (${num(r.num_projetos)} proj. · pago ${eur(r.valor_pago)})`);
+        lines.push(`- **PRR (${r.papel}):** ${eur(r.valor_contratado)} (${intNum(r.num_projetos)} proj. · pago ${eur(r.valor_pago)})`);
       }
-      if (p.pt2030?.total_operacoes) lines.push(`- **PT2030:** ${eur(p.pt2030.entidade_fundo_aprovado_total)} (${num(p.pt2030.total_operacoes)} op.)`);
-      if (p.pt2020?.total_operacoes) lines.push(`- **PT2020 / MAR2020:** ${eur(p.pt2020.apoio_aprovado_proporcional_estimado)} (${num(p.pt2020.total_operacoes)} op.)`);
-      if (p.eu_fts?.total_registos) lines.push(`- **Fundos UE (EU FTS):** ${eur(p.eu_fts.montante_contratado_total)} (${num(p.eu_fts.total_registos)} reg.)`);
+      if (p.pt2030?.total_operacoes) lines.push(`- **PT2030:** ${eur(p.pt2030.entidade_fundo_aprovado_total)} (${intNum(p.pt2030.total_operacoes)} op.)`);
+      if (p.pt2020?.total_operacoes) lines.push(`- **PT2020 / MAR2020:** ${eur(p.pt2020.apoio_aprovado_proporcional_estimado)} (${intNum(p.pt2020.total_operacoes)} op.)`);
+      if (p.eu_fts?.total_registos) lines.push(`- **Fundos UE (EU FTS):** ${eur(p.eu_fts.montante_contratado_total)} (${intNum(p.eu_fts.total_registos)} reg.)`);
       if (p.portal_base?.resumo_historico) {
         const h = p.portal_base.resumo_historico;
-        lines.push(`- **Portal BASE Adjudicatário:** ${eur(h.tot_valor_adjudicatario)} (${num(h.tot_adjudicatario)} contratos)`);
-        lines.push(`- **Portal BASE Adjudicante:** ${eur(h.tot_valor_adjudicante)} (${num(h.tot_adjudicante)} contratos)`);
+        lines.push(`- **Portal BASE Adjudicatário:** ${eur(h.tot_valor_adjudicatario)} (${intNum(h.tot_adjudicatario)} contratos)`);
+        lines.push(`- **Portal BASE Adjudicante:** ${eur(h.tot_valor_adjudicante)} (${intNum(h.tot_adjudicante)} contratos)`);
       }
-      if (p.subvencoes?.total_recebidas) lines.push(`- **Subvenções IGF (Recebidas):** ${eur(p.subvencoes.valor_total_recebido)} (${num(p.subvencoes.total_recebidas)} reg.)`);
-      if (p.beneficios_fiscais?.total_registos) lines.push(`- **Benefícios Fiscais AT:** ${eur(p.beneficios_fiscais.valor_total)} (${num(p.beneficios_fiscais.total_registos)} reg.)`);
+      if (p.subvencoes?.total_recebidas) lines.push(`- **Subvenções IGF (Recebidas):** ${eur(p.subvencoes.valor_total_recebido)} (${intNum(p.subvencoes.total_recebidas)} reg.)`);
+      if (p.beneficios_fiscais?.total_registos) lines.push(`- **Benefícios Fiscais AT:** ${eur(p.beneficios_fiscais.valor_total)} (${intNum(p.beneficios_fiscais.total_registos)} reg.)`);
       if (p.financas_municipais?.ultimo) {
         const u = p.financas_municipais.ultimo;
         lines.push(`- **Finanças Municipais (${p.financas_municipais.ultimo_ano}):** Receitas ${eur(u.receitas_total_eur)} | Despesas ${eur(u.despesas_total_eur)}`);
@@ -1490,13 +2406,13 @@
         lines.push("", "## Indicadores Objetivos (Portal BASE)", "");
         if (ind.concursos_concorrente_unico_adjudicante) {
           const s = ind.concursos_concorrente_unico_adjudicante;
-          lines.push(`- **Concursos c/ 1 concorrente (adjudicante):** ${num(s.concursos_1_concorrente)}/${num(s.total_concursos_com_dados)} (${percent(s.pct_1_concorrente)})`);
+          lines.push(`- **Concursos c/ 1 concorrente (adjudicante):** ${intNum(s.concursos_1_concorrente)}/${intNum(s.total_concursos_com_dados)} (${percent(s.pct_1_concorrente)})`);
         }
         if (ind.ajustes_diretos_acima_limiar?.length) {
-          lines.push(`- **Ajustes diretos sucessivos acima do limiar CCP:** ${num(ind.ajustes_diretos_acima_limiar.length)} par(es)`);
+          lines.push(`- **Ajustes diretos sucessivos acima do limiar CCP:** ${intNum(ind.ajustes_diretos_acima_limiar.length)} par(es)`);
         }
         if (ind.derrapagens_relevantes?.length) {
-          lines.push(`- **Modificações c/ derrapagem relevante:** ${num(ind.derrapagens_relevantes.length)} contrato(s)`);
+          lines.push(`- **Modificações c/ derrapagem relevante:** ${intNum(ind.derrapagens_relevantes.length)} contrato(s)`);
         }
       }
       lines.push("", `*Resumo parcial gerado no modo demonstração da interface web nifrs (snapshot: ${p.built_at || "-"}). Para o dossiê integral, usa \`nifrs report ${p.nif}\` ou liga a \`nifrs serve\`.*`);
@@ -1512,7 +2428,7 @@
         return;
       }
       const md = buildClientReportMarkdown(p);
-      const htmlDoc = `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${esc(p.nome_principal)} (NIF ${esc(p.nif)}) — Resumo</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:28px auto;padding:0 20px;line-height:1.5;color:#111}pre{white-space:pre-wrap;font-family:inherit}button{padding:6px 12px;margin-bottom:16px}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Imprimir / Guardar PDF</button><pre>${esc(md)}</pre></body></html>`;
+      const htmlDoc = `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${esc(p.nome_principal)} (NIF ${esc(p.nif)}) — Resumo</title><style>@page{size:A4;margin:14mm}body{font-family:system-ui,sans-serif;max-width:860px;margin:28px auto;padding:0 20px;line-height:1.5;color:#111}pre{white-space:pre-wrap;font-family:inherit}button{padding:7px 14px;margin-bottom:16px;background:#0f766e;color:#fff;border:0;border-radius:5px;cursor:pointer}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Imprimir / Guardar PDF</button><pre>${esc(md)}</pre></body></html>`;
       const blobUrl = URL.createObjectURL(new Blob([htmlDoc], { type: "text/html;charset=utf-8" }));
       window.open(blobUrl, "_blank", "noopener,noreferrer");
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
@@ -1565,7 +2481,10 @@
       $("view-rankings").hidden = mode !== "rankings";
       $("view-compare").hidden = mode !== "compare";
       $("view-aggregates").hidden = mode !== "aggregates";
-      if (mode === "rankings") loadRankings();
+      if (mode === "rankings") {
+        syncRankingFilters();
+        loadRankings();
+      }
       if (mode === "compare") {
         renderCompareChips();
         loadCompare();
@@ -1581,6 +2500,40 @@
       $("query").value = nif;
       search();
     }
+
+    // === Filtros dinâmicos de Rankings ===
+    const roleOptionsBySource = {
+      base: [["adjudicatario", "Adjudicatário (Fornecedor)"], ["adjudicante", "Adjudicante (Comprador)"]],
+      "base-mod": [["adjudicatario", "Adjudicatário (Fornecedor)"], ["adjudicante", "Adjudicante (Comprador)"]],
+      igf: [["recebidas", "Recebidas (Beneficiário)"], ["concedidas", "Concedidas (Concedente)"]],
+      prr: [
+        ["Beneficiário Final", "Beneficiário Final"],
+        ["Beneficiário Direto", "Beneficiário Direto"],
+        ["Beneficiário Intermediário", "Beneficiário Intermediário"],
+        ["Fornecedor", "Fornecedor"]
+      ]
+    };
+
+    function syncRankingFilters() {
+      const fonte = $("rk-fonte").value;
+      $("rk-imposto-wrap").hidden = fonte !== "bf";
+      // Em modo demonstração, o snapshot não contém agregados de modificações BASE por papel
+      const opts = (fonte === "base-mod" && !state.live) ? null : roleOptionsBySource[fonte];
+      const wrap = $("rk-papel-wrap");
+      const sel = $("rk-papel");
+      if (!opts) {
+        wrap.hidden = true;
+        sel.innerHTML = "";
+        sel.dataset.fonte = "";
+      } else {
+        const prev = sel.dataset.fonte === fonte ? sel.value : opts[0][0];
+        sel.innerHTML = opts.map(([val, lbl]) => `<option value="${esc(val)}">${esc(lbl)}</option>`).join("");
+        sel.value = opts.some(([v]) => v === prev) ? prev : opts[0][0];
+        sel.dataset.fonte = fonte;
+        wrap.hidden = false;
+      }
+    }
+    syncRankingFilters();
 
     function profileToCompact(p) {
       const prrBf = (p.prr?.totais_por_papel || []).find(r => r.papel === "Beneficiário Final");
@@ -1617,12 +2570,14 @@
         base_anuncios_preco_base_eur: an.preco_base_total || 0,
         igf_recebido_count: p.subvencoes?.total_recebidas || 0,
         igf_recebido_eur: p.subvencoes?.valor_total_recebido || 0,
+        igf_concedido_count: p.subvencoes?.total_concedidas || 0,
+        igf_concedido_eur: p.subvencoes?.valor_total_concedido || 0,
         bf_registos_count: bf.total_registos || 0,
         bf_total_eur: bf.valor_total || 0
       };
     }
 
-    function computeDemoRanking(fonte, ano, imposto, sede, cae, pme, startup, limit) {
+    function computeDemoRanking(fonte, ano, imposto, papel, sede, cae, pme, startup, limit) {
       const profiles = Object.values(demo?.profiles || {});
       const sedeNorm = sede ? normalize(sede) : "";
       const anoNum = ano ? Number(ano) : null;
@@ -1643,24 +2598,28 @@
           );
           return [regs.length, regs.reduce((s, r) => s + (Number(r.valor) || 0), 0)];
         }],
-        base: ["Soma contratual no Portal BASE (EUR)", (p, c) => {
-          if (!anoNum) return [c.base_hist_adjudicatario_count, c.base_hist_adjudicatario_eur];
-          const regs = (p.portal_base?.como_adjudicatario?.contratos || []).filter(r => Number(r.ano) === anoNum);
+        base: [`Soma contratual no Portal BASE — ${papel === "adjudicante" ? "Adjudicante" : "Adjudicatário"} (EUR)`, (p, c) => {
+          const isBuy = papel === "adjudicante";
+          if (!anoNum) return isBuy ? [c.base_hist_adjudicante_count, c.base_hist_adjudicante_eur] : [c.base_hist_adjudicatario_count, c.base_hist_adjudicatario_eur];
+          const bucket = isBuy ? p.portal_base?.como_adjudicante : p.portal_base?.como_adjudicatario;
+          const regs = (bucket?.contratos || []).filter(r => Number(r.ano) === anoNum);
           return [regs.length, regs.reduce((s, r) => s + (Number(r.preco_contratual) || 0), 0)];
         }],
-        "base-mod": ["Derrapagem líquida em modificações BASE (EUR)", (p, c) => {
-          if (!anoNum) return [c.base_mod_count, c.base_mod_delta_preco_eur];
-          const regs = (p.portal_base?.modificacoes?.registos || []).filter(r =>
-            String(r.data_modificacao || "").startsWith(String(anoNum))
-          );
-          return [regs.length, regs.reduce((s, r) => s + (Number(r.delta_preco) || 0), 0)];
+        "base-mod": ["Derrapagem líquida acumulada em modificações BASE — todos os papéis (EUR)", (_p, c) => {
+          // O snapshot de demonstração inclui apenas o agregado completo global (não desagregado por ano/papel)
+          if (anoNum) return [0, 0];
+          return [c.base_mod_count, c.base_mod_delta_preco_eur];
         }],
         "base-anuncios": ["Preço base acumulado em anúncios BASE (EUR)", (p, c) => {
           if (!anoNum) return [c.base_anuncios_count, c.base_anuncios_preco_base_eur];
           const regs = (p.portal_base?.anuncios?.registos || []).filter(r => Number(r.ano) === anoNum);
           return [regs.length, regs.reduce((s, r) => s + (Number(r.preco_base) || 0), 0)];
         }],
-        prr: ["Valor contratado PRR — Beneficiário Final (EUR)", (_p, c) => [c.prr_projetos_count, c.prr_beneficiario_final_eur]],
+        prr: [`Valor contratado PRR — ${papel || "Beneficiário Final"} (EUR)`, (p) => {
+          const target = papel || "Beneficiário Final";
+          const row = (p.prr?.totais_por_papel || []).find(r => r.papel === target);
+          return row ? [row.num_projetos, row.valor_contratado] : [0, 0];
+        }],
         pt2030: ["Fundo aprovado PT2030 (EUR)", (_p, c) => [c.pt2030_operacoes_count, c.pt2030_fundo_aprovado_eur]],
         pt2020: ["Quota proporcional estimada PT2020 (EUR)", (_p, c) => [c.pt2020_operacoes_count, c.pt2020_quota_estimada_eur]],
         "eu-fts": ["Montante contratado em Fundos UE — EU FTS (EUR)", (p, c) => {
@@ -1668,12 +2627,33 @@
           const regs = (p.eu_fts?.registos || []).filter(r => Number(r.ano) === anoNum);
           return [regs.length, regs.reduce((s, r) => s + (Number(r.montante_contratado ?? r.montante_estimado) || 0), 0)];
         }],
-        igf: ["Subvenções recebidas IGF (EUR)", (p, c) => {
+        igf: [papel === "concedidas" ? "Subvenções concedidas IGF (EUR)" : "Subvenções recebidas IGF (EUR)", (p, c) => {
+          if (papel === "concedidas") {
+            // O snapshot de demonstração inclui apenas o total histórico de concedidas (sem detalhe anual)
+            if (anoNum) return [0, 0];
+            return [c.igf_concedido_count, c.igf_concedido_eur];
+          }
           if (!anoNum) return [c.igf_recebido_count, c.igf_recebido_eur];
           const regs = (p.subvencoes?.recebidas || []).filter(r => Number(r.ano) === anoNum);
           return [regs.length, regs.reduce((s, r) => s + (Number(r.valor) || 0), 0)];
         }]
       };
+      if (fonte === "base-mod" && anoNum) {
+        return {
+          fonte,
+          metrica: "O filtro por ano em modificações BASE requer a API local (nifrs serve)",
+          entries: [],
+          emptyMessage: "O filtro por ano ou papel em modificações BASE requer a API local ligada (executa `nifrs serve`). Limpa o campo Ano para consultar o agregado completo da demonstração."
+        };
+      }
+      if (fonte === "igf" && papel === "concedidas" && anoNum) {
+        return {
+          fonte,
+          metrica: "O filtro por ano em subvenções IGF concedidas requer a API local (nifrs serve)",
+          entries: [],
+          emptyMessage: "O snapshot de demonstração não inclui detalhe anual para subvenções IGF concedidas. Limpa o campo Ano ou liga à API local (`nifrs serve`)."
+        };
+      }
       const [metrica, extract] = metrics[fonte] || metrics.bf;
       const entries = filtered.map(p => {
         const c = profileToCompact(p);
@@ -1693,7 +2673,8 @@
       const timer = setTimeout(() => controller.abort("timeout"), 12000);
       const fonte = $("rk-fonte").value;
       const ano = $("rk-ano").value.trim();
-      const imposto = $("rk-imposto").value;
+      const imposto = $("rk-imposto-wrap").hidden ? "" : $("rk-imposto").value;
+      const papel = $("rk-papel-wrap").hidden ? "" : $("rk-papel").value;
       const sede = $("rk-sede").value.trim();
       const cae = $("rk-cae").value.trim();
       const pme = $("rk-pme").value;
@@ -1704,11 +2685,12 @@
       try {
         let data;
         if (!state.live) {
-          data = computeDemoRanking(fonte, ano, imposto, sede, cae, pme, startup, limit);
+          data = computeDemoRanking(fonte, ano, imposto, papel, sede, cae, pme, startup, limit);
         } else {
           const qs = new URLSearchParams({ fonte, limit: String(limit) });
           if (ano) qs.set("ano", ano);
           if (imposto && fonte === "bf") qs.set("imposto", imposto);
+          if (papel) qs.set("papel", papel);
           if (sede) qs.set("sede", sede);
           if (cae) qs.set("cae", cae);
           if (pme) qs.set("pme", pme);
@@ -1716,23 +2698,23 @@
           data = await get("rankings?" + qs.toString(), controller.signal);
         }
         if (controller !== state.rkReq) return;
-        $("rk-meta").textContent = `${data.metrica} · ${num(data.entries.length)} entidade(s)`;
+        $("rk-meta").textContent = `${data.metrica} · ${intNum(data.entries.length)} entidade(s)`;
         if (!data.entries.length) {
-          $("rk-table").innerHTML = empty("Nenhuma entidade encontrada para os filtros selecionados.");
+          $("rk-table").innerHTML = empty(data.emptyMessage || "Nenhuma entidade encontrada para os filtros selecionados.");
           return;
         }
+        const maxVal = Math.max(...data.entries.map(e => Math.abs(e.valor_principal || 0)));
         $("rk-table").innerHTML = table(
           ["#", "NIF", "Entidade", "Registos", "Valor"],
           data.entries.map(e => [
-            `<code>${num(e.rank)}</code>`,
+            `<code>${intNum(e.rank)}</code>`,
             `<button class="link-btn mono" data-open-nif="${esc(e.nif)}">${esc(e.nif)}</button>`,
             `<button class="link-btn" data-open-nif="${esc(e.nif)}">${esc(e.nome_principal)}</button>` +
               `<small>${join([e.sede, e.cae && "CAE " + e.cae, e.is_startup && "Startup"])}</small>`,
-            num(e.registos),
-            eur(e.valor_principal)
+            intNum(e.registos),
+            barCell(eur(e.valor_principal), e.valor_principal, maxVal)
           ]),
-          [0, 3, 4],
-          "compact"
+          [0, 3, 4], { nowrap: [0, 1], wrap: [2], cardFull: [2] }
         );
       } catch (e) {
         if (controller !== state.rkReq) return;
@@ -1744,12 +2726,21 @@
         if (controller === state.rkReq) state.rkReq = null;
       }
     }
+    $("rk-fonte").onchange = () => { syncRankingFilters(); loadRankings(); };
+    $("rk-imposto").onchange = loadRankings;
+    $("rk-papel").onchange = loadRankings;
+    $("rk-pme").onchange = loadRankings;
+    $("rk-startup").onchange = loadRankings;
     $("rk-run").onclick = loadRankings;
+    for (const id of ["rk-ano", "rk-sede", "rk-cae", "rk-limit"]) {
+      $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); loadRankings(); } });
+    }
     $("rk-table").onclick = event => {
       const btn = event.target.closest("[data-open-nif]");
       if (btn) openEntityFromAnalytics(btn.dataset.openNif);
     };
 
+    // === Comparação ===
     function updateCompareBadge() {
       $("compare-badge").textContent = state.compareNifs.length ? `(${state.compareNifs.length})` : "";
       $("cmp-input").value = state.compareNifs.join(", ");
@@ -1790,7 +2781,7 @@
       state.compareNifs = [];
       renderCompareChips();
       $("cmp-error").hidden = true;
-      $("cmp-table").innerHTML = empty("Indica 2 a 10 NIFs para comparar lado-a-lado.");
+      $("cmp-table").innerHTML = empty("Indica 2 a 10 NIFs para comparar lado a lado.");
     };
     async function loadCompare() {
       state.cmpReq?.abort();
@@ -1827,23 +2818,38 @@
             : `<span class="mono">${esc(it.nif)}</span><small>Sem registo</small>`
         )];
         const val = (it, fn) => it.summary ? fn(it.summary) : "—";
+        const moneyRow = (label, eurFn, subFn) => {
+          const vals = items.map(it => it.summary ? Number(eurFn(it.summary) || 0) : null);
+          const positives = vals.filter(v => v != null && v > 0);
+          const maxV = positives.length >= 1 ? Math.max(...positives) : null;
+          const maxCount = maxV != null ? vals.filter(v => v === maxV).length : 0;
+          return [label, ...items.map((it, idx) => {
+            if (!it.summary) return "—";
+            const v = vals[idx];
+            const isMax = maxV != null && maxCount === 1 && v === maxV;
+            return {
+              html: `${eur(v)}<small>${subFn(it.summary)}</small>`,
+              extraClass: isMax ? "cmp-max" : ""
+            };
+          })];
+        };
         const metricRows = [
           ["Sede / CAE", ...items.map(it => val(it, s => join([s.sede, s.cae && "CAE " + s.cae]) || "—"))],
           ["PME / Startup / IRS", ...items.map(it => val(it, s => join([s.pme == null ? "" : (s.pme ? "PME" : "Não PME"), s.is_startup && "Startup", s.is_consignacao_irs && "Consignação IRS"]) || "—"))],
           ["GLEIF (LEI)", ...items.map(it => val(it, s => s.lei ? `<code>${esc(s.lei)}</code>` : "—"))],
-          ["PRR (Benef. Final)", ...items.map(it => val(it, s => `${eur(s.prr_beneficiario_final_eur)}<small>${num(s.prr_projetos_count)} proj.</small>`))],
-          ["PT2030 (Fundo aprovado)", ...items.map(it => val(it, s => `${eur(s.pt2030_fundo_aprovado_eur)}<small>${num(s.pt2030_operacoes_count)} op.</small>`))],
-          ["PT2020 (Quota estimada)", ...items.map(it => val(it, s => `${eur(s.pt2020_quota_estimada_eur)}<small>${num(s.pt2020_operacoes_count)} op.</small>`))],
-          ["Fundos UE (EU FTS)", ...items.map(it => val(it, s => `${eur(s.eu_fts_contratado_eur)}<small>${num(s.eu_fts_registos_count)} reg.</small>`))],
-          ["BASE (Adjudicatário)", ...items.map(it => val(it, s => `${eur(s.base_hist_adjudicatario_eur)}<small>${num(s.base_hist_adjudicatario_count)} contr.</small>`))],
-          ["BASE (Adjudicante)", ...items.map(it => val(it, s => `${eur(s.base_hist_adjudicante_eur)}<small>${num(s.base_hist_adjudicante_count)} contr.</small>`))],
-          ["BASE (Derrapagem mod.)", ...items.map(it => val(it, s => `${eur(s.base_mod_delta_preco_eur)}<small>${num(s.base_mod_count)} mod.</small>`))],
-          ["BASE (Anúncios)", ...items.map(it => val(it, s => `${eur(s.base_anuncios_preco_base_eur)}<small>${num(s.base_anuncios_count)} anún.</small>`))],
-          ["IGF (Recebido)", ...items.map(it => val(it, s => `${eur(s.igf_recebido_eur)}<small>${num(s.igf_recebido_count)} reg.</small>`))],
-          ["Benefícios Fiscais (AT)", ...items.map(it => val(it, s => `${eur(s.bf_total_eur)}<small>${num(s.bf_registos_count)} reg.</small>`))]
+          moneyRow("PRR (Benef. Final)", s => s.prr_beneficiario_final_eur, s => `${intNum(s.prr_projetos_count)} proj.`),
+          moneyRow("PT2030 (Fundo aprovado)", s => s.pt2030_fundo_aprovado_eur, s => `${intNum(s.pt2030_operacoes_count)} op.`),
+          moneyRow("PT2020 (Quota estimada)", s => s.pt2020_quota_estimada_eur, s => `${intNum(s.pt2020_operacoes_count)} op.`),
+          moneyRow("Fundos UE (EU FTS)", s => s.eu_fts_contratado_eur, s => `${intNum(s.eu_fts_registos_count)} reg.`),
+          moneyRow("BASE (Adjudicatário)", s => s.base_hist_adjudicatario_eur, s => `${intNum(s.base_hist_adjudicatario_count)} contr.`),
+          moneyRow("BASE (Adjudicante)", s => s.base_hist_adjudicante_eur, s => `${intNum(s.base_hist_adjudicante_count)} contr.`),
+          moneyRow("BASE (Derrapagem mod.)", s => s.base_mod_delta_preco_eur, s => `${intNum(s.base_mod_count)} mod.`),
+          moneyRow("BASE (Anúncios)", s => s.base_anuncios_preco_base_eur, s => `${intNum(s.base_anuncios_count)} anún.`),
+          moneyRow("IGF (Recebido)", s => s.igf_recebido_eur, s => `${intNum(s.igf_recebido_count)} reg.`),
+          moneyRow("Benefícios Fiscais (AT)", s => s.bf_total_eur, s => `${intNum(s.bf_registos_count)} reg.`)
         ];
         const numericCols = items.map((_, i) => i + 1);
-        $("cmp-table").innerHTML = table(headers, metricRows, numericCols, "compare-table", labels);
+        $("cmp-table").innerHTML = table(headers, metricRows, numericCols, { type: "compare-table", labels });
       } catch (e) {
         if (controller !== state.cmpReq) return;
         $("cmp-table").innerHTML = "";
@@ -1855,23 +2861,27 @@
       }
     }
     $("cmp-run").onclick = loadCompare;
+    $("cmp-input").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); loadCompare(); } });
     $("cmp-table").onclick = event => {
       const btn = event.target.closest("[data-open-nif]");
       if (btn) openEntityFromAnalytics(btn.dataset.openNif);
     };
     updateCompareBadge();
 
+    // === Setores & Concelhos ===
     function renderCohortTotalsBlock(t) {
-      return values([
-        ["Entidades", `${num(t.total_entidades)} (PME: ${num(t.entidades_pme)} · Startups: ${num(t.entidades_startup)} · IRS: ${num(t.entidades_consignacao_irs)} · LEI: ${num(t.entidades_gleif)})`],
-        ["Portal BASE (Adjudicatário)", `${eur(t.base_adjudicatario_eur)} (${num(t.base_adjudicatario_contratos)} contr.)`],
-        ["Portal BASE (Adjudicante)", `${eur(t.base_adjudicante_eur)} (${num(t.base_adjudicante_contratos)} contr.)`],
-        ["PRR (Benef. Final)", `${eur(t.prr_contratado_eur)} (${num(t.prr_entidades)} ent.)`],
-        ["PT2030 (Fundo aprovado)", `${eur(t.pt2030_fundo_aprovado_eur)} (${num(t.pt2030_entidades)} ent.)`],
-        ["PT2020 / MAR2020 (Quota est.)", `${eur(t.pt2020_quota_estimada_eur)} (${num(t.pt2020_entidades)} ent.)`],
-        ["Fundos UE (EU FTS)", `${eur(t.eu_fts_contratado_eur)} (${num(t.eu_fts_entidades)} ent.)`],
-        ["Benefícios Fiscais (AT)", `${eur(t.bf_total_eur)} (${num(t.bf_entidades)} ent.)`],
-        ["Subvenções IGF (Recebidas)", `${eur(t.igf_recebido_eur)} (${num(t.igf_entidades)} ent.)`]
+      return kpiGrid([
+        { label: "Entidades no universo", value: intNum(t.total_entidades),
+          sub: `PME ${intNum(t.entidades_pme)} · Startups ${intNum(t.entidades_startup)} · IRS ${intNum(t.entidades_consignacao_irs)} · LEI ${intNum(t.entidades_gleif)}`,
+          tone: "accent", wide: true },
+        { label: "BASE · Adjudicatário", value: compactEur(t.base_adjudicatario_eur), sub: `${intNum(t.base_adjudicatario_contratos)} contratos`, tone: "blue" },
+        { label: "BASE · Adjudicante", value: compactEur(t.base_adjudicante_eur), sub: `${intNum(t.base_adjudicante_contratos)} contratos`, tone: "blue" },
+        { label: "PRR (Benef. Final)", value: compactEur(t.prr_contratado_eur), sub: `${intNum(t.prr_entidades)} entidades` },
+        { label: "PT2030 (Fundo aprovado)", value: compactEur(t.pt2030_fundo_aprovado_eur), sub: `${intNum(t.pt2030_entidades)} entidades` },
+        { label: "PT2020 / MAR2020", value: compactEur(t.pt2020_quota_estimada_eur), sub: `${intNum(t.pt2020_entidades)} entidades` },
+        { label: "Fundos UE (EU FTS)", value: compactEur(t.eu_fts_contratado_eur), sub: `${intNum(t.eu_fts_entidades)} entidades` },
+        { label: "Benefícios Fiscais (AT)", value: compactEur(t.bf_total_eur), sub: `${intNum(t.bf_entidades)} entidades`, tone: "amber" },
+        { label: "Subvenções IGF", value: compactEur(t.igf_recebido_eur), sub: `${intNum(t.igf_entidades)} entidades` }
       ]);
     }
 
@@ -1902,16 +2912,13 @@
               cur.base_adjudicatario_eur += Number(p.portal_base?.resumo_historico?.tot_valor_adjudicatario || 0);
               byDiv.set(div, cur);
             }
-            const list = [...byDiv.values()]
-              .sort((a, b) => b.total_entidades - a.total_entidades)
-              .slice(0, top);
+            const list = [...byDiv.values()].sort((a, b) => b.total_entidades - a.total_entidades).slice(0, top);
             $("agg-meta").textContent = "Modo demonstração (liga a `nifrs serve` para análise integral das 348k entidades)";
             $("agg-body").innerHTML = list.length
               ? table(
                   ["CAE", "Setor", "Entidades", "BASE Adjudicatário"],
-                  list.map(s => [`<code>${esc(s.cae_divisao)}</code>`, esc(s.designacao), num(s.total_entidades), eur(s.base_adjudicatario_eur)]),
-                  [2, 3],
-                  "compact"
+                  list.map(s => [`<code>${esc(s.cae_divisao)}</code>`, esc(s.designacao), intNum(s.total_entidades), eur(s.base_adjudicatario_eur)]),
+                  [2, 3], { nowrap: [0], wrap: [1], cardFull: [1] }
                 )
               : empty("Nenhum setor encontrado nos perfis de demonstração para esse filtro.");
           } else {
@@ -1927,16 +2934,13 @@
               cur.base_adjudicatario_eur += Number(p.portal_base?.resumo_historico?.tot_valor_adjudicatario || 0);
               bySede.set(k, cur);
             }
-            const list = [...bySede.values()]
-              .sort((a, b) => b.total_entidades - a.total_entidades)
-              .slice(0, top);
+            const list = [...bySede.values()].sort((a, b) => b.total_entidades - a.total_entidades).slice(0, top);
             $("agg-meta").textContent = "Modo demonstração (liga a `nifrs serve` para análise integral dos 308 concelhos)";
             $("agg-body").innerHTML = list.length
               ? table(
                   ["Concelho / Sede", "Entidades", "BASE Adjudicatário"],
-                  list.map(r => [esc(r.sede), num(r.total_entidades), eur(r.base_adjudicatario_eur)]),
-                  [1, 2],
-                  "compact"
+                  list.map(r => [esc(r.sede), intNum(r.total_entidades), eur(r.base_adjudicatario_eur)]),
+                  [1, 2], { cardFull: [0] }
                 )
               : empty("Nenhum concelho encontrado nos perfis de demonstração para esse filtro.");
           }
@@ -1947,31 +2951,30 @@
           const list = await get(ep, controller.signal);
           if (controller !== state.aggReq) return;
           $("agg-meta").textContent = kind === "sector"
-            ? `Top ${num(list.length)} divisões CAE — clica num código para abrir o detalhe do setor`
-            : `Top ${num(list.length)} concelhos/sedes — clica num nome para abrir o detalhe territorial`;
+            ? `Top ${intNum(list.length)} divisões CAE — clica num código para abrir o detalhe do setor`
+            : `Top ${intNum(list.length)} concelhos/sedes — clica num nome para abrir o detalhe territorial`;
+          const maxBase = Math.max(...list.map(x => x.base_adjudicatario_eur || 0));
           $("agg-body").innerHTML = kind === "sector"
             ? table(
                 ["CAE", "Designação", "Entidades", "PME", "BASE Adjudicatário"],
                 list.map(s => [
                   `<button class="link-btn mono" data-agg-drill="sector:${esc(s.cae_divisao)}">${esc(s.cae_divisao)}</button>`,
                   `<button class="link-btn" data-agg-drill="sector:${esc(s.cae_divisao)}">${esc(s.designacao)}</button>`,
-                  num(s.total_entidades),
-                  num(s.entidades_pme),
-                  eur(s.base_adjudicatario_eur)
+                  intNum(s.total_entidades),
+                  intNum(s.entidades_pme),
+                  barCell(eur(s.base_adjudicatario_eur), s.base_adjudicatario_eur, maxBase)
                 ]),
-                [2, 3, 4],
-                "compact"
+                [2, 3, 4], { nowrap: [0], wrap: [1], cardFull: [1] }
               )
             : table(
                 ["Concelho / Sede", "Entidades", "PME", "BASE Adjudicatário"],
                 list.map(r => [
                   `<button class="link-btn" data-agg-drill="region:${esc(r.sede)}">${esc(r.sede)}</button>`,
-                  num(r.total_entidades),
-                  num(r.entidades_pme),
-                  eur(r.base_adjudicatario_eur)
+                  intNum(r.total_entidades),
+                  intNum(r.entidades_pme),
+                  barCell(eur(r.base_adjudicatario_eur), r.base_adjudicatario_eur, maxBase)
                 ]),
-                [1, 2, 3],
-                "compact"
+                [1, 2, 3], { cardFull: [0] }
               );
           return;
         }
@@ -1985,26 +2988,17 @@
           $("agg-meta").textContent = `Setor CAE ${data.cae_prefixo} — ${data.designacao_divisao}`;
           out += renderCohortTotalsBlock(data.totais);
           if (data.benchmark_setor) {
-            const bm = data.benchmark_setor;
-            const s = bm.setor || {};
-            out += `<h3>Benchmark Oficial do Setor (Banco de Portugal · ${esc(bm.ano)} · ${esc(bm.setor_nome)})</h3>` + values([
-              ["Margem EBITDA", percent(s.margem_ebitda_pct)],
-              ["Autonomia financeira", percent(s.autonomia_financeira_pct)],
-              ["ROE", percent(s.rendibilidade_cp_pct)],
-              ["Endividamento", percent(s.endividamento_pct)],
-              ["VN médio / empresa", eur(s.volume_negocios_medio_eur)],
-              ["Empresas no setor (BdP)", num(s.num_empresas)]
-            ]);
+            out += renderBenchmarkBlock(data.benchmark_setor);
           }
           if (data.top_sedes?.length) {
+            const maxCnt = Math.max(...data.top_sedes.map(b => b.contagem || 0));
             out += `<h3>Principais Concelhos no Setor</h3>` + table(
               ["Sede / Concelho", "Entidades"],
               data.top_sedes.map(b => [
                 `<button class="link-btn" data-agg-drill="region:${esc(b.designacao)}">${esc(b.designacao)}</button>`,
-                num(b.contagem)
+                barCell(intNum(b.contagem), b.contagem, maxCnt)
               ]),
-              [1],
-              "compact"
+              [1], { cardFull: [0] }
             );
           }
         } else {
@@ -2013,30 +3007,28 @@
           if (data.financas_municipais?.ultimo) {
             const fm = data.financas_municipais;
             const u = fm.ultimo;
-            out += `<h3>Finanças Municipais (INE · ${esc(fm.municipio_nome)} · ${esc(fm.ultimo_ano)})</h3>` + values([
-              ["Receitas totais", eur(u.receitas_total_eur)],
-              ["Despesas totais", eur(u.despesas_total_eur)],
-              ["Receitas próprias", percent(u.receitas_proprias_pct)],
-              ["Despesas com pessoal", percent(u.despesas_pessoal_pct)],
-              ["Rácio rec./desp. não fin.", percent(u.racio_rec_desp_nf_pct)],
-              ["Receita / habitante", eur(u.receita_nf_por_habitante_eur)]
-            ]);
+            out += `<h3>Finanças Municipais (INE · ${esc(fm.municipio_nome)} · ${esc(fm.ultimo_ano)})</h3>` + kpiGrid([
+              { label: "Receitas totais", value: compactEur(u.receitas_total_eur), title: eur(u.receitas_total_eur), sub: [eur(u.receitas_total_eur), u.receitas_proprias_pct != null && `Rec. próprias ${percent(u.receitas_proprias_pct)}`].filter(Boolean).join(" · "), tone: "accent" },
+              { label: "Despesas totais", value: compactEur(u.despesas_total_eur), title: eur(u.despesas_total_eur), sub: [eur(u.despesas_total_eur), u.despesas_pessoal_pct != null && `Pessoal ${percent(u.despesas_pessoal_pct)}`].filter(Boolean).join(" · "), tone: "amber" },
+              { label: "Rec. / Desp. não fin.", value: percent(u.racio_rec_desp_nf_pct), tone: "blue" },
+              { label: "Receita NF / habitante", value: eur(u.receita_nf_por_habitante_eur), sub: `DICO ${fm.dico}` }
+            ]) + renderMunicipalCharts(fm);
           }
           if (data.top_caes?.length) {
+            const maxCnt = Math.max(...data.top_caes.map(b => b.contagem || 0));
             out += `<h3>Principais Divisões CAE no Concelho</h3>` + table(
               ["CAE", "Setor", "Entidades"],
               data.top_caes.map(b => [
                 `<button class="link-btn mono" data-agg-drill="sector:${esc(b.chave)}">${esc(b.chave)}</button>`,
                 esc(b.designacao),
-                num(b.contagem)
+                barCell(intNum(b.contagem), b.contagem, maxCnt)
               ]),
-              [2],
-              "compact"
+              [2], { nowrap: [0], wrap: [1], cardFull: [1] }
             );
           }
         }
         if (data.top_entidades?.length) {
-          out += `<h3>Principais Entidades (${num(data.top_entidades.length)})</h3>` + table(
+          out += `<h3>Principais Entidades (${intNum(data.top_entidades.length)})</h3>` + table(
             ["NIF", "Entidade", "BASE Adjudicatário", "PRR", "Benefícios Fiscais"],
             data.top_entidades.map(e => [
               `<button class="link-btn mono" data-open-nif="${esc(e.nif)}">${esc(e.nif)}</button>`,
@@ -2046,8 +3038,7 @@
               eur(e.prr_beneficiario_final_eur),
               eur(e.bf_total_eur)
             ]),
-            [2, 3, 4],
-            "compact"
+            [2, 3, 4], { nowrap: [0], wrap: [1], cardFull: [1] }
           );
         }
         $("agg-body").innerHTML = out || empty("Sem entidades para os critérios indicados.");
@@ -2061,6 +3052,7 @@
         if (controller === state.aggReq) state.aggReq = null;
       }
     }
+    $("agg-kind").onchange = () => { $("agg-query").value = ""; loadAggregates(true); };
     $("agg-run").onclick = () => loadAggregates(false);
     $("agg-list").onclick = () => { $("agg-query").value = ""; loadAggregates(true); };
     $("agg-query").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); loadAggregates(false); } });
