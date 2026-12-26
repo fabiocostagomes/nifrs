@@ -77,7 +77,7 @@ enum Commands {
         /// Incluir apenas empresas com Estatuto Startup Portugal
         #[arg(long)]
         startup: bool,
-        /// Filtrar por presença numa fonte oficial (prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup)
+        /// Filtrar por presença numa fonte oficial (prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao)
         #[arg(long)]
         fonte: Option<String>,
         /// Número máximo de resultados
@@ -98,11 +98,11 @@ enum Commands {
         #[arg(long, default_value = "csv")]
         format: String,
     },
-    /// Rankings agregados por fonte oficial (bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf)
+    /// Rankings agregados por fonte oficial (bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, eu-fts, igf)
     Top {
-        /// Fonte a agregar: bf | base | base-mod | base-anuncios | prr | pt2030 | pt2020 | igf
+        /// Fonte a agregar: bf | base | base-mod | base-anuncios | prr | pt2030 | pt2020 | eu-fts | igf
         fonte: String,
-        /// Filtrar por ano (aplicável a bf, base, base-mod, igf)
+        /// Filtrar por ano (aplicável a bf, base, base-mod, base-anuncios, eu-fts, igf)
         #[arg(long)]
         ano: Option<i64>,
         /// Filtrar por imposto em Benefícios Fiscais (IRC, IEC, ISV, IMT, IS, IUC, IVA, IMI)
@@ -158,6 +158,12 @@ enum Commands {
         /// Anos de Benefícios Fiscais da AT separados por vírgula (suporta 2015–2025; predefinido: 2019–2025)
         #[arg(long, value_delimiter = ',', default_values_t = vec![2019, 2020, 2021, 2022, 2023, 2024, 2025])]
         bf_years: Vec<u16>,
+        /// Anos do EU Financial Transparency System (FTS) separados por vírgula (suporta 2007–2025; predefinido: 2019–2025)
+        #[arg(long, value_delimiter = ',', default_values_t = vec![2019, 2020, 2021, 2022, 2023, 2024, 2025])]
+        eu_fts_years: Vec<u16>,
+        /// Anos da listagem AT de Consignação IRS/IVA separados por vírgula (suporta 2015–2025; predefinido: 2015–2025)
+        #[arg(long, value_delimiter = ',', default_values_t = vec![2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025])]
+        consignacao_years: Vec<u16>,
         /// Exclui datasets marcados como `notspecified` na API do dados.gov.pt
         #[arg(long)]
         only_explicit_licenses: bool,
@@ -234,6 +240,8 @@ fn main() -> ExitCode {
             base_years,
             igf_years,
             bf_years,
+            eu_fts_years,
+            consignacao_years,
             only_explicit_licenses,
             bundle_dir,
         }) => {
@@ -245,6 +253,8 @@ fn main() -> ExitCode {
                 base_years,
                 igf_years,
                 bf_years,
+                eu_fts_years,
+                consignacao_years,
                 only_explicit_licenses,
             };
             cmd_build(&opts, bundle_dir, cli.json)
@@ -343,7 +353,7 @@ fn cmd_search(
     let parsed_fonte = match fonte {
         Some(raw) => Some(SearchSourceFilter::parse(&raw).ok_or_else(|| {
             nifrs_core::error::NifrsError::Other(format!(
-                "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup"
+                "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao"
             ))
         })?),
         None => None,
@@ -589,7 +599,7 @@ fn cmd_top(
 ) -> nifrs_core::error::Result<()> {
     let source = RankingSource::parse(fonte).ok_or_else(|| {
         nifrs_core::error::NifrsError::Other(format!(
-            "Fonte desconhecida '{fonte}'. Valores válidos: bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf"
+            "Fonte desconhecida '{fonte}'. Valores válidos: bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, eu-fts, igf"
         ))
     })?;
     let db = Database::open_readonly(db_path)?;

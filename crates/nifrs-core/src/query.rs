@@ -79,9 +79,11 @@ impl Database {
 
         let nomes_alternativos = self.load_alt_names(&nif, &nome_principal)?;
         let startup = self.load_startup(&nif)?;
+        let consignacao_irs = self.load_consignacao_irs(&nif)?;
         let pt2030 = self.load_pt2030(&nif, limit)?;
         let pt2020 = self.load_pt2020(&nif, limit)?;
         let prr = self.load_prr(&nif, limit)?;
+        let eu_fts = self.load_eu_fts(&nif, limit)?;
         let portal_base = self.load_base(&nif, limit)?;
         let subvencoes = self.load_subvencoes(&nif, limit)?;
         let beneficios_fiscais = self.load_beneficios_fiscais(&nif, limit)?;
@@ -103,9 +105,11 @@ impl Database {
             pme: pme_i.map(|v| v != 0),
             pais,
             startup,
+            consignacao_irs,
             pt2030,
             pt2020,
             prr,
+            eu_fts,
             portal_base,
             subvencoes,
             beneficios_fiscais,
@@ -567,6 +571,49 @@ impl Database {
             }
         }
 
+        // 4. EU FTS (co-beneficiários portugueses no mesmo compromisso legal LC)
+        if self.table_exists("eu_fts_grants")? {
+            let mut stmt = self.conn.prepare(
+                r#"
+                WITH shared AS (
+                    SELECT DISTINCT f1.ref_compromisso_legal, f2.nif AS partner_nif
+                    FROM eu_fts_grants f1
+                    JOIN eu_fts_grants f2
+                      ON f2.ref_compromisso_legal = f1.ref_compromisso_legal
+                     AND f2.nif != ?1
+                    WHERE f1.nif = ?1
+                      AND f1.ref_compromisso_legal IS NOT NULL
+                      AND f1.ref_compromisso_legal != ''
+                      AND f1.ref_compromisso_legal != '-'
+                )
+                SELECT s.partner_nif,
+                       COALESCE(e.nome_principal, s.partner_nif),
+                       COUNT(*),
+                       COALESCE(SUM((
+                           SELECT MAX(COALESCE(g.compromisso_total, g.montante_contratado, 0.0))
+                           FROM eu_fts_grants g
+                           WHERE g.ref_compromisso_legal = s.ref_compromisso_legal
+                       )), 0.0)
+                FROM shared s
+                LEFT JOIN entidades e ON e.nif = s.partner_nif
+                GROUP BY s.partner_nif
+                "#,
+            )?;
+            let rows = stmt
+                .query_map([nif], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)? as u64,
+                        r.get::<_, f64>(3)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            for (pn, nome, cnt, val) in rows {
+                merge(pn, nome, cnt, val, "EU FTS");
+            }
+        }
+
         let mut list: Vec<PartnerSummary> = map
             .into_iter()
             .map(|(partner_nif, acc)| PartnerSummary {
@@ -732,12 +779,34 @@ impl Database {
                 SearchSourceFilter::Startup => {
                     conds.push("EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)".to_string());
                 }
+                SearchSourceFilter::EuFts => {
+                    if !self.table_exists("eu_fts_grants")? {
+                        return Ok(Vec::new());
+                    }
+                    conds.push(
+                        "EXISTS(SELECT 1 FROM eu_fts_grants f WHERE f.nif = e.nif)".to_string(),
+                    );
+                }
+                SearchSourceFilter::Consignacao => {
+                    if !self.table_exists("at_consignacao")? {
+                        return Ok(Vec::new());
+                    }
+                    conds.push(
+                        "EXISTS(SELECT 1 FROM at_consignacao ac WHERE ac.nif = e.nif)".to_string(),
+                    );
+                }
             }
         }
 
         if trimmed.is_empty() && conds.is_empty() {
             return Ok(Vec::new());
         }
+
+        let consig_expr = if self.table_exists("at_consignacao")? {
+            "EXISTS(SELECT 1 FROM at_consignacao ac WHERE ac.nif = e.nif)"
+        } else {
+            "0"
+        };
 
         // Se o utilizador passou um NIF válido, devolve correspondência direta (respeitando filtros ativos)
         if !trimmed.is_empty()
@@ -750,7 +819,8 @@ impl Database {
             let sql = format!(
                 r#"
                 SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae,
-                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)
+                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                       {consig_expr}
                 FROM entidades e
                 {}
                 LIMIT 1
@@ -767,6 +837,7 @@ impl Database {
                         sede: r.get(3)?,
                         cae: r.get(4)?,
                         is_startup: r.get::<_, i64>(5)? != 0,
+                        is_consignacao_irs: r.get::<_, i64>(6)? != 0,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -787,7 +858,8 @@ impl Database {
             format!(
                 r#"
                 SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae,
-                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)
+                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                       {consig_expr}
                 FROM entidades_fts f
                 JOIN entidades e ON e.nif = f.nif
                 {}
@@ -802,7 +874,8 @@ impl Database {
             format!(
                 r#"
                 SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae,
-                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)
+                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                       {consig_expr}
                 FROM entidades e
                 {}
                 ORDER BY e.nome_principal ASC
@@ -822,6 +895,7 @@ impl Database {
                     sede: r.get(3)?,
                     cae: r.get(4)?,
                     is_startup: r.get::<_, i64>(5)? != 0,
+                    is_consignacao_irs: r.get::<_, i64>(6)? != 0,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -963,6 +1037,33 @@ impl Database {
                 (0, 0.0)
             };
 
+        let (eu_fts_registos_count, eu_fts_contratado_eur, eu_fts_consumido_eur): (i64, f64, f64) =
+            if self.table_exists("eu_fts_grants")? {
+                self.conn.query_row(
+                    r#"
+                    SELECT COUNT(*),
+                           COALESCE(SUM(COALESCE(montante_contratado, montante_estimado, 0.0)), 0.0),
+                           COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0)
+                    FROM eu_fts_grants
+                    WHERE nif = ?1
+                    "#,
+                    [nif],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )?
+            } else {
+                (0, 0.0, 0.0)
+            };
+
+        let is_consignacao_irs = if self.table_exists("at_consignacao")? {
+            self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM at_consignacao WHERE nif = ?1)",
+                [nif],
+                |r| r.get::<_, i64>(0),
+            )? != 0
+        } else {
+            false
+        };
+
         Ok(Some(EntityCompactSummary {
             nif: nif.to_string(),
             kind: EntityKind::from_db_str(&kind_str),
@@ -971,12 +1072,16 @@ impl Database {
             cae,
             pme: pme_i.map(|v| v != 0),
             is_startup,
+            is_consignacao_irs,
             prr_projetos_count: prr_projetos_count as u64,
             prr_beneficiario_final_eur,
             pt2030_operacoes_count: pt2030_operacoes_count as u64,
             pt2030_fundo_aprovado_eur,
             pt2020_operacoes_count: pt2020_operacoes_count as u64,
             pt2020_quota_estimada_eur,
+            eu_fts_registos_count: eu_fts_registos_count as u64,
+            eu_fts_contratado_eur,
+            eu_fts_consumido_eur,
             base_hist_adjudicatario_count: base_hist_adjudicatario_count as u64,
             base_hist_adjudicatario_eur,
             base_hist_adjudicante_count: base_hist_adjudicante_count as u64,
@@ -1152,6 +1257,156 @@ impl Database {
                 },
             )
             .optional()?)
+    }
+
+    fn load_consignacao_irs(&self, nif: &str) -> Result<Option<ConsignacaoIrsInfo>> {
+        if !self.table_exists("at_consignacao")? {
+            return Ok(None);
+        }
+
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT ano, designacao, localidade, data_lista
+            FROM at_consignacao
+            WHERE nif = ?1
+            ORDER BY ano DESC
+            "#,
+        )?;
+        let rows: Vec<(i64, String, Option<String>, Option<String>)> = stmt
+            .query_map([nif], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let Some((ultimo_ano, designacao, localidade, ultima_atualizacao)) = rows.first().cloned()
+        else {
+            return Ok(None);
+        };
+
+        let max_db_ano: Option<i64> =
+            self.conn
+                .query_row("SELECT MAX(ano) FROM at_consignacao", [], |r| r.get(0))?;
+        let ativo_ultimo_ano_disponivel = max_db_ano.is_some_and(|m| ultimo_ano >= m);
+        let anos_autorizados = rows.into_iter().map(|(a, _, _, _)| a).collect();
+
+        Ok(Some(ConsignacaoIrsInfo {
+            designacao,
+            localidade,
+            anos_autorizados,
+            ultimo_ano,
+            ativo_ultimo_ano_disponivel,
+            ultima_atualizacao,
+        }))
+    }
+
+    fn load_eu_fts(&self, nif: &str, limit: usize) -> Result<EuFtsSummary> {
+        if !self.table_exists("eu_fts_grants")? {
+            return Ok(EuFtsSummary::default());
+        }
+
+        let (total_registos, total_projetos, montante_contratado_total, montante_consumido_total): (
+            i64,
+            i64,
+            f64,
+            f64,
+        ) = self.conn.query_row(
+            r#"
+            SELECT COUNT(*),
+                   COUNT(DISTINCT COALESCE(NULLIF(project_id, ''), NULLIF(ref_compromisso_legal, ''), CAST(id AS TEXT))),
+                   COALESCE(SUM(COALESCE(montante_contratado, montante_estimado, 0.0)), 0.0),
+                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0)
+            FROM eu_fts_grants
+            WHERE nif = ?1
+            "#,
+            [nif],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+
+        if total_registos == 0 {
+            return Ok(EuFtsSummary::default());
+        }
+
+        let mut stmt_anos = self
+            .conn
+            .prepare("SELECT DISTINCT ano FROM eu_fts_grants WHERE nif = ?1 ORDER BY ano DESC")?;
+        let anos_abrangidos = stmt_anos
+            .query_map([nif], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<i64>, _>>()?;
+
+        let mut stmt_prog = self.conn.prepare(
+            r#"
+            SELECT COALESCE(programa, 'Outro'),
+                   COUNT(*),
+                   COALESCE(SUM(COALESCE(montante_contratado, montante_estimado, 0.0)), 0.0),
+                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0)
+            FROM eu_fts_grants
+            WHERE nif = ?1
+            GROUP BY COALESCE(programa, 'Outro')
+            ORDER BY COALESCE(SUM(COALESCE(montante_contratado, montante_estimado, 0.0)), 0.0) DESC, COUNT(*) DESC
+            LIMIT 15
+            "#,
+        )?;
+        let totais_por_programa = stmt_prog
+            .query_map([nif], |r| {
+                Ok(EuFtsProgramaTotal {
+                    programa: r.get(0)?,
+                    num_registos: r.get::<_, i64>(1)? as u64,
+                    montante_contratado: r.get(2)?,
+                    montante_consumido: r.get(3)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let mut stmt_items = self.conn.prepare(
+            r#"
+            SELECT ano, ref_compromisso_legal, programa, departamento, tipo_contrato,
+                   tipo_gestao, tipo_beneficiario, nfpo, ngo, coordenador,
+                   call_id, project_id, acronimo, assunto, data_inicio, data_fim,
+                   montante_contratado, montante_estimado, montante_consumido,
+                   morada, cidade, codigo_postal, nuts2
+            FROM eu_fts_grants
+            WHERE nif = ?1
+            ORDER BY ano DESC, COALESCE(montante_contratado, montante_estimado, 0.0) DESC
+            LIMIT ?2
+            "#,
+        )?;
+        let registos = stmt_items
+            .query_map(params![nif, limit as i64], |r| {
+                Ok(EuFtsGrantItem {
+                    ano: r.get(0)?,
+                    ref_compromisso_legal: r.get(1)?,
+                    programa: r.get(2)?,
+                    departamento: r.get(3)?,
+                    tipo_contrato: r.get(4)?,
+                    tipo_gestao: r.get(5)?,
+                    tipo_beneficiario: r.get(6)?,
+                    nfpo: r.get::<_, Option<i64>>(7)?.map(|v| v != 0),
+                    ngo: r.get::<_, Option<i64>>(8)?.map(|v| v != 0),
+                    coordenador: r.get::<_, Option<i64>>(9)?.map(|v| v != 0),
+                    call_id: r.get(10)?,
+                    project_id: r.get(11)?,
+                    acronimo: r.get(12)?,
+                    assunto: r.get(13)?,
+                    data_inicio: r.get(14)?,
+                    data_fim: r.get(15)?,
+                    montante_contratado: r.get(16)?,
+                    montante_estimado: r.get(17)?,
+                    montante_consumido: r.get(18)?,
+                    morada: r.get(19)?,
+                    cidade: r.get(20)?,
+                    codigo_postal: r.get(21)?,
+                    nuts2: r.get(22)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        Ok(EuFtsSummary {
+            total_registos: total_registos as u64,
+            total_projetos_distintos: total_projetos as u64,
+            montante_contratado_total,
+            montante_consumido_total,
+            anos_abrangidos,
+            totais_por_programa,
+            registos,
+        })
     }
 
     fn load_pt2030(&self, nif: &str, limit: usize) -> Result<Pt2030Summary> {
@@ -2293,6 +2548,42 @@ impl Database {
                     "Preço base acumulado em anúncios BASE (EUR)",
                 )
             }
+            RankingSource::EuFts => {
+                if !self.table_exists("eu_fts_grants")? {
+                    return Ok(RankingResult {
+                        fonte: filter.source.as_str().to_string(),
+                        metrica: "Montante contratado em Fundos UE diretos — EU FTS (EUR)"
+                            .to_string(),
+                        entries: Vec::new(),
+                    });
+                }
+                let mut conds = ent_conds;
+                if let Some(ano) = filter.ano {
+                    params_vec.push(rusqlite::types::Value::Integer(ano));
+                    conds.push(format!("f.ano = ?{}", params_vec.len()));
+                }
+                let where_clause = join_where(&conds);
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                let lim_idx = params_vec.len();
+                (
+                    format!(
+                        r#"
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups st WHERE st.nif = e.nif),
+                               COUNT(*),
+                               COALESCE(SUM(COALESCE(f.montante_contratado, f.montante_estimado, 0.0)), 0.0),
+                               COALESCE(SUM(COALESCE(f.montante_consumido, 0.0)), 0.0)
+                        FROM eu_fts_grants f
+                        JOIN entidades e ON e.nif = f.nif
+                        {where_clause}
+                        GROUP BY e.nif
+                        ORDER BY 9 DESC, COUNT(*) DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    ),
+                    "Montante contratado em Fundos UE diretos — EU FTS (EUR)",
+                )
+            }
         };
 
         let mut stmt = self.conn.prepare(&sql)?;
@@ -2434,6 +2725,8 @@ pub struct SearchHit {
     pub sede: Option<String>,
     pub cae: Option<String>,
     pub is_startup: bool,
+    #[serde(default)]
+    pub is_consignacao_irs: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2447,9 +2740,13 @@ pub struct EntityProfile {
     pub pme: Option<bool>,
     pub pais: Option<String>,
     pub startup: Option<StartupInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consignacao_irs: Option<ConsignacaoIrsInfo>,
     pub pt2030: Pt2030Summary,
     pub pt2020: Pt2020Summary,
     pub prr: PrrSummary,
+    #[serde(default)]
+    pub eu_fts: EuFtsSummary,
     pub portal_base: PortalBaseSummary,
     pub subvencoes: SubvencoesSummary,
     #[serde(default)]
@@ -2543,6 +2840,86 @@ pub struct StartupInfo {
     pub firma: String,
     pub estatuto: String,
     pub file_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConsignacaoIrsInfo {
+    pub designacao: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub localidade: Option<String>,
+    pub anos_autorizados: Vec<i64>,
+    pub ultimo_ano: i64,
+    pub ativo_ultimo_ano_disponivel: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultima_atualizacao: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EuFtsSummary {
+    pub total_registos: u64,
+    pub total_projetos_distintos: u64,
+    pub montante_contratado_total: f64,
+    pub montante_consumido_total: f64,
+    pub anos_abrangidos: Vec<i64>,
+    pub totais_por_programa: Vec<EuFtsProgramaTotal>,
+    pub registos: Vec<EuFtsGrantItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EuFtsProgramaTotal {
+    pub programa: String,
+    pub num_registos: u64,
+    pub montante_contratado: f64,
+    pub montante_consumido: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EuFtsGrantItem {
+    pub ano: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ref_compromisso_legal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub programa: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub departamento: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tipo_contrato: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tipo_gestao: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tipo_beneficiario: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nfpo: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ngo: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordenador: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acronimo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assunto: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_inicio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_fim: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub montante_contratado: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub montante_estimado: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub montante_consumido: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub morada: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cidade: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codigo_postal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nuts2: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2920,12 +3297,14 @@ pub enum SearchSourceFilter {
     Prr,
     Pt2030,
     Pt2020,
+    EuFts,
     Base,
     BaseModificacoes,
     BaseAnuncios,
     Igf,
     Bf,
     Startup,
+    Consignacao,
 }
 
 impl SearchSourceFilter {
@@ -2934,6 +3313,7 @@ impl SearchSourceFilter {
             "prr" => Some(Self::Prr),
             "pt2030" => Some(Self::Pt2030),
             "pt2020" | "mar2020" => Some(Self::Pt2020),
+            "eu-fts" | "fts" | "fundos-ue" | "ue" => Some(Self::EuFts),
             "base" | "portal-base" | "contratos" => Some(Self::Base),
             "base-mod" | "modificacoes" | "derrapagens" | "base-modificacoes" => {
                 Some(Self::BaseModificacoes)
@@ -2942,6 +3322,7 @@ impl SearchSourceFilter {
             "igf" | "subvencoes" => Some(Self::Igf),
             "bf" | "beneficios" | "beneficios-fiscais" | "at" => Some(Self::Bf),
             "startup" | "startups" => Some(Self::Startup),
+            "consignacao" | "consignacao-irs" | "irs" => Some(Self::Consignacao),
             _ => None,
         }
     }
@@ -2967,12 +3348,20 @@ pub struct EntityCompactSummary {
     pub cae: Option<String>,
     pub pme: Option<bool>,
     pub is_startup: bool,
+    #[serde(default)]
+    pub is_consignacao_irs: bool,
     pub prr_projetos_count: u64,
     pub prr_beneficiario_final_eur: f64,
     pub pt2030_operacoes_count: u64,
     pub pt2030_fundo_aprovado_eur: f64,
     pub pt2020_operacoes_count: u64,
     pub pt2020_quota_estimada_eur: f64,
+    #[serde(default)]
+    pub eu_fts_registos_count: u64,
+    #[serde(default)]
+    pub eu_fts_contratado_eur: f64,
+    #[serde(default)]
+    pub eu_fts_consumido_eur: f64,
     pub base_hist_adjudicatario_count: u64,
     pub base_hist_adjudicatario_eur: f64,
     pub base_hist_adjudicante_count: u64,
@@ -3033,6 +3422,7 @@ pub enum RankingSource {
     Prr,
     Pt2030,
     Pt2020,
+    EuFts,
     Igf,
 }
 
@@ -3046,6 +3436,7 @@ impl RankingSource {
             Self::Prr => "prr",
             Self::Pt2030 => "pt2030",
             Self::Pt2020 => "pt2020",
+            Self::EuFts => "eu-fts",
             Self::Igf => "igf",
         }
     }
@@ -3061,6 +3452,7 @@ impl RankingSource {
             "prr" => Some(Self::Prr),
             "pt2030" => Some(Self::Pt2030),
             "pt2020" | "mar2020" => Some(Self::Pt2020),
+            "eu-fts" | "fts" | "fundos-ue" | "ue" => Some(Self::EuFts),
             "igf" | "subvencoes" => Some(Self::Igf),
             _ => None,
         }
@@ -3645,5 +4037,119 @@ mod tests {
         assert_eq!(sig.concursos_count, 2);
         assert_eq!(sig.concentracao_top1_pct, Some(60.0));
         assert_eq!(sig.concentracao_top3_pct, Some(90.0));
+    }
+
+    #[test]
+    fn loads_eu_fts_and_at_consignacao_across_lookup_search_rankings_and_compare() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        register_sql_helpers(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais)
+            VALUES
+                ('508633346', 'pessoa_coletiva', 'INL - LABORATORIO IBERICO', '72190', 'Braga', 0, 'Portugal'),
+                ('501461108', 'administracao_publica', 'UNIVERSIDADE DE AVEIRO', '85420', 'Aveiro', 0, 'Portugal'),
+                ('504152971', 'pessoa_coletiva', '31 DE MAIO ASSOC EDUCAÇÃO', NULL, NULL, NULL, 'Portugal');
+            INSERT INTO entidade_nomes (nif, nome, fonte, prioridade)
+            VALUES
+                ('508633346', 'INL - LABORATORIO IBERICO', 'base', 15),
+                ('501461108', 'UNIVERSIDADE DE AVEIRO', 'base', 15),
+                ('504152971', '31 DE MAIO ASSOC EDUCAÇÃO', 'at_consignacao', 35);
+            INSERT INTO eu_fts_grants (
+                ano, nif, nome_beneficiario, ref_compromisso_legal, programa,
+                coordenador, nfpo, ngo, project_id, acronimo, assunto,
+                montante_contratado, montante_consumido, compromisso_total, cidade
+            ) VALUES
+                (2025, '508633346', 'INL', 'LC.100', 'Horizon Europe', 1, 1, 0, '101218811', 'DECIDE', 'Chip Innovation', 2000000.0, 800000.0, 5000000.0, 'Braga'),
+                (2025, '501461108', 'UA',  'LC.100', 'Horizon Europe', 0, 1, 0, '101218811', 'DECIDE', 'Chip Innovation', 500000.0,  200000.0, 5000000.0, 'Aveiro');
+            INSERT INTO at_consignacao (nif, ano, designacao, localidade, data_lista)
+            VALUES
+                ('504152971', 2024, '31 DE MAIO ASSOC', 'LISBOA', '2026-04-24'),
+                ('504152971', 2025, '31 DE MAIO ASSOC', 'LISBOA', '2026-10-01'),
+                ('501461108', 2023, 'UNIVERSIDADE DE AVEIRO', 'AVEIRO', '2026-04-24');
+            "#,
+        )
+        .unwrap();
+        crate::schema::finalize_canonical_and_fts(&conn).unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        // 508633346: EU FTS + parceiro de consórcio EU FTS (501461108)
+        let p_inl = db.lookup_nif("508633346", 10).unwrap().unwrap();
+        assert_eq!(p_inl.eu_fts.total_registos, 1);
+        assert_eq!(p_inl.eu_fts.total_projetos_distintos, 1);
+        assert!((p_inl.eu_fts.montante_contratado_total - 2_000_000.0).abs() < 1e-6);
+        assert!((p_inl.eu_fts.montante_consumido_total - 800_000.0).abs() < 1e-6);
+        assert!(p_inl.consignacao_irs.is_none());
+        assert_eq!(p_inl.analise.top_parceiros_consorcio.len(), 1);
+        assert_eq!(p_inl.analise.top_parceiros_consorcio[0].nif, "501461108");
+        assert_eq!(
+            p_inl.analise.top_parceiros_consorcio[0].fontes,
+            vec!["EU FTS"]
+        );
+
+        // 504152971: Consignação IRS ativa no último ano (2025) + herda sede 'LISBOA'
+        let p_assoc = db.lookup_nif("504152971", 10).unwrap().unwrap();
+        assert_eq!(p_assoc.sede.as_deref(), Some("LISBOA"));
+        let cons = p_assoc.consignacao_irs.as_ref().unwrap();
+        assert_eq!(cons.ultimo_ano, 2025);
+        assert!(cons.ativo_ultimo_ano_disponivel);
+        assert_eq!(cons.anos_autorizados, vec![2025, 2024]);
+
+        // 501461108: Consignação só até 2023 (não ativo em 2025)
+        let p_ua = db.lookup_nif("501461108", 10).unwrap().unwrap();
+        let cons_ua = p_ua.consignacao_irs.as_ref().unwrap();
+        assert_eq!(cons_ua.ultimo_ano, 2023);
+        assert!(!cons_ua.ativo_ultimo_ano_disponivel);
+
+        // Ranking EU FTS
+        let rk = db
+            .top_entities(&RankingFilter {
+                source: RankingSource::EuFts,
+                ano: Some(2025),
+                imposto: None,
+                papel: None,
+                sede: None,
+                cae: None,
+                pme: None,
+                only_startup: false,
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(rk.entries.len(), 2);
+        assert_eq!(rk.entries[0].nif, "508633346");
+        assert!((rk.entries[0].valor_principal - 2_000_000.0).abs() < 1e-6);
+
+        // Filtro de pesquisa por fonte eu-fts e consignacao
+        let fts_hits = db
+            .search_entities_filtered(&SearchFilter {
+                fonte: Some(SearchSourceFilter::EuFts),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(fts_hits.len(), 2);
+
+        let cons_hits = db
+            .search_entities_filtered(&SearchFilter {
+                fonte: Some(SearchSourceFilter::Consignacao),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(cons_hits.len(), 2);
+        assert!(cons_hits.iter().all(|h| h.is_consignacao_irs));
+
+        // Compare inclui eu_fts e is_consignacao_irs
+        let cmp = db
+            .compare_nifs(&["508633346".into(), "504152971".into()])
+            .unwrap();
+        assert_eq!(cmp[0].summary.as_ref().unwrap().eu_fts_registos_count, 1);
+        assert!(cmp[1].summary.as_ref().unwrap().is_consignacao_irs);
     }
 }

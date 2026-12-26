@@ -8,6 +8,8 @@ set -euo pipefail
 #   BASE_YEARS="2024,2025,2026"
 #   IGF_YEARS="2020,2021,2022,2023,2024,2025"
 #   BF_YEARS="2019,2020,2021,2022,2023,2024,2025"
+#   EU_FTS_YEARS="2019,2020,2021,2022,2023,2024,2025"
+#   CONSIGNACAO_YEARS="2015,2016,2017,2018,2019,2020,2021,2022,2023,2024,2025"
 #   CACHE_DIR="./cache/release"
 #   OUT_DB="./data/nifrs.sqlite"
 #   BUNDLE_DIR="./data/bundle"
@@ -21,6 +23,8 @@ RELEASE_TAG="${RELEASE_TAG:-data-latest}"
 BASE_YEARS="${BASE_YEARS:-2024,2025,2026}"
 IGF_YEARS="${IGF_YEARS:-2020,2021,2022,2023,2024,2025}"
 BF_YEARS="${BF_YEARS:-2019,2020,2021,2022,2023,2024,2025}"
+EU_FTS_YEARS="${EU_FTS_YEARS:-2019,2020,2021,2022,2023,2024,2025}"
+CONSIGNACAO_YEARS="${CONSIGNACAO_YEARS:-2015,2016,2017,2018,2019,2020,2021,2022,2023,2024,2025}"
 CACHE_DIR="${CACHE_DIR:-./cache/release}"
 OUT_DB="${OUT_DB:-./data/nifrs.sqlite}"
 BUNDLE_DIR="${BUNDLE_DIR:-./data/bundle}"
@@ -45,6 +49,8 @@ echo "==> A construir base de dados SQLite e bundle zstd..."
   --base-years "$BASE_YEARS" \
   --igf-years "$IGF_YEARS" \
   --bf-years "$BF_YEARS" \
+  --eu-fts-years "$EU_FTS_YEARS" \
+  --consignacao-years "$CONSIGNACAO_YEARS" \
   "${EXTRA_ARGS[@]}"
 
 MANIFEST="$BUNDLE_DIR/manifest.json"
@@ -80,8 +86,12 @@ ZST_MB="$(awk -v b="$(jq -r '.zst_size_bytes' "$MANIFEST")" 'BEGIN { printf "%.1
 SQLITE_MB="$(awk -v b="$(jq -r '.sqlite_size_bytes' "$MANIFEST")" 'BEGIN { printf "%.1f MB", b / 1048576 }')"
 INGESTED_BF_YEARS="$(jq -r '[.sources[].fonte | select(startswith("at_beneficios_fiscais_")) | sub("^at_beneficios_fiscais_"; "")] | sort | join(",")' "$MANIFEST")"
 INGESTED_BF_YEARS="${INGESTED_BF_YEARS:-nenhum}"
+INGESTED_EU_FTS_YEARS="$(jq -r '[.sources[].fonte | select(startswith("eu_fts_")) | sub("^eu_fts_"; "")] | sort | join(",")' "$MANIFEST")"
+INGESTED_EU_FTS_YEARS="${INGESTED_EU_FTS_YEARS:-nenhum}"
+INGESTED_CONSIG_YEARS="$(jq -r '[.sources[].fonte | select(startswith("at_consignacao_")) | sub("^at_consignacao_"; "")] | sort | join(",")' "$MANIFEST")"
+INGESTED_CONSIG_YEARS="${INGESTED_CONSIG_YEARS:-nenhum}"
 
-NOTES="Snapshot gerado a partir de dados abertos oficiais do [dados.gov.pt](https://dados.gov.pt).
+NOTES="Snapshot gerado a partir de dados abertos oficiais do [dados.gov.pt](https://dados.gov.pt), Portal das Finanças (AT) e Comissão Europeia (EU FTS).
 
 - **Gerado em:** \`$BUILT_AT\`
 - **Entidades coletivas e públicas:** \`$ENTITIES\`
@@ -89,7 +99,9 @@ NOTES="Snapshot gerado a partir de dados abertos oficiais do [dados.gov.pt](http
 - **Portal BASE (detalhe):** \`$BASE_YEARS\` (+ totais históricos acumulados de sempre via \`entidades.json\`)
 - **Subvenções & Doações (IGF):** \`$IGF_YEARS\`
 - **Benefícios Fiscais (AT — Art.º 15.º-A EBF):** \`$INGESTED_BF_YEARS\`
-- **Fontes oficiais:** AD&C (PT2030, PT2020/MAR2020), Recuperar Portugal (PRR), IMPIC (Portal BASE), IGF (Subvenções & Doações), Autoridade Tributária (Benefícios Fiscais) e Startup Portugal.
+- **Fundos UE diretos (EU FTS):** \`$INGESTED_EU_FTS_YEARS\`
+- **Consignação IRS/IVA (AT):** \`$INGESTED_CONSIG_YEARS\`
+- **Fontes oficiais:** AD&C (PT2030, PT2020/MAR2020), Recuperar Portugal (PRR), Comissão Europeia (EU FTS), IMPIC (Portal BASE), IGF (Subvenções & Doações), Autoridade Tributária (Benefícios Fiscais e Consignação IRS/IVA) e Startup Portugal.
 - **Privacidade / RGPD:** NIFs de pessoas singulares excluídos automaticamente.
 
 Para descarregar localmente:

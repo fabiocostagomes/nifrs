@@ -27,6 +27,9 @@ pub enum NifrsError {
     #[error("Erro ZIP: {0}")]
     Zip(#[from] zip::result::ZipError),
 
+    #[error("Erro CSV: {0}")]
+    Csv(#[from] csv::Error),
+
     #[error("Erro ao ler ficheiro Excel: {0}")]
     Excel(String),
 

@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 calamine.workspace = true
 chrono.workspace = true
+csv.workspace = true
 dirs.workspace = true
 hex.workspace = true
 quick-xml.workspace = true

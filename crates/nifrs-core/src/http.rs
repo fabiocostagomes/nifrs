@@ -11,6 +11,14 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{NifrsError, Result};
 
+/// Validadores HTTP leves devolvidos por `HEAD` para cache incremental.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteMetadata {
+    pub content_length: Option<u64>,
+    pub last_modified: Option<String>,
+    pub etag: Option<String>,
+}
+
 /// Cliente HTTP configurado para a firewall do `dados.gov.pt` (TLS 1.2 explícito, keep-alive e retries).
 pub struct DadosGovClient {
     client: Client,
@@ -34,6 +42,25 @@ impl DadosGovClient {
         Ok(Self {
             client,
             max_retries: 5,
+        })
+    }
+
+    /// Cria um cliente HTTP padrão (TLS 1.2/1.3) para portais externos oficiais
+    /// (Comissão Europeia, Portal das Finanças, GLEIF, BPstat).
+    pub fn new_external() -> Result<Self> {
+        let client = Client::builder()
+            .connect_timeout(Duration::from_secs(20))
+            .timeout(Duration::from_secs(300))
+            .pool_max_idle_per_host(4)
+            .user_agent(format!(
+                "nifrs/{} (+https://github.com/fabiocostagomes/nifrs)",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .build()?;
+
+        Ok(Self {
+            client,
+            max_retries: 4,
         })
     }
 
@@ -64,9 +91,16 @@ impl DadosGovClient {
         Err(NifrsError::Http(last_err.unwrap()))
     }
 
-    /// Consulta metadados leves (`Content-Length` e `Last-Modified`) via HTTP `HEAD`.
-    pub fn head_metadata(&self, url: &str) -> Option<(Option<u64>, Option<String>)> {
-        let resp = self.client.head(url).send().ok()?.error_for_status().ok()?;
+    /// Consulta metadados leves (`Content-Length`, `Last-Modified` e `ETag`) via HTTP `HEAD`.
+    /// Devolve `Ok(Some(meta))` para 2xx, `Ok(None)` para 404/410 (recurso inexistente),
+    /// e `Err(_)` em erros de rede/5xx (permitindo distinguir inexistência de indisponibilidade).
+    pub fn head_validators(&self, url: &str) -> Result<Option<RemoteMetadata>> {
+        let resp = self.client.head(url).send()?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::GONE {
+            return Ok(None);
+        }
+        let resp = resp.error_for_status()?;
         let content_length = resp
             .headers()
             .get(reqwest::header::CONTENT_LENGTH)
@@ -76,8 +110,25 @@ impl DadosGovClient {
             .headers()
             .get(reqwest::header::LAST_MODIFIED)
             .and_then(|v| v.to_str().ok())
-            .map(|s| s.trim().to_string());
-        Some((content_length, last_modified))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let etag = resp
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        Ok(Some(RemoteMetadata {
+            content_length,
+            last_modified,
+            etag,
+        }))
+    }
+
+    /// Consulta metadados leves (`Content-Length` e `Last-Modified`) via HTTP `HEAD`.
+    pub fn head_metadata(&self, url: &str) -> Option<(Option<u64>, Option<String>)> {
+        let meta = self.head_validators(url).ok().flatten()?;
+        Some((meta.content_length, meta.last_modified))
     }
 
     /// Descarrega um recurso em streaming para `dest`, calculando SHA-256 em paralelo.

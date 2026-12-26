@@ -42,6 +42,8 @@ pub struct ResolvedResource {
     pub resource_url: String,
     pub license: String,
     pub last_modified: Option<String>,
+    #[serde(default)]
+    pub etag: Option<String>,
     pub filesize: Option<u64>,
     pub local_filename: String,
 }
@@ -133,6 +135,7 @@ pub fn build_resolved(
             .last_modified
             .clone()
             .or_else(|| ds.last_modified.clone()),
+        etag: None,
         filesize: res.filesize,
         local_filename: local_filename.to_string(),
     }
@@ -180,5 +183,37 @@ pub fn at_bf_url_and_filename(year: u16) -> Option<(String, String)> {
     };
     let url = format!("{AT_BF_DOCUMENTS_BASE}/{remote_name}");
     let local = format!("at_bf_{year}.xlsx");
+    Some((url, local))
+}
+
+/// Base oficial da Comissão Europeia para os datasets anuais do EU Financial Transparency System (FTS).
+pub const EU_FTS_BASE_URL: &str =
+    "https://ec.europa.eu/budget/financial-transparency-system/download";
+
+/// Devolve `(url_oficial, nome_ficheiro_local)` para um ano do EU FTS (`2007..=2030`).
+pub fn eu_fts_url_and_filename(year: u16) -> Option<(String, String)> {
+    if !(2007..=2030).contains(&year) {
+        return None;
+    }
+    let url = format!("{EU_FTS_BASE_URL}/{year}_FTS_dataset_en.csv");
+    let local = format!("eu_fts_{year}.csv");
+    Some((url, local))
+}
+
+/// Base oficial no Portal das Finanças para as listagens de entidades autorizadas à consignação de IRS/IVA.
+pub const AT_CONSIGNACAO_DOCUMENTS_BASE: &str =
+    "https://info.portaldasfinancas.gov.pt/pt/apoio_contribuinte/IRS/Documents";
+
+/// Devolve `(url_oficial, nome_ficheiro_local)` para a lista anual da AT de Consignação IRS/IVA.
+/// `2015` é publicado em `.xls` (BIFF8); `2016..=2030` em `.xlsx`.
+pub fn at_consignacao_url_and_filename(year: u16) -> Option<(String, String)> {
+    let ext = match year {
+        2015 => "xls",
+        2016..=2030 => "xlsx",
+        _ => return None,
+    };
+    let remote = format!("Listagem_entidades_autorizadas_a_beneficiar_da_consignacao_{year}.{ext}");
+    let url = format!("{AT_CONSIGNACAO_DOCUMENTS_BASE}/{remote}");
+    let local = format!("at_consignacao_{year}.{ext}");
     Some((url, local))
 }

@@ -90,7 +90,7 @@ fn render_results_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
 
     if app.hits.is_empty() {
         let msg = if app.query.trim().is_empty() {
-            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos:\n  /       Pesquisar\n  1..9    Separadores\n  8       Análise & parceiros\n  9       Ver fontes locais"
+            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos:\n  /       Pesquisar\n  1..9,0  Separadores\n  5       Fundos UE (FTS)\n  9       Análise & parceiros\n  0       Ver fontes locais"
         } else {
             "Nenhuma entidade coletiva ou pública encontrada."
         };
@@ -120,6 +120,14 @@ fn render_results_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
                     " [Startup]",
                     Style::default()
                         .fg(Color::Green)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+            if h.is_consignacao_irs {
+                spans.push(Span::styled(
+                    " [IRS/IVA]",
+                    Style::default()
+                        .fg(Color::Magenta)
                         .add_modifier(Modifier::BOLD),
                 ));
             }
@@ -219,6 +227,7 @@ fn render_detail_pane(frame: &mut Frame<'_>, app: &App, area: Rect) {
         DetailTab::Prr => build_prr_lines(profile),
         DetailTab::Pt2030 => build_pt2030_lines(profile),
         DetailTab::Pt2020 => build_pt2020_lines(profile),
+        DetailTab::FundosUe => build_eu_fts_lines(profile),
         DetailTab::Base => build_base_lines(profile, app.base_role),
         DetailTab::Igf => build_igf_lines(profile),
         DetailTab::BeneficiosFiscais => build_bf_lines(profile),
@@ -281,6 +290,23 @@ fn entity_header_lines(p: &EntityProfile) -> Vec<Line<'static>> {
                 .add_modifier(Modifier::BOLD),
         ));
     }
+    if let Some(cons) = &p.consignacao_irs {
+        let lbl = if cons.ativo_ultimo_ano_disponivel {
+            format!("· ♥ Consignação IRS/IVA ({}) ", cons.ultimo_ano)
+        } else {
+            format!("· Consignação IRS/IVA (até {}) ", cons.ultimo_ano)
+        };
+        badges.push(Span::styled(
+            lbl,
+            Style::default()
+                .fg(if cons.ativo_ultimo_ano_disponivel {
+                    Color::Magenta
+                } else {
+                    Color::Gray
+                })
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
     lines.push(Line::from(badges));
 
     if !p.nomes_alternativos.is_empty() {
@@ -315,6 +341,36 @@ fn build_resumo_lines(p: &EntityProfile) -> Vec<Line<'static>> {
             st.estatuto,
             st.firma,
             st.file_date.as_deref().unwrap_or("-")
+        )));
+        lines.push(Line::from(""));
+    }
+
+    if let Some(cons) = &p.consignacao_irs {
+        let min_y = cons
+            .anos_autorizados
+            .iter()
+            .min()
+            .copied()
+            .unwrap_or(cons.ultimo_ano);
+        let span = if min_y == cons.ultimo_ano {
+            format!("{}", cons.ultimo_ano)
+        } else {
+            format!("{min_y}–{}", cons.ultimo_ano)
+        };
+        let status_lbl = if cons.ativo_ultimo_ano_disponivel {
+            format!("Autorizada ({})", cons.ultimo_ano)
+        } else {
+            format!("Histórico (último ano: {})", cons.ultimo_ano)
+        };
+        lines.push(section_header("♥ Consignação IRS/IVA — AT"));
+        lines.push(Line::from(format!(
+            "  {} | {} ano(s) ({span}){}",
+            status_lbl,
+            cons.anos_autorizados.len(),
+            cons.localidade
+                .as_deref()
+                .map(|l| format!(" | {l}"))
+                .unwrap_or_default()
         )));
         lines.push(Line::from(""));
     }
@@ -387,6 +443,24 @@ fn build_resumo_lines(p: &EntityProfile) -> Vec<Line<'static>> {
             p.pt2020.total_operacoes,
             fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado),
             fmt_eur(p.pt2020.apoio_executado_proporcional_estimado)
+        )));
+    }
+    lines.push(Line::from(""));
+
+    // Fundos UE (EU FTS)
+    lines.push(section_header("Fundos UE — EU FTS (Comissão Europeia)"));
+    if p.eu_fts.total_registos == 0 {
+        lines.push(Line::from(Span::styled(
+            "  Sem fundos europeus diretos no EU FTS.",
+            Style::default().fg(Color::DarkGray),
+        )));
+    } else {
+        lines.push(Line::from(format!(
+            "  {} registos ({} projetos) | contratado: {} | consumido: {}",
+            p.eu_fts.total_registos,
+            p.eu_fts.total_projetos_distintos,
+            fmt_eur(p.eu_fts.montante_contratado_total),
+            fmt_eur(p.eu_fts.montante_consumido_total),
         )));
     }
     lines.push(Line::from(""));
@@ -757,6 +831,121 @@ fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'static>> {
             op.estado.as_deref().unwrap_or("-"),
             geo,
         )));
+    }
+    lines
+}
+
+fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+    let mut lines = vec![section_header(
+        "Fundos UE — EU Financial Transparency System (Comissão Europeia)",
+    )];
+    let fts = &p.eu_fts;
+    if fts.total_registos == 0 {
+        lines.push(Line::from(Span::styled(
+            "Sem fundos europeus de gestão direta registados no EU FTS para esta entidade.",
+            Style::default().fg(Color::DarkGray),
+        )));
+        return lines;
+    }
+
+    lines.push(Line::from(format!(
+        "Registos: {} ({} projetos) | Contratado: {} | Consumido: {}",
+        fts.total_registos,
+        fts.total_projetos_distintos,
+        fmt_eur(fts.montante_contratado_total),
+        fmt_eur(fts.montante_consumido_total),
+    )));
+    lines.push(Line::from(""));
+
+    if !fts.totais_por_programa.is_empty() {
+        lines.push(section_header("Por programa europeu"));
+        for pr in &fts.totais_por_programa {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!("  • {} ", pr.programa),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(format!(
+                    "({} reg.) — contratado: {} | consumido: {}",
+                    pr.num_registos,
+                    fmt_eur(pr.montante_contratado),
+                    fmt_eur(pr.montante_consumido)
+                )),
+            ]));
+        }
+        lines.push(Line::from(""));
+    }
+
+    lines.push(section_header("Projetos e contratos UE detalhados"));
+    for g in &fts.registos {
+        let mut head = vec![
+            Span::styled(
+                format!("▸ [{}] ", g.ano),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("{} ", g.programa.as_deref().unwrap_or("-")),
+                Style::default().fg(Color::Cyan),
+            ),
+        ];
+        if g.coordenador == Some(true) {
+            head.push(Span::styled(
+                "[COORD] ",
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        if g.nfpo == Some(true) {
+            head.push(Span::styled("[NFPO] ", Style::default().fg(Color::Magenta)));
+        }
+        if g.ngo == Some(true) {
+            head.push(Span::styled("[NGO] ", Style::default().fg(Color::Magenta)));
+        }
+        let title = g
+            .acronimo
+            .as_deref()
+            .or(g.assunto.as_deref())
+            .unwrap_or("-");
+        head.push(Span::raw(title.to_string()));
+        lines.push(Line::from(head));
+
+        let val = g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0);
+        let period = match (g.data_inicio.as_deref(), g.data_fim.as_deref()) {
+            (Some(s), Some(e)) => format!(" | {s} → {e}"),
+            (Some(s), None) => format!(" | início {s}"),
+            _ => String::new(),
+        };
+        lines.push(Line::from(vec![
+            Span::raw("    Contratado: "),
+            Span::styled(
+                fmt_eur(val),
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                " | Consumido: {} | {}{}",
+                fmt_eur(g.montante_consumido.unwrap_or(0.0)),
+                g.departamento
+                    .as_deref()
+                    .or(g.tipo_contrato.as_deref())
+                    .unwrap_or("-"),
+                period
+            )),
+        ]));
+        if let Some(assunto) = &g.assunto
+            && g.acronimo.as_deref() != Some(assunto.as_str())
+        {
+            lines.push(Line::from(Span::styled(
+                format!("    {assunto}"),
+                Style::default().fg(Color::Gray),
+            )));
+        }
     }
     lines
 }
@@ -1293,7 +1482,7 @@ fn build_analise_lines(p: &EntityProfile) -> Vec<Line<'static>> {
             &a.top_fornecedores_base,
         ),
         (
-            "Principais Parceiros em Consórcios (PRR / PT2030 / PT2020)",
+            "Principais Parceiros em Consórcios (PRR / PT2030 / PT2020 / EU FTS)",
             &a.top_parceiros_consorcio,
         ),
         (
@@ -1386,7 +1575,7 @@ fn render_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let help = if app.focus == Focus::Search {
         " [PESQUISA] Esc/Enter: navegar resultados · Tab: mudar separador · Ctrl+C: sair"
     } else {
-        " /: pesquisar · ↑/↓: navegar · Enter: focar scroll · 1-9/←/→: separadores · a: alternar papel BASE · e: JSON · c: CSV · q: sair"
+        " /: pesquisar · ↑/↓: navegar · Enter: focar scroll · 1-9,0/←/→: separadores · a: papel BASE · e: JSON · c: CSV · q: sair"
     };
     let line2 = Line::from(Span::styled(help, Style::default().fg(Color::Cyan)));
 
@@ -1417,6 +1606,7 @@ mod tests {
                 estatuto: "StartUp".into(),
                 file_date: Some("2024-02-22".into()),
             }),
+            consignacao_irs: None,
             pt2030: Pt2030Summary {
                 total_operacoes: 1,
                 entidade_valor_contratualizado_total: 100_000.0,
@@ -1491,6 +1681,7 @@ mod tests {
                 }],
                 contratualizacao: vec![],
             },
+            eu_fts: EuFtsSummary::default(),
             portal_base: PortalBaseSummary {
                 resumo_historico: Some(BaseHistoricalTotals {
                     num_contratos: 2,
@@ -1641,6 +1832,7 @@ mod tests {
                 sede: Some("Terras de Bouro".into()),
                 cae: Some("11071".into()),
                 is_startup: true,
+                is_consignacao_irs: false,
             }],
             selected: 0,
             profile: Some(profile),
@@ -1658,7 +1850,7 @@ mod tests {
     }
 
     #[test]
-    fn renders_all_nine_tabs_headlessly() {
+    fn renders_all_ten_tabs_headlessly() {
         let backend = TestBackend::new(120, 35);
         let mut terminal = Terminal::new(backend).unwrap();
         let mut app = sample_app();

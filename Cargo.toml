@@ -27,6 +27,7 @@ calamine = "0.40"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }
 crossterm = "0.28"
+csv = "1"
 dirs = "6"
 hex = "0.4"
 quick-xml = "0.37"

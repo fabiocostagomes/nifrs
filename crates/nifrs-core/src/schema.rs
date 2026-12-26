@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// Inicializa o esquema SQLite em 3 camadas (canónica + fontes relacionais + proveniência).
 pub fn init_schema(conn: &Connection) -> Result<()> {
@@ -329,6 +329,56 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_bf_nif_ano ON beneficios_fiscais(nif, ano);
         CREATE INDEX IF NOT EXISTS idx_bf_tipo    ON beneficios_fiscais(tipo_id);
 
+        -- 2.8 EU Financial Transparency System (Comissão Europeia — beneficiários em Portugal)
+        CREATE TABLE IF NOT EXISTS eu_fts_grants (
+            id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+            ano                     INTEGER NOT NULL,
+            nif                     TEXT NOT NULL,
+            nome_beneficiario       TEXT,
+            ref_compromisso_legal   TEXT,
+            ref_orcamento           TEXT,
+            orcamento               TEXT,
+            programa                TEXT,
+            departamento            TEXT,
+            linha_orcamental        TEXT,
+            tipo_despesa            TEXT,
+            tipo_contrato           TEXT,
+            tipo_gestao             TEXT,
+            tipo_beneficiario       TEXT,
+            nfpo                    INTEGER,
+            ngo                     INTEGER,
+            coordenador             INTEGER,
+            call_id                 TEXT,
+            project_id              TEXT,
+            acronimo                TEXT,
+            assunto                 TEXT,
+            data_inicio             TEXT,
+            data_fim                TEXT,
+            montante_contratado     REAL,
+            montante_estimado       REAL,
+            montante_consumido      REAL,
+            compromisso_total       REAL,
+            morada                  TEXT,
+            cidade                  TEXT,
+            codigo_postal           TEXT,
+            nuts2                   TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_eu_fts_nif_ano ON eu_fts_grants(nif, ano);
+        CREATE INDEX IF NOT EXISTS idx_eu_fts_ano     ON eu_fts_grants(ano);
+        CREATE INDEX IF NOT EXISTS idx_eu_fts_prog    ON eu_fts_grants(programa);
+        CREATE INDEX IF NOT EXISTS idx_eu_fts_lc      ON eu_fts_grants(ref_compromisso_legal);
+
+        -- 2.9 AT — Entidades Autorizadas à Consignação de IRS/IVA
+        CREATE TABLE IF NOT EXISTS at_consignacao (
+            nif                     TEXT NOT NULL,
+            ano                     INTEGER NOT NULL,
+            designacao              TEXT NOT NULL,
+            localidade              TEXT,
+            data_lista              TEXT,
+            PRIMARY KEY (nif, ano)
+        );
+        CREATE INDEX IF NOT EXISTS idx_at_consig_ano ON at_consignacao(ano);
+
         -- =====================================================
         -- CAMADA 3: PROVENIÊNCIA, LICENÇAS E INTEGRIDADE
         -- =====================================================
@@ -391,7 +441,16 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
             (SELECT p.localizacao_sede FROM prr_entidades p WHERE p.nif = entidades.nif AND p.localizacao_sede IS NOT NULL AND p.localizacao_sede != '' LIMIT 1),
             (SELECT bp.nuts_desc FROM base_contrato_partes bp
              WHERE bp.nif = entidades.nif AND bp.nuts_desc IS NOT NULL AND bp.nuts_desc != ''
-             LIMIT 1)
+             LIMIT 1),
+            (SELECT ac.localidade FROM at_consignacao ac
+             WHERE ac.nif = entidades.nif AND ac.localidade IS NOT NULL AND ac.localidade != ''
+             ORDER BY ac.ano DESC LIMIT 1),
+            (SELECT f.cidade FROM eu_fts_grants f
+             WHERE f.nif = entidades.nif AND f.cidade IS NOT NULL AND f.cidade != ''
+             ORDER BY f.ano DESC LIMIT 1),
+            (SELECT f.nuts2 FROM eu_fts_grants f
+             WHERE f.nif = entidades.nif AND f.nuts2 IS NOT NULL AND f.nuts2 != ''
+             ORDER BY f.ano DESC LIMIT 1)
         ),
         pme = COALESCE(
             pme,

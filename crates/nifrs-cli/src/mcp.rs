@@ -86,7 +86,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                 "tools": [
                     {
                         "name": "lookup_nif",
-                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Portal BASE + Modificações Contratuais, Subvenções IGF, Benefícios Fiscais AT e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
+                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Fundos UE diretos EU FTS, Portal BASE + Modificações Contratuais + Anúncios, Subvenções IGF, Benefícios Fiscais AT, Consignação IRS/IVA AT e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -131,7 +131,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                                 },
                                 "fonte": {
                                     "type": "string",
-                                    "description": "Filtro opcional por presença numa fonte oficial: prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup."
+                                    "description": "Filtro opcional por presença numa fonte oficial: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao."
                                 },
                                 "limit": {
                                     "type": "integer",
@@ -162,7 +162,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "compare_entities",
-                        "description": "Compara entre 2 e 10 entidades coletivas ou públicas portuguesas lado-a-lado através de todas as 9 fontes oficiais (PRR, PT2030, PT2020, Portal BASE, Modificações, Anúncios, IGF, Benefícios Fiscais AT e Startup Portugal).",
+                        "description": "Compara entre 2 e 10 entidades coletivas ou públicas portuguesas lado-a-lado através de todas as fontes oficiais (PRR, PT2030, PT2020, Fundos UE FTS, Portal BASE, Modificações, Anúncios, IGF, Benefícios Fiscais AT, Consignação IRS/IVA e Startup Portugal).",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -187,17 +187,17 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "top_entities",
-                        "description": "Devolve rankings agregados de entidades coletivas e públicas por fonte oficial (bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf), com filtros opcionais por ano, imposto, papel, sede, CAE, PME e estatuto Startup.",
+                        "description": "Devolve rankings agregados de entidades coletivas e públicas por fonte oficial (bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, eu-fts, igf), com filtros opcionais por ano, imposto, papel, sede, CAE, PME e estatuto Startup.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
                                 "fonte": {
                                     "type": "string",
-                                    "description": "Fonte a agregar: 'bf', 'base', 'base-mod' (derrapagens), 'base-anuncios', 'prr', 'pt2030', 'pt2020' ou 'igf'."
+                                    "description": "Fonte a agregar: 'bf', 'base', 'base-mod' (derrapagens), 'base-anuncios', 'prr', 'pt2030', 'pt2020', 'eu-fts' ou 'igf'."
                                 },
                                 "ano": {
                                     "type": "integer",
-                                    "description": "Ano opcional (para bf, base, base-mod, igf)."
+                                    "description": "Ano opcional (para bf, base, base-mod, base-anuncios, eu-fts, igf)."
                                 },
                                 "imposto": {
                                     "type": "string",
@@ -304,7 +304,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 Some(raw) if !raw.trim().is_empty() => Some(
                     SearchSourceFilter::parse(&raw).ok_or_else(|| {
                         format!(
-                            "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, base, base-mod, base-anuncios, igf, bf, startup"
+                            "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao"
                         )
                     })?,
                 ),
@@ -379,7 +379,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 .ok_or_else(|| "Parâmetro obrigatório em falta ou inválido: 'fonte'".to_string())?;
             let source = RankingSource::parse(fonte_raw).ok_or_else(|| {
                 format!(
-                    "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, igf"
+                    "Fonte inválida '{fonte_raw}'. Valores válidos: bf, base, base-mod, base-anuncios, prr, pt2030, pt2020, eu-fts, igf"
                 )
             })?;
             let filter = RankingFilter {
