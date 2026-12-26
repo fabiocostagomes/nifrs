@@ -368,6 +368,7 @@
           <div class="split identity">
             <code id="nif" class="accent"></code>
             <div class="flex">
+              <button id="check-vies" class="btn-ghost" type="button" title="Consulta em tempo real no serviço EU VIES (requer API local)">Validar IVA UE</button>
               <button id="pin-compare" class="btn-ghost">+ Comparar</button>
               <button id="export">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
@@ -377,6 +378,7 @@
           </div>
           <h2 id="name" aria-live="polite"></h2>
           <div id="meta" class="meta"></div>
+          <p id="vies-result" class="note" style="margin-top:10px" hidden></p>
         </div>
         <div class="tabs" role="tablist" aria-label="Vistas" id="tabs"></div>
         <div id="content" role="tabpanel" tabindex="0"></div>
@@ -482,7 +484,7 @@
       </button>
     </div>
     <div class="split">
-      <span>Dados de <a href="https://dados.gov.pt/" target="_blank" rel="noopener noreferrer">dados.gov.pt</a>, <a href="https://info.portaldasfinancas.gov.pt/pt/dgci/divulgacao/Area_Beneficios_Fiscais/Paginas/default.aspx" target="_blank" rel="noopener noreferrer">AT</a> e <a href="https://ec.europa.eu/budget/financial-transparency-system/" target="_blank" rel="noopener noreferrer">Comissão Europeia</a> · Apenas pessoas coletivas e entidades públicas</span>
+      <span>Dados de <a href="https://dados.gov.pt/" target="_blank" rel="noopener noreferrer">dados.gov.pt</a>, <a href="https://info.portaldasfinancas.gov.pt/pt/dgci/divulgacao/Area_Beneficios_Fiscais/Paginas/default.aspx" target="_blank" rel="noopener noreferrer">AT</a>, <a href="https://ec.europa.eu/budget/financial-transparency-system/" target="_blank" rel="noopener noreferrer">Comissão Europeia</a> e <a href="https://www.gleif.org/" target="_blank" rel="noopener noreferrer">GLEIF</a> · Apenas pessoas coletivas e entidades públicas</span>
       <span class="mono">Rust · MIT / Apache-2.0</span>
     </div>
   </footer>
@@ -505,7 +507,7 @@
     };
     const state = {
       live: false, status: null, profile: null, tab: 0, buyer: false,
-      request: null, rkReq: null, cmpReq: null, loading: false, appMode: "entities",
+      request: null, rkReq: null, cmpReq: null, viesReq: null, loading: false, appMode: "entities",
       compareNifs: ["500391670", "504615947"]
     };
     const currency = new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR", useGrouping: true });
@@ -615,6 +617,17 @@
           "Consignação IRS/IVA",
           esc(stLabel) + `<small class="mono">${esc(span)}${cons.localidade ? " · " + esc(cons.localidade) : ""}</small>`,
           num(cons.anos_autorizados.length),
+          "—"
+        ]);
+      }
+      if (p.gleif) {
+        const g = p.gleif;
+        const addr = [g.legal_address, g.legal_postal_code, g.legal_city].filter(Boolean).join(", ");
+        const sub = [g.entity_status, g.legal_form_elf && "ELF " + g.legal_form_elf, g.bic && "BIC " + g.bic, addr].filter(Boolean).join(" · ");
+        rows.push([
+          "GLEIF (LEI)",
+          `<code>${esc(g.lei)}</code>` + (sub ? `<small>${esc(sub)}</small>` : ""),
+          "1",
           "—"
         ]);
       }
@@ -846,11 +859,11 @@
       const a = p?.analise;
       const hasData = a && (a.base_como_adjudicatario || a.base_como_adjudicante ||
         a.top_compradores_base?.length || a.top_fornecedores_base?.length ||
-        a.top_parceiros_consorcio?.length || a.top_concedentes_igf?.length);
+        a.top_parceiros_consorcio?.length || a.top_concedentes_igf?.length || a.grupo_economico);
       if (!hasData) {
         return empty(state.live
-          ? "Sem indicadores de contratação BASE nem relações de parceiros suficientes para esta entidade."
-          : "Indicadores analíticos completos e rede de parceiros estão disponíveis ao ligar à API local (nifrs serve).");
+          ? "Sem indicadores de contratação BASE, grupo económico GLEIF nem relações de parceiros suficientes para esta entidade."
+          : "Indicadores analíticos completos, grupo económico GLEIF e rede de parceiros estão disponíveis ao ligar à API local (nifrs serve).");
       }
       let html = "";
       function renderSignals(title, s) {
@@ -895,6 +908,41 @@
           "compact"
         );
       }
+      function renderGroup(grp) {
+        if (!grp) return "";
+        const sections = [
+          ["Empresa-mãe direta", grp.empresa_mae_direta],
+          ["Empresa-mãe última", grp.empresa_mae_ultima],
+          [grp.total_subsidiarias > (grp.subsidiarias?.length || 0)
+            ? `Subsidiárias (${num(grp.subsidiarias.length)} de ${num(grp.total_subsidiarias)})`
+            : `Subsidiárias (${num(grp.total_subsidiarias || grp.subsidiarias?.length || 0)})`, grp.subsidiarias],
+          ["Outras relações societárias / fundos", grp.outras_relacoes]
+        ].filter(([, list]) => list?.length);
+        if (!sections.length) return "";
+        let out = `<h3>Grupo Económico (GLEIF Level 2 · <code>${esc(grp.lei)}</code>)</h3>`;
+        for (const [heading, list] of sections) {
+          out += `<p class="note" style="margin:12px 0 6px">${esc(heading)}</p>` + table(
+            ["Identificador", "Entidade", "País", "Relação"],
+            list.map(n => {
+              const canOpen = n.nif && (state.live || !!demo?.profiles?.[n.nif]);
+              const idCell = n.nif
+                ? (canOpen ? `<button class="link-btn mono" data-open-nif="${esc(n.nif)}">${esc(n.nif)}</button>` : `<span class="mono">${esc(n.nif)}</span>`)
+                : `<code title="LEI estrangeiro / sem NIPC PT">${esc(n.lei)}</code>`;
+              const nameCell = (canOpen
+                ? `<button class="link-btn" data-open-nif="${esc(n.nif)}">${esc(n.nome)}</button>`
+                : esc(n.nome)) +
+                (n.nif ? `<small class="mono">LEI ${esc(n.lei)}</small>` : "");
+              const relCell = esc(n.rel_label_pt) +
+                (n.ownership_pct != null ? `<small class="mono">${percent(n.ownership_pct)}</small>` : "");
+              return [idCell, nameCell, `<code>${esc(n.pais || "—")}</code>`, relCell];
+            }),
+            [],
+            "compact"
+          );
+        }
+        return out;
+      }
+      html += renderGroup(a.grupo_economico);
       html += renderSignals("Portal BASE · Adjudicatário (Fornecedor)", a.base_como_adjudicatario);
       html += renderSignals("Portal BASE · Adjudicante (Comprador)", a.base_como_adjudicante);
       html += renderPartners("Principais Compradores (Portal BASE)", a.top_compradores_base);
@@ -907,7 +955,7 @@
     function sourcesView() {
       const s = state.status;
       if (!s) return empty("Sem informação sobre as fontes.");
-      return `<h3>Fontes oficiais · dados.gov.pt, AT &amp; Comissão Europeia</h3>
+      return `<h3>Fontes oficiais · dados.gov.pt, AT, Comissão Europeia &amp; GLEIF</h3>
         <p class="note">${num(s.sources.length)} fontes · ${num(s.total_entities)} entidades na base integral
         ${s.built_at ? " · Atualização <time>" + esc(date(s.built_at)) + "</time>" : ""}</p>` +
         table(["Fonte", "Licença", "Mantidas", "Filtro RGPD", "Órfãs"], s.sources.map(source => [
@@ -969,6 +1017,12 @@
 
     function showProfile(p) {
       state.profile = p;
+      state.viesReq?.abort();
+      state.viesReq = null;
+      $("vies-result").hidden = true;
+      $("vies-result").textContent = "";
+      $("check-vies").disabled = false;
+      $("check-vies").textContent = "Validar IVA UE";
       $("entity").hidden = !p;
       for (const button of $("results").querySelectorAll(".hit")) {
         if (button.dataset.nif === p?.nif) button.setAttribute("aria-current", "true");
@@ -979,15 +1033,53 @@
         state.buyer = !base.como_adjudicatario.total_no_periodo && base.como_adjudicante.total_no_periodo > 0;
         $("nif").textContent = "NIF " + p.nif;
         $("name").textContent = p.nome_principal;
+        const g = p.gleif;
         $("meta").innerHTML = [
           esc(kinds[p.kind] || p.kind), esc(p.sede), p.cae && `<code>CAE ${esc(p.cae)}</code>`,
           p.pme == null ? "" : (p.pme ? "PME" : "Não PME"),
           p.startup && `<span class="accent">${esc(p.startup.estatuto)}</span>`,
-          p.consignacao_irs && `<span class="accent">${esc(p.consignacao_irs.ativo_ultimo_ano_disponivel ? `Consignação IRS/IVA (${p.consignacao_irs.ultimo_ano})` : `Consignação IRS/IVA (até ${p.consignacao_irs.ultimo_ano})`)}</span>`
+          p.consignacao_irs && `<span class="accent">${esc(p.consignacao_irs.ativo_ultimo_ano_disponivel ? `Consignação IRS/IVA (${p.consignacao_irs.ultimo_ano})` : `Consignação IRS/IVA (até ${p.consignacao_irs.ultimo_ano})`)}</span>`,
+          g && `<code>LEI ${esc(g.lei)}</code>${g.entity_status ? " (" + esc(g.entity_status) + ")" : ""}`
         ].filter(Boolean).map(item => `<span>${item}</span>`).join("");
       }
       showTab(state.tab);
     }
+
+    $("check-vies").onclick = async () => {
+      const p = state.profile;
+      if (!p) return;
+      const box = $("vies-result");
+      if (!state.live) {
+        box.hidden = false;
+        box.textContent = "A validação em tempo real no EU VIES requer a API local ligada (executa `nifrs serve`).";
+        return;
+      }
+      state.viesReq?.abort();
+      const controller = new AbortController();
+      state.viesReq = controller;
+      const timer = setTimeout(() => controller.abort("timeout"), 12000);
+      $("check-vies").disabled = true;
+      $("check-vies").textContent = "A validar…";
+      box.hidden = false;
+      box.textContent = "A consultar EU VIES em tempo real…";
+      try {
+        const res = await get("entities/" + encodeURIComponent(p.nif) + "/vies", controller.signal);
+        if (controller !== state.viesReq) return;
+        const prefix = res.status === "valid" ? "✓ IVA UE válido" : (res.status === "invalid" ? "✗ Não registado no VIES" : "⚠ EU VIES indisponível");
+        const details = [res.vat_number, res.name, res.address, res.message].filter(Boolean).join(" · ");
+        box.innerHTML = `<span class="${res.status === "valid" ? "accent" : ""}">${esc(prefix)}</span> — ${esc(details)}`;
+      } catch (e) {
+        if (controller !== state.viesReq) return;
+        box.textContent = e.message || "Falha ao consultar o serviço EU VIES.";
+      } finally {
+        clearTimeout(timer);
+        if (controller === state.viesReq) {
+          state.viesReq = null;
+          $("check-vies").disabled = false;
+          $("check-vies").textContent = "Validar IVA UE";
+        }
+      }
+    };
 
     function expand(open) {
       document.querySelector("aside").classList.toggle("open", open);
@@ -1256,6 +1348,7 @@
         pme: p.pme,
         is_startup: !!p.startup,
         is_consignacao_irs: !!p.consignacao_irs,
+        lei: p.gleif?.lei || null,
         prr_projetos_count: prrBf ? prrBf.num_projetos : 0,
         prr_beneficiario_final_eur: prrBf ? prrBf.valor_contratado : 0,
         pt2030_operacoes_count: p.pt2030?.total_operacoes || 0,
@@ -1488,6 +1581,7 @@
         const metricRows = [
           ["Sede / CAE", ...items.map(it => val(it, s => join([s.sede, s.cae && "CAE " + s.cae]) || "—"))],
           ["PME / Startup / IRS", ...items.map(it => val(it, s => join([s.pme == null ? "" : (s.pme ? "PME" : "Não PME"), s.is_startup && "Startup", s.is_consignacao_irs && "Consignação IRS"]) || "—"))],
+          ["GLEIF (LEI)", ...items.map(it => val(it, s => s.lei ? `<code>${esc(s.lei)}</code>` : "—"))],
           ["PRR (Benef. Final)", ...items.map(it => val(it, s => `${eur(s.prr_beneficiario_final_eur)}<small>${num(s.prr_projetos_count)} proj.</small>`))],
           ["PT2030 (Fundo aprovado)", ...items.map(it => val(it, s => `${eur(s.pt2030_fundo_aprovado_eur)}<small>${num(s.pt2030_operacoes_count)} op.</small>`))],
           ["PT2020 (Quota estimada)", ...items.map(it => val(it, s => `${eur(s.pt2020_quota_estimada_eur)}<small>${num(s.pt2020_operacoes_count)} op.</small>`))],

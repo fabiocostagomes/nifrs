@@ -3,6 +3,7 @@ pub mod at_consignacao;
 pub mod base;
 pub mod common;
 pub mod eu_fts;
+pub mod gleif;
 pub mod igf;
 pub mod prr;
 pub mod pt2020;
@@ -17,8 +18,9 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{
-    ResolvedResource, at_bf_url_and_filename, at_consignacao_url_and_filename, build_resolved,
-    eu_fts_url_and_filename, fetch_dataset, is_explicit_open_license, pick_resource, slugs,
+    GLEIF_BIC_LEI_URL, GLEIF_LATEST_URL, ResolvedResource, at_bf_url_and_filename,
+    at_consignacao_url_and_filename, build_resolved, eu_fts_url_and_filename, fetch_dataset,
+    fetch_gleif_latest, is_explicit_open_license, pick_resource, slugs,
 };
 use crate::error::Result;
 use crate::http::{DadosGovClient, RemoteMetadata, sha256_file};
@@ -42,6 +44,8 @@ pub struct BuildOptions {
     pub eu_fts_years: Vec<u16>,
     /// Anos da lista AT de Consignação IRS/IVA a incluir (default: 2015..=2025).
     pub consignacao_years: Vec<u16>,
+    /// Se `true`, inclui o dataset GLEIF Golden Copy (LEI Level 1 + Level 2 relações societárias).
+    pub include_gleif: bool,
     /// Se `true`, exclui datasets cuja licença na API seja `notspecified`.
     pub only_explicit_licenses: bool,
 }
@@ -57,6 +61,7 @@ impl Default for BuildOptions {
             bf_years: vec![2019, 2020, 2021, 2022, 2023, 2024, 2025],
             eu_fts_years: vec![2019, 2020, 2021, 2022, 2023, 2024, 2025],
             consignacao_years: (2015..=2025).collect(),
+            include_gleif: true,
             only_explicit_licenses: false,
         }
     }
@@ -96,6 +101,10 @@ enum SourceJob {
     AtBeneficiosFiscais(u16),
     EuFts(u16),
     AtConsignacao(u16),
+    GleifGoldenCopy {
+        rr_path: Option<PathBuf>,
+        bic_lei_path: Option<PathBuf>,
+    },
 }
 
 struct PlannedFile {
@@ -188,6 +197,15 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
             SourceJob::AtConsignacao(year) => {
                 at_consignacao::ingest_at_consignacao_excel(&mut conn, &item.path, year)?
             }
+            SourceJob::GleifGoldenCopy {
+                ref rr_path,
+                ref bic_lei_path,
+            } => gleif::ingest_gleif_golden_copy(
+                &mut conn,
+                &item.path,
+                rr_path.as_deref(),
+                bic_lei_path.as_deref(),
+            )?,
         };
 
         eprintln!(
@@ -603,7 +621,207 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         }
     }
 
+    // 10. GLEIF — Global Legal Entity Identifier (Golden Copy Level 1 + Level 2 + BIC-LEI)
+    if opts.include_gleif
+        && (!opts.only_explicit_licenses || is_explicit_open_license("cc0-1.0"))
+        && let Some(planned) = resolve_gleif_golden_copy(&ext_client, opts)?
+    {
+        out.push(planned);
+    }
+
     Ok(out)
+}
+
+/// Descarrega (ou reutiliza cache local de forma resiliente) os ficheiros GLEIF Golden Copy
+/// (`lei2.csv.zip`, `rr.csv.zip` e `bic-lei.csv.zip`).
+fn resolve_gleif_golden_copy(
+    client: &DadosGovClient,
+    opts: &BuildOptions,
+) -> Result<Option<PlannedFile>> {
+    let lei2_dest = opts.cache_dir.join("gleif_lei2.csv.zip");
+    let rr_dest = opts.cache_dir.join("gleif_rr.csv.zip");
+    let bic_dest = opts.cache_dir.join("gleif_bic_lei.csv.zip");
+
+    let has_lei2_cache = fs::metadata(&lei2_dest).ok().is_some_and(|m| m.len() > 0);
+    let has_rr_cache = fs::metadata(&rr_dest).ok().is_some_and(|m| m.len() > 0);
+    let has_bic_cache = fs::metadata(&bic_dest).ok().is_some_and(|m| m.len() > 0);
+
+    let info = match fetch_gleif_latest(client) {
+        Ok(i) => i,
+        Err(err) => {
+            if has_lei2_cache {
+                eprintln!(
+                    "==> Aviso: falha ao consultar manifest GLEIF ({err}) — a reutilizar cache local {}.",
+                    lei2_dest.display()
+                );
+                let saved = read_cache_validator(&cache_validator_path(&lei2_dest));
+                let sha256 = sha256_file(&lei2_dest)?;
+                return Ok(Some(PlannedFile {
+                    job: SourceJob::GleifGoldenCopy {
+                        rr_path: has_rr_cache.then_some(rr_dest),
+                        bic_lei_path: has_bic_cache.then_some(bic_dest),
+                    },
+                    meta: ResolvedResource {
+                        fonte_key: "gleif_lei".to_string(),
+                        entidade_oficial: "GLEIF (Global Legal Entity Identifier Foundation)"
+                            .to_string(),
+                        dataset_slug: "gleif-golden-copy-lei2-rr".to_string(),
+                        resource_title: "gleif_lei2.csv.zip".to_string(),
+                        resource_url: GLEIF_LATEST_URL.to_string(),
+                        license: "cc0-1.0".to_string(),
+                        last_modified: saved.as_ref().and_then(|s| s.last_modified.clone()),
+                        etag: saved.as_ref().and_then(|s| s.etag.clone()),
+                        filesize: fs::metadata(&lei2_dest).ok().map(|m| m.len()),
+                        local_filename: "gleif_lei2.csv.zip".to_string(),
+                    },
+                    path: lei2_dest,
+                    sha256,
+                }));
+            }
+            eprintln!(
+                "==> Aviso: falha ao consultar manifest GLEIF ({err}) e sem cache local — a ignorar."
+            );
+            return Ok(None);
+        }
+    };
+
+    let download_one = |label: &str,
+                        url: &str,
+                        dest: &Path|
+     -> Result<Option<(String, ResolvedResource)>> {
+        let meta_path = cache_validator_path(dest);
+        let has_cache = fs::metadata(dest).ok().is_some_and(|m| m.len() > 0);
+        let remote = match client.head_validators(url) {
+            Ok(Some(r)) => Some(r),
+            Ok(None) => return Ok(None),
+            Err(err) => {
+                if has_cache {
+                    eprintln!(
+                        "==> Aviso: falha HEAD [{label}] ({err}) — a reutilizar cache local {}.",
+                        dest.display()
+                    );
+                    let saved = read_cache_validator(&meta_path);
+                    let sha = sha256_file(dest)?;
+                    return Ok(Some((
+                        sha,
+                        ResolvedResource {
+                            fonte_key: label.to_string(),
+                            entidade_oficial: "GLEIF (Global Legal Entity Identifier Foundation)"
+                                .to_string(),
+                            dataset_slug: "gleif-golden-copy-lei2-rr".to_string(),
+                            resource_title: dest
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or(label)
+                                .to_string(),
+                            resource_url: url.to_string(),
+                            license: "cc0-1.0".to_string(),
+                            last_modified: saved.as_ref().and_then(|s| s.last_modified.clone()),
+                            etag: saved.as_ref().and_then(|s| s.etag.clone()),
+                            filesize: fs::metadata(dest).ok().map(|m| m.len()),
+                            local_filename: dest
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or(label)
+                                .to_string(),
+                        },
+                    )));
+                }
+                None
+            }
+        };
+        let remote_size = remote.as_ref().and_then(|r| r.content_length);
+        let remote_lm = remote.as_ref().and_then(|r| r.last_modified.as_deref());
+        let remote_etag = remote.as_ref().and_then(|r| r.etag.as_deref());
+        let cache_hit = is_cache_valid(dest, &meta_path, remote_size, remote_lm, remote_etag);
+        let (sha, lm, etag) = if cache_hit {
+            eprintln!("==> Cache válido [{label}] -> {}", dest.display());
+            (
+                sha256_file(dest)?,
+                remote_lm.map(str::to_string),
+                remote_etag.map(str::to_string),
+            )
+        } else {
+            eprintln!("==> A descarregar [{label}] -> {}", dest.display());
+            match client.download_file(url, dest) {
+                Ok(h) => {
+                    write_cache_validator(&meta_path, remote_lm, remote_etag);
+                    (
+                        h,
+                        remote_lm.map(str::to_string),
+                        remote_etag.map(str::to_string),
+                    )
+                }
+                Err(err) if has_cache => {
+                    eprintln!(
+                        "==> Aviso: download falhou [{label}] ({err}) — a reutilizar cache local {}.",
+                        dest.display()
+                    );
+                    let saved = read_cache_validator(&meta_path);
+                    (
+                        sha256_file(dest)?,
+                        saved.as_ref().and_then(|s| s.last_modified.clone()),
+                        saved.as_ref().and_then(|s| s.etag.clone()),
+                    )
+                }
+                Err(err) => {
+                    eprintln!(
+                        "==> Aviso: download falhou [{label}] ({err}) e sem cache local — a ignorar."
+                    );
+                    return Ok(None);
+                }
+            }
+        };
+        Ok(Some((
+            sha,
+            ResolvedResource {
+                fonte_key: "gleif_lei".to_string(),
+                entidade_oficial: "GLEIF (Global Legal Entity Identifier Foundation)".to_string(),
+                dataset_slug: "gleif-golden-copy-lei2-rr".to_string(),
+                resource_title: url
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or("gleif_lei2.csv.zip")
+                    .to_string(),
+                resource_url: url.to_string(),
+                license: "cc0-1.0".to_string(),
+                last_modified: lm.or_else(|| info.publish_date.clone()),
+                etag,
+                filesize: fs::metadata(dest).ok().map(|m| m.len()),
+                local_filename: dest
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("gleif_lei2.csv.zip")
+                    .to_string(),
+            },
+        )))
+    };
+
+    let Some((lei2_sha, lei2_meta)) = download_one("gleif_lei2", &info.lei2_csv_url, &lei2_dest)?
+    else {
+        return Ok(None);
+    };
+
+    let rr_path = match info.rr_csv_url.as_deref() {
+        Some(rr_url) => download_one("gleif_rr", rr_url, &rr_dest)?
+            .map(|_| rr_dest.clone())
+            .or_else(|| has_rr_cache.then_some(rr_dest)),
+        None => has_rr_cache.then_some(rr_dest),
+    };
+
+    let bic_lei_path = download_one("gleif_bic_lei", GLEIF_BIC_LEI_URL, &bic_dest)?
+        .map(|_| bic_dest.clone())
+        .or_else(|| has_bic_cache.then_some(bic_dest));
+
+    Ok(Some(PlannedFile {
+        job: SourceJob::GleifGoldenCopy {
+            rr_path,
+            bic_lei_path,
+        },
+        meta: lei2_meta,
+        path: lei2_dest,
+        sha256: lei2_sha,
+    }))
 }
 
 /// Resolve uma fonte secundária externa via HTTP `HEAD` (`ETag` / `Last-Modified` / `Content-Length`)
@@ -1048,6 +1266,36 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
             path,
             sha256,
         });
+    }
+
+    if opts.include_gleif && (!opts.only_explicit_licenses || is_explicit_open_license("cc0-1.0")) {
+        let lei2_path = dir.join("gleif_lei2.csv.zip");
+        if lei2_path.is_file() {
+            let rr_path = dir.join("gleif_rr.csv.zip");
+            let bic_path = dir.join("gleif_bic_lei.csv.zip");
+            let sha256 = sha256_file(&lei2_path)?;
+            out.push(PlannedFile {
+                job: SourceJob::GleifGoldenCopy {
+                    rr_path: rr_path.is_file().then_some(rr_path),
+                    bic_lei_path: bic_path.is_file().then_some(bic_path),
+                },
+                meta: ResolvedResource {
+                    fonte_key: "gleif_lei".to_string(),
+                    entidade_oficial: "GLEIF (Global Legal Entity Identifier Foundation)"
+                        .to_string(),
+                    dataset_slug: "gleif-golden-copy-lei2-rr".to_string(),
+                    resource_title: "gleif_lei2.csv.zip".to_string(),
+                    resource_url: GLEIF_LATEST_URL.to_string(),
+                    license: "cc0-1.0".to_string(),
+                    last_modified: None,
+                    etag: None,
+                    filesize: None,
+                    local_filename: "gleif_lei2.csv.zip".to_string(),
+                },
+                path: lei2_path,
+                sha256,
+            });
+        }
     }
 
     if out.is_empty() {

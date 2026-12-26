@@ -1,7 +1,9 @@
 use nifrs_core::query::{
     BaseProcurementSignals, BatchEntityRow, CompareEntityItem, DatabaseStatus, EntityAnalytics,
-    EntityAnalyticsReport, EntityProfile, PartnerSummary, RankingResult, SearchHit,
+    EntityAnalyticsReport, EntityProfile, GleifGroupInfo, GleifRelationNode, PartnerSummary,
+    RankingResult, SearchHit,
 };
+use nifrs_core::vies::{ViesCheckResult, ViesStatus};
 
 /// Formata valores em euros ao estilo legível português (ex.: `1 234 567,89 €`).
 pub fn fmt_eur(v: f64) -> String {
@@ -94,6 +96,30 @@ pub fn print_profile(p: &EntityProfile) {
             estado,
             cons.anos_autorizados.len()
         );
+    }
+    if let Some(g) = &p.gleif {
+        let mut parts = vec![format!("LEI {}", g.lei)];
+        if let Some(st) = &g.entity_status {
+            parts.push(format!("Estado: {st}"));
+        }
+        if let Some(elf) = &g.legal_form_elf {
+            parts.push(format!("ELF: {elf}"));
+        }
+        if let Some(bic) = &g.bic {
+            parts.push(format!("BIC: {bic}"));
+        }
+        println!("GLEIF: {}", parts.join(" | "));
+        let addr_parts: Vec<&str> = [
+            g.legal_address.as_deref(),
+            g.legal_postal_code.as_deref(),
+            g.legal_city.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !addr_parts.is_empty() {
+            println!("Morada legal (GLEIF): {}", addr_parts.join(", "));
+        }
     }
     println!("================================================================================");
 
@@ -527,9 +553,31 @@ pub fn print_profile(p: &EntityProfile) {
     }
 
     println!(
-        "\nFontes oficiais: dados.gov.pt, AT & Comissão Europeia (AD&C, Recuperar Portugal, IMPIC, IGF, Startup Portugal, AT, EU FTS) | snapshot: {}",
+        "\nFontes oficiais: dados.gov.pt, AT, Comissão Europeia & GLEIF | snapshot: {}",
         p.built_at.as_deref().unwrap_or("-")
     );
+}
+
+pub fn print_vies_result(v: &ViesCheckResult) {
+    println!("\n[EU VIES — Validação IVA Intracomunitário (tempo real)]");
+    let badge = match v.status {
+        ViesStatus::Valid => "VÁLIDO",
+        ViesStatus::Invalid => "NÃO REGISTADO",
+        ViesStatus::Unavailable => "INDISPONÍVEL",
+    };
+    println!("  {} ({}) — {}", v.vat_number, badge, v.status.label_pt());
+    if let Some(name) = &v.name {
+        println!("  Nome VIES:   {name}");
+    }
+    if let Some(addr) = &v.address {
+        println!("  Morada VIES: {addr}");
+    }
+    if let Some(msg) = &v.message {
+        println!("  Nota:        {msg}");
+    }
+    if let Some(dt) = &v.request_date {
+        println!("  Consultado:  {dt}");
+    }
 }
 
 pub fn print_search_hits(hits: &[SearchHit]) {
@@ -693,6 +741,52 @@ fn print_analytics_body(a: &EntityAnalytics, max_partners: usize) {
         &a.top_concedentes_igf,
         max_partners,
     );
+    if let Some(grp) = &a.grupo_economico {
+        print_gleif_group(grp, max_partners);
+    }
+}
+
+fn print_gleif_group(grp: &GleifGroupInfo, max_items: usize) {
+    println!("  • Grupo Económico (GLEIF Level 2 · LEI {}):", grp.lei);
+    let print_nodes = |heading: &str, nodes: &[GleifRelationNode]| {
+        if nodes.is_empty() {
+            return;
+        }
+        println!("      {heading}:");
+        for n in nodes.iter().take(max_items) {
+            let id = n
+                .nif
+                .as_deref()
+                .map(|x| format!("NIF {x}"))
+                .unwrap_or_else(|| format!("LEI {}", n.lei));
+            let pct = n
+                .ownership_pct
+                .map(|p| format!(" ({p:.1}%)"))
+                .unwrap_or_default();
+            let country = if n.pais.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", n.pais)
+            };
+            println!(
+                "        - {id}{country}  {}{pct} — {}",
+                truncate(&n.nome, 48),
+                n.rel_label_pt
+            );
+        }
+    };
+    print_nodes("Empresa-mãe direta", &grp.empresa_mae_direta);
+    print_nodes("Empresa-mãe última", &grp.empresa_mae_ultima);
+    if !grp.subsidiarias.is_empty() {
+        let shown = grp.subsidiarias.len().min(max_items);
+        let heading = if grp.total_subsidiarias > shown as u64 {
+            format!("Subsidiárias ({shown} de {})", grp.total_subsidiarias)
+        } else {
+            format!("Subsidiárias ({})", grp.total_subsidiarias)
+        };
+        print_nodes(&heading, &grp.subsidiarias);
+    }
+    print_nodes("Outras relações (fundos / sucursais)", &grp.outras_relacoes);
 }
 
 fn print_base_signals(label: &str, s: &BaseProcurementSignals) {
@@ -803,6 +897,9 @@ pub fn print_comparison(items: &[CompareEntityItem]) {
                 if s.is_consignacao_irs {
                     tags.push("Consignação IRS".to_string());
                 }
+                if let Some(lei) = &s.lei {
+                    tags.push(format!("LEI {lei}"));
+                }
                 let meta = if tags.is_empty() {
                     String::new()
                 } else {
@@ -884,9 +981,9 @@ pub fn print_batch_table(rows: &[BatchEntityRow]) {
 
 pub fn format_batch_csv(rows: &[BatchEntityRow]) -> String {
     let mut out = String::from(
-        "nif,status,nome_principal,sede,cae,pme,startup,consignacao_irs,prr_beneficiario_final_eur,pt2030_fundo_aprovado_eur,pt2020_quota_estimada_eur,eu_fts_contratado_eur,base_hist_adjudicatario_eur,base_hist_adjudicante_eur,base_mod_delta_preco_eur,base_anuncios_count,base_anuncios_preco_base_eur,igf_recebido_eur,bf_total_eur\n",
+        "nif,status,nome_principal,sede,cae,pme,startup,consignacao_irs,lei,prr_beneficiario_final_eur,pt2030_fundo_aprovado_eur,pt2020_quota_estimada_eur,eu_fts_contratado_eur,base_hist_adjudicatario_eur,base_hist_adjudicante_eur,base_mod_delta_preco_eur,base_anuncios_count,base_anuncios_preco_base_eur,igf_recebido_eur,bf_total_eur\n",
     );
-    const NUM_COLS: [usize; 11] = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
+    const NUM_COLS: [usize; 11] = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
 
     for r in rows {
         let cols: Vec<String> = match &r.summary {
@@ -906,6 +1003,7 @@ pub fn format_batch_csv(rows: &[BatchEntityRow]) -> String {
                     "false"
                 }
                 .to_string(),
+                s.lei.clone().unwrap_or_default(),
                 format!("{:.2}", s.prr_beneficiario_final_eur),
                 format!("{:.2}", s.pt2030_fundo_aprovado_eur),
                 format!("{:.2}", s.pt2020_quota_estimada_eur),
@@ -921,6 +1019,7 @@ pub fn format_batch_csv(rows: &[BatchEntityRow]) -> String {
             None => vec![
                 r.nif.clone(),
                 r.status.as_str().to_string(),
+                String::new(),
                 String::new(),
                 String::new(),
                 String::new(),

@@ -77,6 +77,86 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         );
     }
 
+    if let Some(g) = &profile.gleif {
+        let mut meta = Vec::new();
+        if let Some(elf) = g.legal_form_elf.as_deref() {
+            meta.push(format!("ELF: {elf}"));
+        }
+        if let Some(bic) = g.bic.as_deref() {
+            meta.push(format!("BIC: {bic}"));
+        }
+        if let Some(reg) = g.registration_status.as_deref() {
+            meta.push(format!("Registo: {reg}"));
+        }
+        let loc: Vec<&str> = [
+            g.legal_address.as_deref(),
+            g.legal_postal_code.as_deref(),
+            g.legal_city.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "GLEIF",
+                &g.lei,
+                "LEI Level 1",
+                "",
+                "",
+                "",
+                g.last_update_date.as_deref().unwrap_or(""),
+                g.entity_status.as_deref().unwrap_or(""),
+                &g.legal_name,
+                &loc.join(", "),
+                "",
+                "",
+                "",
+                "",
+                &meta.join(" | "),
+            ],
+        );
+    }
+
+    if let Some(grp) = &profile.analise.grupo_economico {
+        for n in grp
+            .empresa_mae_direta
+            .iter()
+            .chain(grp.empresa_mae_ultima.iter())
+            .chain(grp.subsidiarias.iter())
+            .chain(grp.outras_relacoes.iter())
+        {
+            push_csv_row(
+                &mut out,
+                &[
+                    nif,
+                    ent,
+                    "GLEIF Grupo Económico",
+                    &n.lei,
+                    &n.rel_label_pt,
+                    &opt_f64(n.ownership_pct),
+                    "",
+                    "",
+                    n.start_date.as_deref().unwrap_or(""),
+                    n.entity_status.as_deref().unwrap_or(""),
+                    &n.nome,
+                    &n.pais,
+                    "",
+                    "",
+                    "",
+                    "",
+                    n.nif
+                        .as_deref()
+                        .map(|x| format!("NIF: {x}"))
+                        .as_deref()
+                        .unwrap_or(""),
+                ],
+            );
+        }
+    }
+
     for p in &profile.prr.projetos {
         push_csv_row(
             &mut out,
