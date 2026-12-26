@@ -140,7 +140,8 @@ pub fn is_valid_mod11(digits: &str) -> bool {
 
 /// Limpa espaços extra e prefixos numéricos de lotes do Portal BASE (ex.: `"1 - MEO - ..."` -> `"MEO - ..."`).
 pub fn clean_entity_name(raw: &str) -> String {
-    let collapsed: String = raw
+    let cleaned = sanitize_cp1252_control_chars(raw);
+    let collapsed: String = cleaned
         .replace('\u{00A0}', " ")
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -158,6 +159,75 @@ pub fn clean_entity_name(raw: &str) -> String {
     }
 
     collapsed
+}
+
+/// Normaliza texto em português para comparações insensíveis a maiúsculas e acentos (`"Évora"` -> `"evora"`).
+pub fn fold_pt_text(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            other => other,
+        })
+        .collect()
+}
+
+/// Repara caracteres de controlo C1 oriundos de bytes Windows-1252 decodificados como Latin-1
+/// (ex.: `\u{0093}`/`\u{0094}` → aspas curvas `“`/`”`, `\u{0096}` → travessão `–`, frequentes no Portal BASE)
+/// e remove outros caracteres de controlo invisíveis (preservando `\n`, `\r` e `\t`).
+pub fn sanitize_cp1252_control_chars(raw: &str) -> String {
+    if !raw.chars().any(|c| {
+        let u = c as u32;
+        (u < 0x20 && !matches!(c, '\n' | '\r' | '\t')) || (0x7F..=0x9F).contains(&u)
+    }) {
+        return raw.to_string();
+    }
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch as u32 {
+            0x80 => out.push('€'),
+            0x82 => out.push('‚'),
+            0x83 => out.push('ƒ'),
+            0x84 => out.push('„'),
+            0x85 => out.push('…'),
+            0x86 => out.push('†'),
+            0x87 => out.push('‡'),
+            0x88 => out.push('ˆ'),
+            0x89 => out.push('‰'),
+            0x8A => out.push('Š'),
+            0x8B => out.push('‹'),
+            0x8C => out.push('Œ'),
+            0x8E => out.push('Ž'),
+            0x91 => out.push('‘'),
+            0x92 => out.push('’'),
+            0x93 => out.push('“'),
+            0x94 => out.push('”'),
+            0x95 => out.push('•'),
+            0x96 => out.push('–'),
+            0x97 => out.push('—'),
+            0x98 => out.push('˜'),
+            0x99 => out.push('™'),
+            0x9A => out.push('š'),
+            0x9B => out.push('›'),
+            0x9C => out.push('œ'),
+            0x9E => out.push('ž'),
+            0x9F => out.push('Ÿ'),
+            u if (u < 0x20 && !matches!(ch, '\n' | '\r' | '\t')) || (0x7F..=0x9F).contains(&u) => {}
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Versão opcional de [`sanitize_cp1252_control_chars`] para campos de texto vindos do SQLite.
+pub fn sanitize_opt_text(opt: Option<String>) -> Option<String> {
+    opt.map(|s| sanitize_cp1252_control_chars(&s))
 }
 
 /// Faz parse de valores monetários portugueses em texto (ex.: `"12.825,00"`, `"7 020,62 €"`, `"15630.3"`).
@@ -372,5 +442,15 @@ mod tests {
         assert_eq!(parse_pt_number("7 020,62 €"), Some(7020.62));
         assert_eq!(parse_pt_number("15630.3"), Some(15630.3));
         assert_eq!(parse_pt_number("-"), None);
+    }
+
+    #[test]
+    fn sanitizes_cp1252_c1_control_chars_from_base_text() {
+        let raw = "Empreitada - \u{0093}Reabilitação\u{0094} \u{0096} Lisboa\u{0085}";
+        assert_eq!(
+            sanitize_cp1252_control_chars(raw),
+            "Empreitada - “Reabilitação” – Lisboa…"
+        );
+        assert_eq!(fold_pt_text("Évora / São João"), "evora / sao joao");
     }
 }

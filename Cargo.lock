@@ -1245,6 +1245,7 @@ dependencies = [
  "crossterm",
  "nifrs-core",
  "ratatui",
+ "rusqlite",
  "serde",
  "serde_json",
  "tokio",

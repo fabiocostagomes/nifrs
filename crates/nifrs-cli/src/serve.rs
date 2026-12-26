@@ -1,8 +1,10 @@
 use std::collections::HashMap;
+use std::fs;
 use std::net::SocketAddr;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{StatusCode, header};
@@ -18,7 +20,7 @@ use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
 use nifrs_core::report::{ReportFormat, render_entity_report};
 use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
@@ -26,10 +28,194 @@ use tower_http::cors::CorsLayer;
 const VIES_CACHE_TTL_DEFINITIVE: Duration = Duration::from_secs(3600);
 const VIES_CACHE_TTL_UNAVAILABLE: Duration = Duration::from_secs(60);
 const VIES_CACHE_MAX_ENTRIES: usize = 512;
+const DB_POOL_MAX_IDLE: usize = 8;
+const RESPONSE_CACHE_TTL: Duration = Duration::from_secs(300);
+const RESPONSE_CACHE_MAX_ENTRIES: usize = 128;
+
+/// Impressão digital leve do ficheiro SQLite para invalidar automaticamente ligações e cache
+/// quando `nifrs update` ou `nifrs build` substitui a base de dados em disco.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DbFingerprint {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    ino: u64,
+}
+
+impl DbFingerprint {
+    fn from_path(path: &Path) -> Option<Self> {
+        let meta = fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        let ino = {
+            use std::os::unix::fs::MetadataExt;
+            meta.ino()
+        };
+        Some(Self {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            #[cfg(unix)]
+            ino,
+        })
+    }
+}
+
+struct PoolInner {
+    fingerprint: Option<DbFingerprint>,
+    idle: Vec<Database>,
+}
+
+/// Pool minimalista de ligações SQLite read-only persistentes (mantém page cache + mmap quentes
+/// entre pedidos HTTP, sem novas crates externas e com invalidação automática se o ficheiro mudar).
+struct DbPool {
+    db_path: PathBuf,
+    max_idle: usize,
+    inner: Mutex<PoolInner>,
+}
+
+impl DbPool {
+    fn new(db_path: PathBuf, max_idle: usize) -> Self {
+        let fingerprint = DbFingerprint::from_path(&db_path);
+        Self {
+            db_path,
+            max_idle,
+            inner: Mutex::new(PoolInner {
+                fingerprint,
+                idle: Vec::with_capacity(max_idle),
+            }),
+        }
+    }
+
+    fn current_fingerprint(&self) -> Option<DbFingerprint> {
+        DbFingerprint::from_path(&self.db_path)
+    }
+
+    fn checkout(self: &Arc<Self>) -> Result<PooledDb, NifrsError> {
+        let fp = self.current_fingerprint();
+        {
+            let mut guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if guard.fingerprint != fp {
+                guard.idle.clear();
+                guard.fingerprint = fp;
+            }
+            if let Some(db) = guard.idle.pop() {
+                return Ok(PooledDb {
+                    pool: Arc::clone(self),
+                    db: Some(db),
+                    fingerprint: fp,
+                });
+            }
+        }
+        let db = Database::open_readonly(&self.db_path)?;
+        Ok(PooledDb {
+            pool: Arc::clone(self),
+            db: Some(db),
+            fingerprint: fp,
+        })
+    }
+}
+
+struct PooledDb {
+    pool: Arc<DbPool>,
+    db: Option<Database>,
+    fingerprint: Option<DbFingerprint>,
+}
+
+impl Deref for PooledDb {
+    type Target = Database;
+
+    fn deref(&self) -> &Self::Target {
+        self.db
+            .as_ref()
+            .expect("PooledDb só liberta a ligação no Drop")
+    }
+}
+
+impl Drop for PooledDb {
+    fn drop(&mut self) {
+        if let Some(db) = self.db.take() {
+            let mut guard = self
+                .pool
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if guard.fingerprint == self.fingerprint && guard.idle.len() < self.pool.max_idle {
+                guard.idle.push(db);
+            }
+        }
+    }
+}
+
+struct ResponseCacheInner {
+    fingerprint: Option<DbFingerprint>,
+    entries: HashMap<String, (Instant, Arc<str>)>,
+}
+
+/// Cache em memória para respostas JSON agregadas (`status`, `sectors`, `regions`, `rankings`),
+/// invalidada automaticamente quando o ficheiro SQLite muda ou expira o TTL.
+struct ResponseCache {
+    ttl: Duration,
+    max_entries: usize,
+    inner: Mutex<ResponseCacheInner>,
+}
+
+impl ResponseCache {
+    fn new(ttl: Duration, max_entries: usize) -> Self {
+        Self {
+            ttl,
+            max_entries,
+            inner: Mutex::new(ResponseCacheInner {
+                fingerprint: None,
+                entries: HashMap::new(),
+            }),
+        }
+    }
+
+    fn get(&self, key: &str, fp: Option<DbFingerprint>) -> Option<Arc<str>> {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.fingerprint != fp {
+            guard.entries.clear();
+            guard.fingerprint = fp;
+            return None;
+        }
+        if let Some((ts, body)) = guard.entries.get(key) {
+            if ts.elapsed() < self.ttl {
+                return Some(Arc::clone(body));
+            }
+            guard.entries.remove(key);
+        }
+        None
+    }
+
+    fn insert(&self, key: String, fp: Option<DbFingerprint>, body: Arc<str>) {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.fingerprint != fp {
+            guard.entries.clear();
+            guard.fingerprint = fp;
+        }
+        if guard.entries.len() >= self.max_entries {
+            let ttl = self.ttl;
+            guard.entries.retain(|_, (ts, _)| ts.elapsed() < ttl);
+            if guard.entries.len() >= self.max_entries {
+                guard.entries.clear();
+            }
+        }
+        guard.entries.insert(key, (Instant::now(), body));
+    }
+}
 
 #[derive(Clone)]
 struct AppState {
-    db_path: Arc<PathBuf>,
+    db_pool: Arc<DbPool>,
+    resp_cache: Arc<ResponseCache>,
     vies_cache: Arc<Mutex<HashMap<String, (Instant, ViesCheckResult)>>>,
     vies_sem: Arc<Semaphore>,
 }
@@ -121,7 +307,11 @@ impl IntoResponse for ApiError {
 
 pub fn build_router(db_path: PathBuf) -> Router {
     let state = AppState {
-        db_path: Arc::new(db_path),
+        db_pool: Arc::new(DbPool::new(db_path, DB_POOL_MAX_IDLE)),
+        resp_cache: Arc::new(ResponseCache::new(
+            RESPONSE_CACHE_TTL,
+            RESPONSE_CACHE_MAX_ENTRIES,
+        )),
         vies_cache: Arc::new(Mutex::new(HashMap::new())),
         vies_sem: Arc::new(Semaphore::new(3)),
     };
@@ -205,21 +395,30 @@ async fn shutdown_signal() {
 }
 
 async fn web_ui() -> impl IntoResponse {
-    Html(WEB_UI_HTML)
+    ([(header::CACHE_CONTROL, "no-cache")], Html(WEB_UI_HTML))
 }
 
 async fn web_demo_js() -> impl IntoResponse {
     (
-        [(
-            header::CONTENT_TYPE,
-            "application/javascript; charset=utf-8",
-        )],
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ],
         WEB_DEMO_JS,
     )
 }
 
 async fn web_favicon() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "image/svg+xml")], WEB_FAVICON_SVG)
+    (
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ],
+        WEB_FAVICON_SVG,
+    )
 }
 
 async fn index() -> impl IntoResponse {
@@ -253,14 +452,58 @@ async fn health() -> impl IntoResponse {
     }))
 }
 
-async fn status(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
-    let db_path = state.db_path.clone();
-    let res =
-        tokio::task::spawn_blocking(move || Database::open_readonly(&db_path)?.sources_status())
-            .await
-            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+fn json_raw_response(body: Arc<str>) -> Response {
+    (
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
+        body.to_string(),
+    )
+        .into_response()
+}
 
-    Ok(Json(res))
+async fn cached_json_query<T, F>(
+    state: &AppState,
+    cache_key: String,
+    bad_request_on_other: bool,
+    compute: F,
+) -> Result<Response, ApiError>
+where
+    T: Serialize + Send + 'static,
+    F: FnOnce(&Database) -> nifrs_core::error::Result<T> + Send + 'static,
+{
+    let fp = state.db_pool.current_fingerprint();
+    if let Some(hit) = state.resp_cache.get(&cache_key, fp) {
+        return Ok(json_raw_response(hit));
+    }
+
+    let pool = Arc::clone(&state.db_pool);
+    let computed = tokio::task::spawn_blocking(move || {
+        let db = pool.checkout()?;
+        let val = compute(&db)?;
+        let json_str = serde_json::to_string(&val)?;
+        Ok::<String, NifrsError>(json_str)
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| match e {
+        NifrsError::Other(msg) if bad_request_on_other => {
+            ApiError::new(StatusCode::BAD_REQUEST, msg)
+        }
+        other => ApiError::from(other),
+    })?;
+
+    let arc_body: Arc<str> = Arc::from(computed);
+    let fp_after = state.db_pool.current_fingerprint();
+    state
+        .resp_cache
+        .insert(cache_key, fp_after.or(fp), Arc::clone(&arc_body));
+    Ok(json_raw_response(arc_body))
+}
+
+async fn status(State(state): State<AppState>) -> Result<Response, ApiError> {
+    cached_json_query(&state, "status".to_string(), false, |db| {
+        db.sources_status()
+    })
+    .await
 }
 
 async fn lookup_entity(
@@ -269,14 +512,12 @@ async fn lookup_entity(
     Query(q): Query<LookupQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let limit = q.limit.unwrap_or(15).clamp(1, 200);
-    let db_path = state.db_path.clone();
+    let pool = Arc::clone(&state.db_pool);
     let nif_clone = nif.clone();
 
-    let found = tokio::task::spawn_blocking(move || {
-        Database::open_readonly(&db_path)?.lookup_nif(&nif_clone, limit)
-    })
-    .await
-    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let found = tokio::task::spawn_blocking(move || pool.checkout()?.lookup_nif(&nif_clone, limit))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
     match found {
         Some(profile) => Ok(Json(profile)),
@@ -293,14 +534,13 @@ async fn entity_analytics(
     Query(q): Query<AnalyticsQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let top = q.top.unwrap_or(10).clamp(1, 50);
-    let db_path = state.db_path.clone();
+    let pool = Arc::clone(&state.db_pool);
     let nif_clone = nif.clone();
 
-    let found = tokio::task::spawn_blocking(move || {
-        Database::open_readonly(&db_path)?.entity_analytics(&nif_clone, top)
-    })
-    .await
-    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let found =
+        tokio::task::spawn_blocking(move || pool.checkout()?.entity_analytics(&nif_clone, top))
+            .await
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
     match found {
         Some(report) => Ok(Json(report)),
@@ -320,14 +560,12 @@ async fn entity_report(
     let fmt = ReportFormat::parse(fmt_raw)
         .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
     let limit = q.limit.unwrap_or(15).clamp(1, 200);
-    let db_path = state.db_path.clone();
+    let pool = Arc::clone(&state.db_pool);
     let nif_clone = nif.clone();
 
-    let found = tokio::task::spawn_blocking(move || {
-        Database::open_readonly(&db_path)?.lookup_nif(&nif_clone, limit)
-    })
-    .await
-    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let found = tokio::task::spawn_blocking(move || pool.checkout()?.lookup_nif(&nif_clone, limit))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
     let Some(profile) = found else {
         return Err(ApiError::new(
@@ -362,65 +600,49 @@ async fn entity_report(
 async fn list_sectors(
     State(state): State<AppState>,
     Query(q): Query<TopListQuery>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
     let limit = q.limit.or(q.top).unwrap_or(20).clamp(1, 200);
-    let db_path = state.db_path.clone();
-    let res =
-        tokio::task::spawn_blocking(move || Database::open_readonly(&db_path)?.list_sectors(limit))
-            .await
-            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
-    Ok(Json(res))
+    cached_json_query(&state, format!("sectors:{limit}"), false, move |db| {
+        db.list_sectors(limit)
+    })
+    .await
 }
 
 async fn sector_summary(
     State(state): State<AppState>,
     AxumPath(cae): AxumPath<String>,
     Query(q): Query<TopListQuery>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
     let top = q.top.or(q.limit).unwrap_or(15).clamp(1, 50);
-    let db_path = state.db_path.clone();
-    let res = tokio::task::spawn_blocking(move || {
-        Database::open_readonly(&db_path)?.sector_summary(&cae, top)
+    let cache_key = format!("sector:{}:{top}", cae.trim().to_ascii_lowercase());
+    cached_json_query(&state, cache_key, true, move |db| {
+        db.sector_summary(&cae, top)
     })
     .await
-    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e| match e {
-        NifrsError::Other(msg) => ApiError::new(StatusCode::BAD_REQUEST, msg),
-        other => ApiError::from(other),
-    })?;
-    Ok(Json(res))
 }
 
 async fn list_regions(
     State(state): State<AppState>,
     Query(q): Query<TopListQuery>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
     let limit = q.limit.or(q.top).unwrap_or(20).clamp(1, 200);
-    let db_path = state.db_path.clone();
-    let res =
-        tokio::task::spawn_blocking(move || Database::open_readonly(&db_path)?.list_regions(limit))
-            .await
-            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
-    Ok(Json(res))
+    cached_json_query(&state, format!("regions:{limit}"), false, move |db| {
+        db.list_regions(limit)
+    })
+    .await
 }
 
 async fn region_summary(
     State(state): State<AppState>,
     AxumPath(sede): AxumPath<String>,
     Query(q): Query<TopListQuery>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
     let top = q.top.or(q.limit).unwrap_or(15).clamp(1, 50);
-    let db_path = state.db_path.clone();
-    let res = tokio::task::spawn_blocking(move || {
-        Database::open_readonly(&db_path)?.region_summary(&sede, top)
+    let cache_key = format!("region:{}:{top}", sede.trim().to_lowercase());
+    cached_json_query(&state, cache_key, true, move |db| {
+        db.region_summary(&sede, top)
     })
     .await
-    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e| match e {
-        NifrsError::Other(msg) => ApiError::new(StatusCode::BAD_REQUEST, msg),
-        other => ApiError::from(other),
-    })?;
-    Ok(Json(res))
 }
 
 async fn entity_vies(
@@ -522,13 +744,12 @@ async fn search_entities(
         fonte,
         limit: q.limit.unwrap_or(20).clamp(1, 200),
     };
-    let db_path = state.db_path.clone();
+    let pool = Arc::clone(&state.db_pool);
 
-    let hits = tokio::task::spawn_blocking(move || {
-        Database::open_readonly(&db_path)?.search_entities_filtered(&filter)
-    })
-    .await
-    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let hits =
+        tokio::task::spawn_blocking(move || pool.checkout()?.search_entities_filtered(&filter))
+            .await
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
     Ok(Json(hits))
 }
@@ -565,12 +786,10 @@ async fn compare_entities(
             "A comparação aceita no máximo 10 NIFs distintos de cada vez.",
         ));
     }
-    let db_path = state.db_path.clone();
-    let res = tokio::task::spawn_blocking(move || {
-        Database::open_readonly(&db_path)?.compare_nifs(&unique_nifs)
-    })
-    .await
-    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let pool = Arc::clone(&state.db_pool);
+    let res = tokio::task::spawn_blocking(move || pool.checkout()?.compare_nifs(&unique_nifs))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
     Ok(Json(res))
 }
@@ -578,7 +797,7 @@ async fn compare_entities(
 async fn rankings(
     State(state): State<AppState>,
     Query(q): Query<RankingsQuery>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
     let fonte_raw = q.fonte.as_deref().unwrap_or("bf");
     let source = RankingSource::parse(fonte_raw).ok_or_else(|| {
         ApiError::new(
@@ -588,6 +807,19 @@ async fn rankings(
             ),
         )
     })?;
+    let limit = q.limit.unwrap_or(20).clamp(1, 200);
+    let cache_key = format!(
+        "rankings:{}:{:?}:{}:{}:{}:{}:{:?}:{}:{}",
+        source.as_str(),
+        q.ano,
+        q.imposto.as_deref().unwrap_or("").trim().to_uppercase(),
+        q.papel.as_deref().unwrap_or("").trim().to_lowercase(),
+        q.sede.as_deref().unwrap_or("").trim().to_lowercase(),
+        q.cae.as_deref().unwrap_or("").trim(),
+        q.pme,
+        q.startup.unwrap_or(false),
+        limit,
+    );
     let filter = RankingFilter {
         source,
         ano: q.ano,
@@ -597,14 +829,74 @@ async fn rankings(
         cae: q.cae,
         pme: q.pme,
         only_startup: q.startup.unwrap_or(false),
-        limit: q.limit.unwrap_or(20).clamp(1, 200),
+        limit,
     };
-    let db_path = state.db_path.clone();
-    let res = tokio::task::spawn_blocking(move || {
-        Database::open_readonly(&db_path)?.top_entities(&filter)
-    })
-    .await
-    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    cached_json_query(&state, cache_key, false, move |db| db.top_entities(&filter)).await
+}
 
-    Ok(Json(res))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn db_pool_reuses_connections_and_invalidates_cache_on_fingerprint_change() {
+        let dir =
+            std::env::temp_dir().join(format!("nifrs-serve-pool-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let db_path = dir.join("test.sqlite");
+        let _ = fs::remove_file(&db_path);
+
+        // Cria base SQLite mínima
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            nifrs_core::schema::init_schema(&conn).unwrap();
+            conn.execute(
+                "INSERT INTO entidades (nif, kind, nome_principal) VALUES ('500391670', 'pessoa_coletiva', 'TESTE SA')",
+                [],
+            )
+            .unwrap();
+        }
+
+        let pool = Arc::new(DbPool::new(db_path.clone(), 4));
+        {
+            let db = pool.checkout().unwrap();
+            assert_eq!(db.sources_status().unwrap().total_entities, 1);
+        }
+        // Ligação foi devolvida ao pool
+        assert_eq!(pool.inner.lock().unwrap().idle.len(), 1);
+        {
+            let db = pool.checkout().unwrap();
+            assert_eq!(pool.inner.lock().unwrap().idle.len(), 0);
+            assert!(db.lookup_nif("500391670", 5).unwrap().is_some());
+        }
+        assert_eq!(pool.inner.lock().unwrap().idle.len(), 1);
+
+        let cache = ResponseCache::new(Duration::from_secs(60), 16);
+        let fp1 = pool.current_fingerprint();
+        cache.insert("status".into(), fp1, Arc::from("{\"ok\":1}"));
+        assert_eq!(cache.get("status", fp1).as_deref(), Some("{\"ok\":1}"));
+
+        // Substitui ficheiro SQLite atomicamente (simula `nifrs update`) -> novo fingerprint
+        let db_path_new = dir.join("test.sqlite.new");
+        {
+            let conn = rusqlite::Connection::open(&db_path_new).unwrap();
+            nifrs_core::schema::init_schema(&conn).unwrap();
+            conn.execute(
+                "INSERT INTO entidades (nif, kind, nome_principal) VALUES ('500391670', 'pessoa_coletiva', 'TESTE SA'), ('504615947', 'pessoa_coletiva', 'TESTE 2 SA')",
+                [],
+            )
+            .unwrap();
+        }
+        fs::rename(&db_path_new, &db_path).unwrap();
+
+        let fp2 = pool.current_fingerprint();
+        assert_ne!(fp1, fp2);
+        assert_eq!(cache.get("status", fp2), None);
+        {
+            let db = pool.checkout().unwrap();
+            assert_eq!(db.sources_status().unwrap().total_entities, 2);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
