@@ -80,6 +80,7 @@ impl Database {
         let nomes_alternativos = self.load_alt_names(&nif, &nome_principal)?;
         let startup = self.load_startup(&nif)?;
         let consignacao_irs = self.load_consignacao_irs(&nif)?;
+        let gleif = self.load_gleif(&nif)?;
         let pt2030 = self.load_pt2030(&nif, limit)?;
         let pt2020 = self.load_pt2020(&nif, limit)?;
         let prr = self.load_prr(&nif, limit)?;
@@ -106,6 +107,7 @@ impl Database {
             pais,
             startup,
             consignacao_irs,
+            gleif,
             pt2030,
             pt2020,
             prr,
@@ -178,6 +180,7 @@ impl Database {
         top_fornecedores_base.truncate(top_n);
         let top_parceiros_consorcio = self.load_consortium_partners(nif, top_n)?;
         let top_concedentes_igf = self.load_igf_grantors(nif, top_n)?;
+        let grupo_economico = self.load_gleif_group(nif, top_n.max(20))?;
 
         Ok(EntityAnalytics {
             base_como_adjudicatario,
@@ -186,6 +189,7 @@ impl Database {
             top_fornecedores_base,
             top_parceiros_consorcio,
             top_concedentes_igf,
+            grupo_economico,
         })
     }
 
@@ -795,6 +799,14 @@ impl Database {
                         "EXISTS(SELECT 1 FROM at_consignacao ac WHERE ac.nif = e.nif)".to_string(),
                     );
                 }
+                SearchSourceFilter::Gleif => {
+                    if !self.table_exists("gleif_entidades")? {
+                        return Ok(Vec::new());
+                    }
+                    conds.push(
+                        "EXISTS(SELECT 1 FROM gleif_entidades g WHERE g.nif = e.nif)".to_string(),
+                    );
+                }
             }
         }
 
@@ -1064,6 +1076,8 @@ impl Database {
             false
         };
 
+        let lei = self.load_gleif(nif)?.map(|g| g.lei);
+
         Ok(Some(EntityCompactSummary {
             nif: nif.to_string(),
             kind: EntityKind::from_db_str(&kind_str),
@@ -1073,6 +1087,7 @@ impl Database {
             pme: pme_i.map(|v| v != 0),
             is_startup,
             is_consignacao_irs,
+            lei,
             prr_projetos_count: prr_projetos_count as u64,
             prr_beneficiario_final_eur,
             pt2030_operacoes_count: pt2030_operacoes_count as u64,
@@ -1294,6 +1309,193 @@ impl Database {
             ultimo_ano,
             ativo_ultimo_ano_disponivel,
             ultima_atualizacao,
+        }))
+    }
+
+    fn load_gleif(&self, nif: &str) -> Result<Option<GleifInfo>> {
+        if !self.table_exists("gleif_entidades")? {
+            return Ok(None);
+        }
+
+        Ok(self
+            .conn
+            .query_row(
+                r#"
+                SELECT lei, legal_name, entity_status, registration_status, entity_category,
+                       legal_form_elf, legal_address, legal_city, legal_region, legal_postal_code,
+                       hq_address, hq_city, hq_postal_code, hq_country,
+                       creation_date, last_update_date, bic
+                FROM gleif_entidades
+                WHERE nif = ?1
+                ORDER BY
+                    CASE registration_status
+                        WHEN 'ISSUED' THEN 0
+                        WHEN 'PENDING_TRANSFER' THEN 1
+                        WHEN 'LAPSED' THEN 2
+                        WHEN 'PENDING_ARCHIVAL' THEN 3
+                        WHEN 'RETIRED' THEN 4
+                        WHEN 'DUPLICATE' THEN 5
+                        WHEN 'ANNULLED' THEN 6
+                        ELSE 7
+                    END,
+                    CASE entity_status WHEN 'ACTIVE' THEN 0 ELSE 1 END,
+                    COALESCE(last_update_date, '') DESC
+                LIMIT 1
+                "#,
+                [nif],
+                |r| {
+                    Ok(GleifInfo {
+                        lei: r.get(0)?,
+                        legal_name: r.get(1)?,
+                        entity_status: r.get(2)?,
+                        registration_status: r.get(3)?,
+                        entity_category: r.get(4)?,
+                        legal_form_elf: r.get(5)?,
+                        legal_address: r.get(6)?,
+                        legal_city: r.get(7)?,
+                        legal_region: r.get(8)?,
+                        legal_postal_code: r.get(9)?,
+                        hq_address: r.get(10)?,
+                        hq_city: r.get(11)?,
+                        hq_postal_code: r.get(12)?,
+                        hq_country: r.get(13)?,
+                        creation_date: r.get(14)?,
+                        last_update_date: r.get(15)?,
+                        bic: r.get(16)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    fn load_gleif_group(&self, nif: &str, max_children: usize) -> Result<Option<GleifGroupInfo>> {
+        if !self.table_exists("gleif_entidades")? || !self.table_exists("gleif_relacoes")? {
+            return Ok(None);
+        }
+
+        let Some(gleif) = self.load_gleif(nif)? else {
+            return Ok(None);
+        };
+        let lei = gleif.lei;
+
+        // Relações onde a entidade é filha (`child_lei = ?1`)
+        let mut stmt_up = self.conn.prepare(
+            r#"
+            SELECT r.parent_lei, g.nif, COALESCE(e.nome_principal, g.legal_name, r.parent_lei),
+                   COALESCE(g.country, ''), g.entity_status, r.rel_type, r.ownership_pct, r.start_date
+            FROM gleif_relacoes r
+            LEFT JOIN gleif_entidades g ON g.lei = r.parent_lei
+            LEFT JOIN entidades e ON e.nif = g.nif
+            WHERE r.child_lei = ?1 AND r.rel_status = 'ACTIVE'
+            ORDER BY r.rel_type ASC, COALESCE(r.ownership_pct, 0.0) DESC
+            "#,
+        )?;
+        let up_rows = stmt_up
+            .query_map([&lei], |r| {
+                let rel_type: String = r.get(5)?;
+                Ok(GleifRelationNode {
+                    lei: r.get(0)?,
+                    nif: r.get(1)?,
+                    nome: r.get(2)?,
+                    pais: r.get(3)?,
+                    entity_status: r.get(4)?,
+                    rel_label_pt: gleif_rel_label_pt(&rel_type, true).to_string(),
+                    rel_type,
+                    ownership_pct: r.get(6)?,
+                    start_date: r.get(7)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let mut empresa_mae_direta = Vec::new();
+        let mut empresa_mae_ultima = Vec::new();
+        let mut outras_relacoes = Vec::new();
+
+        for node in up_rows {
+            match node.rel_type.as_str() {
+                "IS_DIRECTLY_CONSOLIDATED_BY" => empresa_mae_direta.push(node),
+                "IS_ULTIMATELY_CONSOLIDATED_BY" => empresa_mae_ultima.push(node),
+                _ => outras_relacoes.push(node),
+            }
+        }
+
+        // Relações onde a entidade é mãe / gestora (`parent_lei = ?1`)
+        let total_subsidiarias: i64 = self.conn.query_row(
+            r#"
+            SELECT COUNT(DISTINCT child_lei)
+            FROM gleif_relacoes
+            WHERE parent_lei = ?1 AND rel_status = 'ACTIVE'
+              AND rel_type IN ('IS_DIRECTLY_CONSOLIDATED_BY', 'IS_ULTIMATELY_CONSOLIDATED_BY')
+            "#,
+            [&lei],
+            |r| r.get(0),
+        )?;
+
+        let mut stmt_down = self.conn.prepare(
+            r#"
+            SELECT r.child_lei, g.nif, COALESCE(e.nome_principal, g.legal_name, r.child_lei),
+                   COALESCE(g.country, ''), g.entity_status, r.rel_type, r.ownership_pct, r.start_date
+            FROM gleif_relacoes r
+            LEFT JOIN gleif_entidades g ON g.lei = r.child_lei
+            LEFT JOIN entidades e ON e.nif = g.nif
+            WHERE r.parent_lei = ?1 AND r.rel_status = 'ACTIVE'
+            ORDER BY CASE r.rel_type
+                         WHEN 'IS_DIRECTLY_CONSOLIDATED_BY' THEN 0
+                         WHEN 'IS_ULTIMATELY_CONSOLIDATED_BY' THEN 1
+                         ELSE 2
+                     END,
+                     CASE WHEN g.country = 'PT' THEN 0 ELSE 1 END,
+                     COALESCE(e.nome_principal, g.legal_name, r.child_lei) ASC
+            LIMIT ?2
+            "#,
+        )?;
+        let down_rows = stmt_down
+            .query_map(params![&lei, (max_children * 2) as i64], |r| {
+                let rel_type: String = r.get(5)?;
+                Ok(GleifRelationNode {
+                    lei: r.get(0)?,
+                    nif: r.get(1)?,
+                    nome: r.get(2)?,
+                    pais: r.get(3)?,
+                    entity_status: r.get(4)?,
+                    rel_label_pt: gleif_rel_label_pt(&rel_type, false).to_string(),
+                    rel_type,
+                    ownership_pct: r.get(6)?,
+                    start_date: r.get(7)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let mut seen_sub = HashSet::new();
+        let mut subsidiarias = Vec::new();
+        for node in down_rows {
+            if matches!(
+                node.rel_type.as_str(),
+                "IS_DIRECTLY_CONSOLIDATED_BY" | "IS_ULTIMATELY_CONSOLIDATED_BY"
+            ) {
+                if seen_sub.insert(node.lei.clone()) && subsidiarias.len() < max_children {
+                    subsidiarias.push(node);
+                }
+            } else if outras_relacoes.len() < max_children {
+                outras_relacoes.push(node);
+            }
+        }
+
+        if empresa_mae_direta.is_empty()
+            && empresa_mae_ultima.is_empty()
+            && subsidiarias.is_empty()
+            && outras_relacoes.is_empty()
+        {
+            return Ok(None);
+        }
+
+        Ok(Some(GleifGroupInfo {
+            lei,
+            empresa_mae_direta,
+            empresa_mae_ultima,
+            total_subsidiarias: total_subsidiarias as u64,
+            subsidiarias,
+            outras_relacoes,
         }))
     }
 
@@ -2743,6 +2945,8 @@ pub struct EntityProfile {
     pub startup: Option<StartupInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consignacao_irs: Option<ConsignacaoIrsInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gleif: Option<GleifInfo>,
     pub pt2030: Pt2030Summary,
     pub pt2020: Pt2020Summary,
     pub prr: PrrSummary,
@@ -2771,6 +2975,8 @@ pub struct EntityAnalytics {
     pub top_parceiros_consorcio: Vec<PartnerSummary>,
     #[serde(default)]
     pub top_concedentes_igf: Vec<PartnerSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grupo_economico: Option<GleifGroupInfo>,
 }
 
 impl EntityAnalytics {
@@ -2781,6 +2987,7 @@ impl EntityAnalytics {
             && self.top_fornecedores_base.is_empty()
             && self.top_parceiros_consorcio.is_empty()
             && self.top_concedentes_igf.is_empty()
+            && self.grupo_economico.is_none()
     }
 }
 
@@ -2853,6 +3060,91 @@ pub struct ConsignacaoIrsInfo {
     pub ativo_ultimo_ano_disponivel: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultima_atualizacao: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GleifInfo {
+    pub lei: String,
+    pub legal_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legal_form_elf: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legal_address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legal_city: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legal_region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legal_postal_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hq_address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hq_city: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hq_postal_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hq_country: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creation_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_update_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bic: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GleifGroupInfo {
+    pub lei: String,
+    #[serde(default)]
+    pub empresa_mae_direta: Vec<GleifRelationNode>,
+    #[serde(default)]
+    pub empresa_mae_ultima: Vec<GleifRelationNode>,
+    pub total_subsidiarias: u64,
+    #[serde(default)]
+    pub subsidiarias: Vec<GleifRelationNode>,
+    #[serde(default)]
+    pub outras_relacoes: Vec<GleifRelationNode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GleifRelationNode {
+    pub lei: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nif: Option<String>,
+    pub nome: String,
+    pub pais: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_status: Option<String>,
+    pub rel_type: String,
+    pub rel_label_pt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ownership_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<String>,
+}
+
+fn gleif_rel_label_pt(rel_type: &str, as_child: bool) -> &'static str {
+    match (rel_type, as_child) {
+        ("IS_DIRECTLY_CONSOLIDATED_BY", true) => "Empresa-mãe direta",
+        ("IS_DIRECTLY_CONSOLIDATED_BY", false) => "Subsidiária direta",
+        ("IS_ULTIMATELY_CONSOLIDATED_BY", true) => "Empresa-mãe última",
+        ("IS_ULTIMATELY_CONSOLIDATED_BY", false) => "Subsidiária do grupo",
+        ("IS_FUND-MANAGED_BY", true) => "Sociedade gestora",
+        ("IS_FUND-MANAGED_BY", false) => "Fundo gerido",
+        ("IS_SUBFUND_OF", true) => "Fundo principal",
+        ("IS_SUBFUND_OF", false) => "Subfundo",
+        ("IS_INTERNATIONAL_BRANCH_OF", true) => "Sede internacional",
+        ("IS_INTERNATIONAL_BRANCH_OF", false) => "Sucursal internacional",
+        ("IS_FEEDER_TO", true) => "Fundo master",
+        ("IS_FEEDER_TO", false) => "Fundo feeder",
+        _ => "Relação societária",
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -3308,6 +3600,7 @@ pub enum SearchSourceFilter {
     Bf,
     Startup,
     Consignacao,
+    Gleif,
 }
 
 impl SearchSourceFilter {
@@ -3326,6 +3619,7 @@ impl SearchSourceFilter {
             "bf" | "beneficios" | "beneficios-fiscais" | "at" => Some(Self::Bf),
             "startup" | "startups" => Some(Self::Startup),
             "consignacao" | "consignacao-irs" | "irs" => Some(Self::Consignacao),
+            "gleif" | "lei" => Some(Self::Gleif),
             _ => None,
         }
     }
@@ -3353,6 +3647,8 @@ pub struct EntityCompactSummary {
     pub is_startup: bool,
     #[serde(default)]
     pub is_consignacao_irs: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lei: Option<String>,
     pub prr_projetos_count: u64,
     pub prr_beneficiario_final_eur: f64,
     pub pt2030_operacoes_count: u64,
@@ -4154,5 +4450,64 @@ mod tests {
             .unwrap();
         assert_eq!(cmp[0].summary.as_ref().unwrap().eu_fts_registos_count, 1);
         assert!(cmp[1].summary.as_ref().unwrap().is_consignacao_irs);
+    }
+
+    #[test]
+    fn loads_gleif_level1_tiebreak_and_level2_corporate_group() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        register_sql_helpers(&conn).unwrap();
+
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal, pais)
+            VALUES
+                ('500100144', 'pessoa_coletiva', 'JERONIMO MARTINS SGPS SA', 'Portugal'),
+                ('503215058', 'pessoa_coletiva', 'SUBSIDIARIA PT SA', 'Portugal');
+            INSERT INTO gleif_entidades (
+                lei, nif, legal_name, country, entity_status, registration_status,
+                entity_category, legal_form_elf, legal_address, legal_city, legal_postal_code,
+                last_update_date, bic, is_pt
+            ) VALUES
+                -- Duplicado mais antigo para testar desempate (deve escolher ISSUED em vez de DUPLICATE)
+                ('213800DUPLICATE00001', '500100144', 'JM OLD DUP', 'PT', NULL, 'DUPLICATE', 'GENERAL', 'DFE5', NULL, 'LISBOA', NULL, '2026-12-01', NULL, 1),
+                ('213800PARENTPT000001', '500100144', 'JERONIMO MARTINS SGPS SA', 'PT', 'ACTIVE', 'ISSUED', 'GENERAL', 'DFE5', 'RUA ACTOR ANTONIO SILVA 7', 'LISBOA', '1649-033', '2026-10-01', 'JMPTPTPLXXX', 1),
+                ('213800CHILDPT0000002', '503215058', 'SUBSIDIARIA PT SA', 'PT', 'ACTIVE', 'ISSUED', 'GENERAL', 'DFE5', 'AV LIBERDADE 1', 'PORTO', '4000-001', '2026-09-01', NULL, 1),
+                ('549300HOLDINGNL00003', NULL, 'HOLDING EUROPE B.V.', 'NL', 'ACTIVE', 'ISSUED', 'GENERAL', '54M6', NULL, 'AMSTERDAM', NULL, '2026-08-01', NULL, 0);
+            INSERT INTO gleif_relacoes (child_lei, parent_lei, rel_type, rel_status, reg_status, start_date, ownership_pct)
+            VALUES
+                ('213800PARENTPT000001', '549300HOLDINGNL00003', 'IS_ULTIMATELY_CONSOLIDATED_BY', 'ACTIVE', 'PUBLISHED', '2019-01-01', 56.1),
+                ('213800CHILDPT0000002', '213800PARENTPT000001', 'IS_DIRECTLY_CONSOLIDATED_BY', 'ACTIVE', 'PUBLISHED', '2020-01-01', 100.0);
+            "#,
+        )
+        .unwrap();
+        crate::schema::finalize_canonical_and_fts(&conn).unwrap();
+
+        let db = Database {
+            conn,
+            path: ":memory:".into(),
+        };
+
+        let p = db.lookup_nif("500100144", 10).unwrap().unwrap();
+        let g = p.gleif.as_ref().unwrap();
+        assert_eq!(g.lei, "213800PARENTPT000001");
+        assert_eq!(g.bic.as_deref(), Some("JMPTPTPLXXX"));
+        assert_eq!(p.sede.as_deref(), Some("LISBOA"));
+
+        let grp = p.analise.grupo_economico.as_ref().unwrap();
+        assert_eq!(grp.empresa_mae_ultima.len(), 1);
+        assert_eq!(grp.empresa_mae_ultima[0].pais, "NL");
+        assert_eq!(grp.empresa_mae_ultima[0].ownership_pct, Some(56.1));
+        assert_eq!(grp.total_subsidiarias, 1);
+        assert_eq!(grp.subsidiarias[0].nif.as_deref(), Some("503215058"));
+
+        let gleif_hits = db
+            .search_entities_filtered(&SearchFilter {
+                fonte: Some(SearchSourceFilter::Gleif),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(gleif_hits.len(), 2);
     }
 }

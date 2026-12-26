@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 /// Inicializa o esquema SQLite em 3 camadas (canónica + fontes relacionais + proveniência).
 pub fn init_schema(conn: &Connection) -> Result<()> {
@@ -379,6 +379,47 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_at_consig_ano ON at_consignacao(ano);
 
+        -- 2.10 GLEIF — Global Legal Entity Identifier (Level 1 + Level 2)
+        CREATE TABLE IF NOT EXISTS gleif_entidades (
+            lei                     TEXT PRIMARY KEY,
+            nif                     TEXT,
+            legal_name              TEXT NOT NULL,
+            country                 TEXT NOT NULL,
+            entity_status           TEXT,
+            registration_status     TEXT,
+            entity_category         TEXT,
+            legal_form_elf          TEXT,
+            legal_address           TEXT,
+            legal_city              TEXT,
+            legal_region            TEXT,
+            legal_postal_code       TEXT,
+            hq_address              TEXT,
+            hq_city                 TEXT,
+            hq_postal_code          TEXT,
+            hq_country              TEXT,
+            creation_date           TEXT,
+            initial_reg_date        TEXT,
+            last_update_date        TEXT,
+            bic                     TEXT,
+            is_pt                   INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_gleif_nif ON gleif_entidades(nif);
+
+        CREATE TABLE IF NOT EXISTS gleif_relacoes (
+            id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+            child_lei               TEXT NOT NULL,
+            parent_lei              TEXT NOT NULL,
+            rel_type                TEXT NOT NULL,
+            rel_status              TEXT NOT NULL,
+            reg_status              TEXT,
+            start_date              TEXT,
+            end_date                TEXT,
+            ownership_pct           REAL,
+            UNIQUE(child_lei, parent_lei, rel_type)
+        );
+        CREATE INDEX IF NOT EXISTS idx_gleif_rel_child  ON gleif_relacoes(child_lei);
+        CREATE INDEX IF NOT EXISTS idx_gleif_rel_parent ON gleif_relacoes(parent_lei);
+
         -- =====================================================
         -- CAMADA 3: PROVENIÊNCIA, LICENÇAS E INTEGRIDADE
         -- =====================================================
@@ -445,6 +486,11 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
             (SELECT ac.localidade FROM at_consignacao ac
              WHERE ac.nif = entidades.nif AND ac.localidade IS NOT NULL AND ac.localidade != ''
              ORDER BY ac.ano DESC LIMIT 1),
+            (SELECT g.legal_city FROM gleif_entidades g
+             WHERE g.nif = entidades.nif AND g.is_pt = 1 AND g.legal_city IS NOT NULL AND g.legal_city != ''
+             ORDER BY CASE g.registration_status WHEN 'ISSUED' THEN 0 WHEN 'LAPSED' THEN 1 ELSE 2 END,
+                      COALESCE(g.last_update_date, '') DESC
+             LIMIT 1),
             (SELECT f.cidade FROM eu_fts_grants f
              WHERE f.nif = entidades.nif AND f.cidade IS NOT NULL AND f.cidade != ''
              ORDER BY f.ano DESC LIMIT 1),

@@ -307,6 +307,21 @@ fn entity_header_lines(p: &EntityProfile) -> Vec<Line<'static>> {
                 .add_modifier(Modifier::BOLD),
         ));
     }
+    if let Some(g) = &p.gleif {
+        let col = if g
+            .entity_status
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("INACTIVE"))
+        {
+            Color::Red
+        } else {
+            Color::Cyan
+        };
+        badges.push(Span::styled(
+            format!("· LEI {} ", g.lei),
+            Style::default().fg(col).add_modifier(Modifier::BOLD),
+        ));
+    }
     lines.push(Line::from(badges));
 
     if !p.nomes_alternativos.is_empty() {
@@ -372,6 +387,33 @@ fn build_resumo_lines(p: &EntityProfile) -> Vec<Line<'static>> {
                 .map(|l| format!(" | {l}"))
                 .unwrap_or_default()
         )));
+        lines.push(Line::from(""));
+    }
+
+    if let Some(g) = &p.gleif {
+        lines.push(section_header("GLEIF — Identificador Jurídico (LEI)"));
+        let mut parts = vec![format!("LEI: {}", g.lei)];
+        if let Some(st) = &g.entity_status {
+            parts.push(format!("Estado: {st}"));
+        }
+        if let Some(elf) = &g.legal_form_elf {
+            parts.push(format!("ELF: {elf}"));
+        }
+        if let Some(bic) = &g.bic {
+            parts.push(format!("BIC: {bic}"));
+        }
+        lines.push(Line::from(format!("  {}", parts.join(" | "))));
+        let addr: Vec<&str> = [
+            g.legal_address.as_deref(),
+            g.legal_postal_code.as_deref(),
+            g.legal_city.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !addr.is_empty() {
+            lines.push(Line::from(format!("  Morada legal: {}", addr.join(", "))));
+        }
         lines.push(Line::from(""));
     }
 
@@ -1521,6 +1563,60 @@ fn build_analise_lines(p: &EntityProfile) -> Vec<Line<'static>> {
         lines.push(Line::from(""));
     }
 
+    if let Some(grp) = &a.grupo_economico {
+        lines.push(section_header("Grupo Económico (GLEIF Level 2)"));
+        let mut push_group = |label: &str, nodes: &[nifrs_core::query::GleifRelationNode]| {
+            if nodes.is_empty() {
+                return;
+            }
+            lines.push(Line::from(Span::styled(
+                format!("  {label}:"),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            for n in nodes {
+                let id = n
+                    .nif
+                    .as_deref()
+                    .map(|x| format!("NIF {x}"))
+                    .unwrap_or_else(|| format!("LEI {}", n.lei));
+                let pct = n
+                    .ownership_pct
+                    .map(|p| format!(" ({p:.1}%)"))
+                    .unwrap_or_default();
+                let country = if n.pais.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{}]", n.pais)
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(
+                        format!("    {id}{country} "),
+                        Style::default().fg(Color::Cyan),
+                    ),
+                    Span::raw(format!("{}{pct} — {}", n.nome, n.rel_label_pt)),
+                ]));
+            }
+        };
+        push_group("Empresa-mãe direta", &grp.empresa_mae_direta);
+        push_group("Empresa-mãe última", &grp.empresa_mae_ultima);
+        if !grp.subsidiarias.is_empty() {
+            let lbl = if grp.total_subsidiarias > grp.subsidiarias.len() as u64 {
+                format!(
+                    "Subsidiárias ({} de {})",
+                    grp.subsidiarias.len(),
+                    grp.total_subsidiarias
+                )
+            } else {
+                format!("Subsidiárias ({})", grp.total_subsidiarias)
+            };
+            push_group(&lbl, &grp.subsidiarias);
+        }
+        push_group("Outras relações (fundos / sucursais)", &grp.outras_relacoes);
+        lines.push(Line::from(""));
+    }
+
     lines
 }
 
@@ -1607,6 +1703,7 @@ mod tests {
                 file_date: Some("2024-02-22".into()),
             }),
             consignacao_irs: None,
+            gleif: None,
             pt2030: Pt2030Summary {
                 total_operacoes: 1,
                 entidade_valor_contratualizado_total: 100_000.0,

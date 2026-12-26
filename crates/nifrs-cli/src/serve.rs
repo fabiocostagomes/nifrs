@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{StatusCode, header};
@@ -14,13 +16,21 @@ const WEB_FAVICON_SVG: &str = include_str!(concat!(env!("OUT_DIR"), "/site/favic
 use nifrs_core::error::NifrsError;
 use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
+use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
+
+const VIES_CACHE_TTL_DEFINITIVE: Duration = Duration::from_secs(3600);
+const VIES_CACHE_TTL_UNAVAILABLE: Duration = Duration::from_secs(60);
+const VIES_CACHE_MAX_ENTRIES: usize = 512;
 
 #[derive(Clone)]
 struct AppState {
     db_path: Arc<PathBuf>,
+    vies_cache: Arc<Mutex<HashMap<String, (Instant, ViesCheckResult)>>>,
+    vies_sem: Arc<Semaphore>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +109,8 @@ impl IntoResponse for ApiError {
 pub fn build_router(db_path: PathBuf) -> Router {
     let state = AppState {
         db_path: Arc::new(db_path),
+        vies_cache: Arc::new(Mutex::new(HashMap::new())),
+        vies_sem: Arc::new(Semaphore::new(3)),
     };
 
     Router::new()
@@ -110,6 +122,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
         .route("/api/v1/entities/{nif}/analytics", get(entity_analytics))
+        .route("/api/v1/entities/{nif}/vies", get(entity_vies))
         .route("/api/v1/search", get(search_entities))
         .route("/api/v1/rankings", get(rankings))
         .route("/api/v1/compare", get(compare_entities))
@@ -147,6 +160,9 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
         eprintln!("  GET http://{addr}/api/v1/status");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}?limit=15");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}/analytics?top=10");
+        eprintln!(
+            "  GET http://{addr}/api/v1/entities/{{nif}}/vies  (validação IVA UE em tempo real)"
+        );
         eprintln!("  GET http://{addr}/api/v1/search?q={{termo}}&limit=20");
         eprintln!("  GET http://{addr}/api/v1/rankings?fonte=bf&ano=2025&limit=20");
         eprintln!("  GET http://{addr}/api/v1/compare?nifs=500391670,504615947");
@@ -194,6 +210,7 @@ async fn index() -> impl IntoResponse {
             "/api/v1/status",
             "/api/v1/entities/{nif}?limit=15",
             "/api/v1/entities/{nif}/analytics?top=10",
+            "/api/v1/entities/{nif}/vies",
             "/api/v1/search?q={termo}&limit=20",
             "/api/v1/rankings?fonte=bf&ano=2025&limit=20",
             "/api/v1/compare?nifs={nif1},{nif2}"
@@ -266,6 +283,61 @@ async fn entity_analytics(
     }
 }
 
+async fn entity_vies(
+    State(state): State<AppState>,
+    AxumPath(raw_nif): AxumPath<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    let nif = match parse_collective_nif(&raw_nif) {
+        NifParseOutcome::Accepted { nif, .. } => nif,
+        NifParseOutcome::FilteredPersonal | NifParseOutcome::InvalidOrNonPt => {
+            return Err(ApiError::from(NifrsError::InvalidOrFilteredNif(raw_nif)));
+        }
+    };
+
+    if let Ok(guard) = state.vies_cache.lock()
+        && let Some((ts, cached)) = guard.get(&nif)
+    {
+        let ttl = if cached.status == ViesStatus::Unavailable {
+            VIES_CACHE_TTL_UNAVAILABLE
+        } else {
+            VIES_CACHE_TTL_DEFINITIVE
+        };
+        if ts.elapsed() < ttl {
+            return Ok(Json(cached.clone()));
+        }
+    }
+
+    let _permit = state
+        .vies_sem
+        .acquire()
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let nif_for_req = nif.clone();
+    let res = tokio::task::spawn_blocking(move || check_pt_vat(&nif_for_req))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+
+    if let Ok(mut guard) = state.vies_cache.lock() {
+        if guard.len() >= VIES_CACHE_MAX_ENTRIES {
+            guard.retain(|_, (ts, v)| {
+                let ttl = if v.status == ViesStatus::Unavailable {
+                    VIES_CACHE_TTL_UNAVAILABLE
+                } else {
+                    VIES_CACHE_TTL_DEFINITIVE
+                };
+                ts.elapsed() < ttl
+            });
+            if guard.len() >= VIES_CACHE_MAX_ENTRIES {
+                guard.clear();
+            }
+        }
+        guard.insert(nif, (Instant::now(), res.clone()));
+    }
+
+    Ok(Json(res))
+}
+
 async fn search_entities(
     State(state): State<AppState>,
     Query(q): Query<SearchQuery>,
@@ -275,7 +347,7 @@ async fn search_entities(
             ApiError::new(
                 StatusCode::BAD_REQUEST,
                 format!(
-                    "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao"
+                    "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif"
                 ),
             )
         })?),

@@ -86,7 +86,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                 "tools": [
                     {
                         "name": "lookup_nif",
-                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Fundos UE diretos EU FTS, Portal BASE + Modificações Contratuais + Anúncios, Subvenções IGF, Benefícios Fiscais AT, Consignação IRS/IVA AT e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
+                        "description": "Consulta toda a informação pública oficial sobre uma pessoa coletiva ou entidade pública portuguesa pelo seu NIF de 9 dígitos (PRR, PT2030, PT2020/MAR2020, Fundos UE diretos EU FTS, Portal BASE + Modificações Contratuais + Anúncios, Subvenções IGF, Benefícios Fiscais AT, Consignação IRS/IVA AT, GLEIF LEI + grupo económico e Estatuto Startup Portugal). Exclui pessoas singulares por RGPD.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -131,7 +131,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                                 },
                                 "fonte": {
                                     "type": "string",
-                                    "description": "Filtro opcional por presença numa fonte oficial: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao."
+                                    "description": "Filtro opcional por presença numa fonte oficial: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif."
                                 },
                                 "limit": {
                                     "type": "integer",
@@ -143,7 +143,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "analyze_entity",
-                        "description": "Calcula indicadores de contratação pública no Portal BASE (% ajustes diretos, consultas prévias, concursos, variação média vs preço base, média de concorrentes, taxa de modificações, concentração Top-1/Top-3) e a rede de principais parceiros (compradores/fornecedores BASE, co-beneficiários em consórcios PRR/PT2030/PT2020 e concedentes IGF).",
+                        "description": "Calcula indicadores de contratação pública no Portal BASE (% ajustes diretos, consultas prévias, concursos, variação média vs preço base, média de concorrentes, taxa de modificações, concentração Top-1/Top-3), árvore de grupo económico (GLEIF Level 2 — empresa-mãe direta/última e subsidiárias) e a rede de principais parceiros (BASE, consórcios PRR/PT2030/PT2020/EU FTS e concedentes IGF).",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -175,6 +175,20 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                                 }
                             },
                             "required": ["nifs"]
+                        }
+                    },
+                    {
+                        "name": "validate_vat_vies",
+                        "description": "Valida em tempo real (opt-in, via rede) se um NIF português coletivo ou público tem número de IVA intracomunitário ativo no serviço oficial EU VIES da Comissão Europeia. Não persiste no SQLite e rejeita pessoas singulares por RGPD.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "nif": {
+                                    "type": "string",
+                                    "description": "NIF português de 9 dígitos de uma pessoa coletiva ou entidade pública (ex.: '500100144')."
+                                }
+                            },
+                            "required": ["nif"]
                         }
                     },
                     {
@@ -304,7 +318,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 Some(raw) if !raw.trim().is_empty() => Some(
                     SearchSourceFilter::parse(&raw).ok_or_else(|| {
                         format!(
-                            "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao"
+                            "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif"
                         )
                     })?,
                 ),
@@ -366,6 +380,14 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 nifs.push(s.to_string());
             }
             let res = db.compare_nifs(&nifs).map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+        }
+        "validate_vat_vies" => {
+            let nif = args
+                .get("nif")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "Parâmetro obrigatório em falta ou inválido: 'nif'".to_string())?;
+            let res = nifrs_core::vies::check_pt_vat(nif).map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
         }
         "data_sources_status" => {

@@ -101,7 +101,7 @@ NOTES="Snapshot gerado a partir de dados abertos oficiais do [dados.gov.pt](http
 - **Benefícios Fiscais (AT — Art.º 15.º-A EBF):** \`$INGESTED_BF_YEARS\`
 - **Fundos UE diretos (EU FTS):** \`$INGESTED_EU_FTS_YEARS\`
 - **Consignação IRS/IVA (AT):** \`$INGESTED_CONSIG_YEARS\`
-- **Fontes oficiais:** AD&C (PT2030, PT2020/MAR2020), Recuperar Portugal (PRR), Comissão Europeia (EU FTS), IMPIC (Portal BASE), IGF (Subvenções & Doações), Autoridade Tributária (Benefícios Fiscais e Consignação IRS/IVA) e Startup Portugal.
+- **Fontes oficiais:** AD&C (PT2030, PT2020/MAR2020), Recuperar Portugal (PRR), Comissão Europeia (EU FTS), IMPIC (Portal BASE), IGF (Subvenções & Doações), Autoridade Tributária (Benefícios Fiscais e Consignação IRS/IVA), GLEIF (LEI Level 1 & Level 2) e Startup Portugal.
 - **Privacidade / RGPD:** NIFs de pessoas singulares excluídos automaticamente.
 
 Para descarregar localmente:

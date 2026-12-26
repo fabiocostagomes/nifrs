@@ -10,6 +10,7 @@ pub mod nif;
 pub mod paths;
 pub mod query;
 pub mod schema;
+pub mod vies;
 
 /// Versão atual da crate `nifrs-core`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

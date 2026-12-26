@@ -217,3 +217,69 @@ pub fn at_consignacao_url_and_filename(year: u16) -> Option<(String, String)> {
     let local = format!("at_consignacao_{year}.{ext}");
     Some((url, local))
 }
+
+/// Endpoint oficial do manifest *Golden Copy* mais recente da GLEIF (`CC0`).
+pub const GLEIF_LATEST_URL: &str =
+    "https://goldencopy.gleif.org/api/v2/golden-copies/publishes/latest";
+
+/// Endpoint oficial do mapeamento `BIC <-> LEI` da GLEIF (`CC0`, ~366 KB `.csv.zip`).
+pub const GLEIF_BIC_LEI_URL: &str = "https://mapping.gleif.org/api/v2/bic-lei/latest/download";
+
+#[derive(Debug, Clone)]
+pub struct GleifGoldenCopyInfo {
+    pub publish_date: Option<String>,
+    pub lei2_csv_url: String,
+    pub lei2_size: Option<u64>,
+    pub rr_csv_url: Option<String>,
+    pub rr_size: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GleifLatestResponse {
+    data: GleifLatestData,
+}
+
+#[derive(Debug, Deserialize)]
+struct GleifLatestData {
+    publish_date: Option<String>,
+    lei2: Option<GleifDatasetNode>,
+    rr: Option<GleifDatasetNode>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GleifDatasetNode {
+    full_file: Option<GleifFullFile>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GleifFullFile {
+    csv: Option<GleifFileEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GleifFileEntry {
+    url: String,
+    size: Option<u64>,
+}
+
+/// Obtém os URLs oficiais mais recentes dos ficheiros Golden Copy CSV (`lei2` e `rr`) da GLEIF.
+pub fn fetch_gleif_latest(client: &DadosGovClient) -> Result<GleifGoldenCopyInfo> {
+    let resp: GleifLatestResponse = client.get_json(GLEIF_LATEST_URL)?;
+    let lei2_csv = resp
+        .data
+        .lei2
+        .and_then(|n| n.full_file)
+        .and_then(|f| f.csv)
+        .ok_or_else(|| {
+            NifrsError::ResourceNotFound("GLEIF Golden Copy sem entrada lei2.full_file.csv".into())
+        })?;
+    let rr_csv = resp.data.rr.and_then(|n| n.full_file).and_then(|f| f.csv);
+
+    Ok(GleifGoldenCopyInfo {
+        publish_date: resp.data.publish_date,
+        lei2_csv_url: lei2_csv.url,
+        lei2_size: lei2_csv.size,
+        rr_csv_url: rr_csv.as_ref().map(|r| r.url.clone()),
+        rr_size: rr_csv.and_then(|r| r.size),
+    })
+}

@@ -39,6 +39,10 @@ struct Cli {
     #[arg(long, default_value_t = 10)]
     limit: usize,
 
+    /// Consulta opcional em tempo real do estado de IVA intracomunitário na API EU VIES (requer rede)
+    #[arg(long)]
+    vies: bool,
+
     #[command(subcommand)]
     command: Option<Commands>,
 }
@@ -52,6 +56,9 @@ enum Commands {
         /// Máximo de itens detalhados mostrados por fonte
         #[arg(long, default_value_t = 10)]
         limit: usize,
+        /// Consulta opcional em tempo real do estado de IVA intracomunitário na API EU VIES (requer rede)
+        #[arg(long)]
+        vies: bool,
     },
     /// Analisa indicadores de contratação pública (BASE) e a rede de parceiros de uma entidade
     Analyze {
@@ -77,7 +84,7 @@ enum Commands {
         /// Incluir apenas empresas com Estatuto Startup Portugal
         #[arg(long)]
         startup: bool,
-        /// Filtrar por presença numa fonte oficial (prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao)
+        /// Filtrar por presença numa fonte oficial (prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif)
         #[arg(long)]
         fonte: Option<String>,
         /// Número máximo de resultados
@@ -164,6 +171,9 @@ enum Commands {
         /// Anos da listagem AT de Consignação IRS/IVA separados por vírgula (suporta 2015–2025; predefinido: 2015–2025)
         #[arg(long, value_delimiter = ',', default_values_t = vec![2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025])]
         consignacao_years: Vec<u16>,
+        /// Omite o dataset GLEIF Golden Copy (LEI Level 1 + Level 2) durante a construção
+        #[arg(long)]
+        skip_gleif: bool,
         /// Exclui datasets marcados como `notspecified` na API do dados.gov.pt
         #[arg(long)]
         only_explicit_licenses: bool,
@@ -194,7 +204,9 @@ fn main() -> ExitCode {
     let db_path = cli.db.unwrap_or_else(default_db_path);
 
     let result = match cli.command {
-        Some(Commands::Lookup { nif, limit }) => cmd_lookup(&db_path, &nif, limit, cli.json),
+        Some(Commands::Lookup { nif, limit, vies }) => {
+            cmd_lookup(&db_path, &nif, limit, cli.json, vies || cli.vies)
+        }
         Some(Commands::Analyze { nif, top }) => cmd_analyze(&db_path, &nif, top, cli.json),
         Some(Commands::Search {
             query,
@@ -242,6 +254,7 @@ fn main() -> ExitCode {
             bf_years,
             eu_fts_years,
             consignacao_years,
+            skip_gleif,
             only_explicit_licenses,
             bundle_dir,
         }) => {
@@ -255,6 +268,7 @@ fn main() -> ExitCode {
                 bf_years,
                 eu_fts_years,
                 consignacao_years,
+                include_gleif: !skip_gleif,
                 only_explicit_licenses,
             };
             cmd_build(&opts, bundle_dir, cli.json)
@@ -264,7 +278,7 @@ fn main() -> ExitCode {
         Some(Commands::Serve { host, port }) => serve::run_serve(&db_path, &host, port),
         None => {
             if let Some(nif) = cli.nif_shortcut {
-                cmd_lookup(&db_path, &nif, cli.limit, cli.json)
+                cmd_lookup(&db_path, &nif, cli.limit, cli.json, cli.vies)
             } else {
                 eprintln!(
                     "Uso: nifrs <NIF> | nifrs analyze <NIF> | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
@@ -289,22 +303,55 @@ fn cmd_lookup(
     nif: &str,
     limit: usize,
     as_json: bool,
+    check_vies: bool,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(db_path)?;
-    match db.lookup_nif(nif, limit)? {
+    let profile_opt = db.lookup_nif(nif, limit)?;
+    let vies_res = if check_vies {
+        Some(nifrs_core::vies::check_pt_vat(nif)?)
+    } else {
+        None
+    };
+
+    match profile_opt {
         Some(profile) => {
             if as_json {
-                println!("{}", serde_json::to_string_pretty(&profile)?);
+                if let Some(vies) = vies_res {
+                    let mut val = serde_json::to_value(&profile)?;
+                    if let Some(obj) = val.as_object_mut() {
+                        obj.insert("vies".to_string(), serde_json::to_value(&vies)?);
+                    }
+                    println!("{}", serde_json::to_string_pretty(&val)?);
+                } else {
+                    println!("{}", serde_json::to_string_pretty(&profile)?);
+                }
             } else {
                 format::print_profile(&profile);
+                if let Some(vies) = &vies_res {
+                    format::print_vies_result(vies);
+                }
             }
             Ok(())
         }
         None => {
             if as_json {
-                println!("{}", serde_json::json!({ "found": false, "nif": nif }));
+                if let Some(vies) = vies_res {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "found": false,
+                            "nif": nif,
+                            "vies": vies
+                        }))?
+                    );
+                } else {
+                    println!("{}", serde_json::json!({ "found": false, "nif": nif }));
+                }
             } else {
                 println!("Nenhum registo encontrado para o NIF {nif}.");
+                if let Some(vies) = &vies_res {
+                    format::print_vies_result(vies);
+                }
             }
             Ok(())
         }
@@ -353,7 +400,7 @@ fn cmd_search(
     let parsed_fonte = match fonte {
         Some(raw) => Some(SearchSourceFilter::parse(&raw).ok_or_else(|| {
             nifrs_core::error::NifrsError::Other(format!(
-                "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao"
+                "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif"
             ))
         })?),
         None => None,
