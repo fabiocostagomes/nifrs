@@ -8,11 +8,110 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{NifrsError, Result};
 use crate::ingest::bpstat::{BPSTAT_TOTAL_SNF_CAT_ID, map_cae_to_bpstat_sector, normalize_cae5};
-use crate::nif::{EntityKind, NifParseOutcome, parse_collective_nif, redact_personal_nifs_in_text};
+use crate::nif::{
+    EntityKind, NifParseOutcome, fold_pt_text, parse_collective_nif, redact_personal_nifs_in_text,
+    sanitize_cp1252_control_chars, sanitize_opt_text,
+};
+
+/// Capacidades do esquema SQLite detetadas uma única vez ao abrir a ligação,
+/// garantindo retrocompatibilidade total com snapshots `v1`–`v8` e uso automático
+/// das otimizações `v9` (`sede_fold` + índices parciais/de cobertura).
+#[derive(Debug, Clone)]
+struct SchemaCaps {
+    has_base_modificacoes: bool,
+    has_base_anuncios: bool,
+    has_beneficios_fiscais: bool,
+    has_eu_fts_grants: bool,
+    has_at_consignacao: bool,
+    has_gleif_entidades: bool,
+    has_gleif_relacoes: bool,
+    has_bpstat: bool,
+    has_ine_municipais: bool,
+    has_base_v4_preco_base: bool,
+    has_base_v4_num_concorrentes: bool,
+    has_base_v4_criterios_materiais: bool,
+    has_base_v4_tipo_contrato: bool,
+    has_base_mod_subcontratados: bool,
+    has_pt2030_cofin: bool,
+    has_pt2020_natureza: bool,
+    has_prr_nota: bool,
+    use_sede_fold: bool,
+}
+
+impl SchemaCaps {
+    fn detect(conn: &Connection) -> Result<Self> {
+        let mut tables = HashSet::new();
+        {
+            let mut stmt = conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            for name in rows {
+                tables.insert(name?);
+            }
+        }
+
+        let has_col = |table: &str, col: &str| -> Result<bool> {
+            if !tables.contains(table) {
+                return Ok(false);
+            }
+            let sql = format!("PRAGMA table_info({table})");
+            let mut stmt = conn.prepare(&sql)?;
+            let cols = stmt
+                .query_map([], |r| r.get::<_, String>(1))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(cols.iter().any(|c| c == col))
+        };
+
+        let has_base_modificacoes = tables.contains("base_modificacoes");
+        let has_base_anuncios = tables.contains("base_anuncios");
+        let has_beneficios_fiscais = tables.contains("beneficios_fiscais");
+        let has_eu_fts_grants = tables.contains("eu_fts_grants");
+        let has_at_consignacao = tables.contains("at_consignacao");
+        let has_gleif_entidades = tables.contains("gleif_entidades");
+        let has_gleif_relacoes = tables.contains("gleif_relacoes");
+        let has_bpstat = tables.contains("bpstat_setor_benchmarks");
+        let has_ine_municipais = tables.contains("ine_financas_municipais");
+
+        let has_sede_fold_col = has_col("entidades", "sede_fold")?;
+        let sede_fold_ready = if has_sede_fold_col && tables.contains("meta") {
+            conn.query_row(
+                "SELECT value FROM meta WHERE key = 'sede_fold_ready'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .as_deref()
+                == Some("1")
+        } else {
+            false
+        };
+
+        Ok(Self {
+            has_base_modificacoes,
+            has_base_anuncios,
+            has_beneficios_fiscais,
+            has_eu_fts_grants,
+            has_at_consignacao,
+            has_gleif_entidades,
+            has_gleif_relacoes,
+            has_bpstat,
+            has_ine_municipais,
+            has_base_v4_preco_base: has_col("base_contratos", "preco_base")?,
+            has_base_v4_num_concorrentes: has_col("base_contratos", "num_concorrentes")?,
+            has_base_v4_criterios_materiais: has_col("base_contratos", "criterios_materiais")?,
+            has_base_v4_tipo_contrato: has_col("base_contratos", "tipo_contrato")?,
+            has_base_mod_subcontratados: has_col("base_modificacoes", "subcontratados")?,
+            has_pt2030_cofin: has_col("pt2030_operacoes", "cofinanciamento_pct")?,
+            has_pt2020_natureza: has_col("pt2020_operacoes", "natureza_investimento")?,
+            has_prr_nota: has_col("prr_projetos", "nota_final_candidatura")?,
+            use_sede_fold: has_sede_fold_col && sede_fold_ready,
+        })
+    }
+}
 
 pub struct Database {
     conn: Connection,
     path: String,
+    caps: SchemaCaps,
 }
 
 impl Database {
@@ -24,11 +123,20 @@ impl Database {
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        // PRAGMAs read-only para maximizar page cache, temporários em RAM e leitura mmap
+        let _ = conn.execute_batch(
+            "PRAGMA query_only = ON;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -65536;
+             PRAGMA mmap_size = 268435456;",
+        );
+        Self::from_connection(conn, path.display().to_string())
+    }
+
+    fn from_connection(conn: Connection, path: String) -> Result<Self> {
         register_sql_helpers(&conn)?;
-        Ok(Self {
-            conn,
-            path: path.display().to_string(),
-        })
+        let caps = SchemaCaps::detect(&conn)?;
+        Ok(Self { conn, path, caps })
     }
 
     pub fn lookup_nif(&self, raw_nif: &str, limit: usize) -> Result<Option<EntityProfile>> {
@@ -78,6 +186,7 @@ impl Database {
             return Ok(None);
         };
 
+        let nome_principal = sanitize_cp1252_control_chars(&nome_principal);
         let nomes_alternativos = self.load_alt_names(&nif, &nome_principal)?;
         let startup = self.load_startup(&nif)?;
         let consignacao_irs = self.load_consignacao_irs(&nif)?;
@@ -90,7 +199,13 @@ impl Database {
         let portal_base = self.load_base(&nif, limit)?;
         let subvencoes = self.load_subvencoes(&nif, limit)?;
         let beneficios_fiscais = self.load_beneficios_fiscais(&nif, limit)?;
-        let analise = self.load_analytics(&nif, cae.as_deref(), 8, limit.max(20))?;
+        let analise = self.load_analytics(
+            &nif,
+            cae.as_deref(),
+            gleif.as_ref().map(|g| g.lei.as_str()),
+            8,
+            limit.max(20),
+        )?;
         let built_at = self.built_at()?;
 
         Ok(Some(EntityProfile {
@@ -145,7 +260,8 @@ impl Database {
         };
 
         let top_n = top_n.clamp(1, 50);
-        let analise = self.load_analytics(&nif, cae.as_deref(), top_n, top_n.max(20))?;
+        let nome_principal = sanitize_cp1252_control_chars(&nome_principal);
+        let analise = self.load_analytics(&nif, cae.as_deref(), None, top_n, top_n.max(20))?;
         Ok(Some(EntityAnalyticsReport {
             nif,
             kind: EntityKind::from_db_str(&kind_str),
@@ -160,31 +276,63 @@ impl Database {
         &self,
         nif: &str,
         cae: Option<&str>,
+        known_gleif_lei: Option<&str>,
         top_n: usize,
         max_group_children: usize,
     ) -> Result<EntityAnalytics> {
         let fetch_n = top_n.max(3);
-        let mut top_compradores_base =
-            self.load_base_partners(nif, "adjudicatario", "adjudicante", fetch_n)?;
-        let mut top_fornecedores_base =
-            self.load_base_partners(nif, "adjudicante", "adjudicatario", fetch_n)?;
-        let base_como_adjudicatario = self.load_base_procurement_signals(
-            nif,
-            "adjudicatario",
-            "adjudicante",
-            &top_compradores_base,
-        )?;
-        let base_como_adjudicante = self.load_base_procurement_signals(
-            nif,
-            "adjudicante",
-            "adjudicatario",
-            &top_fornecedores_base,
-        )?;
+        let (raw_adj, single_bidder_adj) =
+            self.load_base_signals_and_single_bidder(nif, "adjudicatario")?;
+        let (raw_buy, single_bidder_buy) =
+            self.load_base_signals_and_single_bidder(nif, "adjudicante")?;
+
+        let mut top_compradores_base = match &raw_adj {
+            Some(sig) => self.load_base_partners(
+                nif,
+                "adjudicatario",
+                "adjudicante",
+                fetch_n,
+                sig.valor_total,
+            )?,
+            None => Vec::new(),
+        };
+        let mut top_fornecedores_base = match &raw_buy {
+            Some(sig) => self.load_base_partners(
+                nif,
+                "adjudicante",
+                "adjudicatario",
+                fetch_n,
+                sig.valor_total,
+            )?,
+            None => Vec::new(),
+        };
+
+        let base_como_adjudicatario = match raw_adj {
+            Some(sig) => Some(self.finalize_base_procurement_signals(
+                nif,
+                "adjudicatario",
+                "adjudicante",
+                sig,
+                &top_compradores_base,
+            )?),
+            None => None,
+        };
+        let base_como_adjudicante = match raw_buy {
+            Some(sig) => Some(self.finalize_base_procurement_signals(
+                nif,
+                "adjudicante",
+                "adjudicatario",
+                sig,
+                &top_fornecedores_base,
+            )?),
+            None => None,
+        };
+
         top_compradores_base.truncate(top_n);
         top_fornecedores_base.truncate(top_n);
         let top_parceiros_consorcio = self.load_consortium_partners(nif, top_n)?;
         let top_concedentes_igf = self.load_igf_grantors(nif, top_n)?;
-        let grupo_economico = self.load_gleif_group(nif, max_group_children)?;
+        let grupo_economico = self.load_gleif_group(nif, known_gleif_lei, max_group_children)?;
         let benchmark_setor = match cae {
             Some(c) => self.load_bpstat_benchmark(c)?,
             None => None,
@@ -193,6 +341,8 @@ impl Database {
             nif,
             base_como_adjudicatario.as_ref(),
             base_como_adjudicante.as_ref(),
+            single_bidder_adj,
+            single_bidder_buy,
             &top_compradores_base,
             &top_fornecedores_base,
             top_n.clamp(5, 20),
@@ -217,22 +367,8 @@ impl Database {
         my_papel: &str,
         partner_papel: &str,
         top_n: usize,
+        role_total_val: f64,
     ) -> Result<Vec<PartnerSummary>> {
-        let role_total_val: f64 = self.conn.query_row(
-            r#"
-            WITH my_contracts AS (
-                SELECT DISTINCT id_contrato
-                FROM base_contrato_partes
-                WHERE nif = ?1 AND papel = ?2
-            )
-            SELECT COALESCE(SUM(c.preco_contratual), 0.0)
-            FROM my_contracts mc
-            JOIN base_contratos c ON c.id_contrato = mc.id_contrato
-            "#,
-            params![nif, my_papel],
-            |r| r.get(0),
-        )?;
-
         let mut stmt = self.conn.prepare(
             r#"
             WITH my_contracts AS (
@@ -269,9 +405,10 @@ impl Database {
                 } else {
                     None
                 };
+                let nome_raw: String = r.get(1)?;
                 Ok(PartnerSummary {
                     nif: r.get(0)?,
-                    nome: r.get(1)?,
+                    nome: sanitize_cp1252_control_chars(&nome_raw),
                     contagem: r.get::<_, i64>(2)? as u64,
                     valor_total,
                     quota_valor_pct,
@@ -283,32 +420,49 @@ impl Database {
         Ok(rows)
     }
 
-    fn load_base_procurement_signals(
+    /// Calcula numa única passagem sobre os contratos BASE do papel indicado todos os sinais
+    /// de procedimento, médias de concorrência/variação e estatísticas de concursos com 1 concorrente.
+    fn load_base_signals_and_single_bidder(
         &self,
         nif: &str,
         my_papel: &str,
-        partner_papel: &str,
-        top_partners: &[PartnerSummary],
-    ) -> Result<Option<BaseProcurementSignals>> {
-        let has_v4 = self.has_column("base_contratos", "preco_base")?;
-        let has_mod = self.table_exists("base_modificacoes")?;
+    ) -> Result<(Option<RawBaseSignals>, Option<SingleBidderStats>)> {
+        let has_v4 = self.caps.has_base_v4_preco_base;
+        let has_conc = self.caps.has_base_v4_num_concorrentes;
+        let has_mod = self.caps.has_base_modificacoes;
 
         let mod_expr = if has_mod {
-            "COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM base_modificacoes m WHERE m.id_contrato = c.id_contrato) THEN 1 ELSE 0 END), 0)"
+            "COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM base_modificacoes m WHERE m.id_contrato = f.id_contrato) THEN 1 ELSE 0 END), 0)"
         } else {
             "0"
         };
+        let v4_cols = if has_v4 {
+            "c.preco_base, c.num_concorrentes, c.num_convidados, c.ecologico, c.tipo_mec"
+        } else if has_conc {
+            "NULL AS preco_base, c.num_concorrentes, NULL AS num_convidados, 0 AS ecologico, NULL AS tipo_mec"
+        } else {
+            "NULL AS preco_base, NULL AS num_concorrentes, NULL AS num_convidados, 0 AS ecologico, NULL AS tipo_mec"
+        };
         let v4_exprs = if has_v4 {
             r#"
-            AVG(CASE WHEN c.preco_base > 0 AND c.preco_contratual IS NOT NULL
-                THEN (c.preco_contratual - c.preco_base) * 100.0 / c.preco_base END),
-            AVG(CASE WHEN c.num_concorrentes IS NOT NULL THEN CAST(c.num_concorrentes AS REAL) END),
-            AVG(CASE WHEN c.num_convidados IS NOT NULL THEN CAST(c.num_convidados AS REAL) END),
-            COALESCE(SUM(CASE WHEN c.ecologico = 1 THEN 1 ELSE 0 END), 0),
-            COALESCE(SUM(CASE WHEN c.tipo_mec IS NOT NULL AND c.tipo_mec != '' THEN 1 ELSE 0 END), 0)
+            AVG(CASE WHEN f.preco_base > 0 AND f.preco_contratual IS NOT NULL
+                THEN (f.preco_contratual - f.preco_base) * 100.0 / f.preco_base END),
+            AVG(CASE WHEN f.num_concorrentes IS NOT NULL THEN CAST(f.num_concorrentes AS REAL) END),
+            AVG(CASE WHEN f.num_convidados IS NOT NULL THEN CAST(f.num_convidados AS REAL) END),
+            COALESCE(SUM(CASE WHEN f.ecologico = 1 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN f.tipo_mec IS NOT NULL AND f.tipo_mec != '' THEN 1 ELSE 0 END), 0)
             "#
         } else {
             "NULL, NULL, NULL, 0, 0"
+        };
+        let sb_exprs = if has_conc {
+            r#"
+            COALESCE(SUM(CASE WHEN f.proc LIKE '%concurso%' AND f.num_concorrentes IS NOT NULL THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN f.proc LIKE '%concurso%' AND f.num_concorrentes = 1 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN f.proc LIKE '%concurso%' AND f.num_concorrentes = 1 THEN f.preco_contratual ELSE 0.0 END), 0.0)
+            "#
+        } else {
+            "0, 0, 0.0"
         };
 
         let sql = format!(
@@ -317,63 +471,82 @@ impl Database {
                 SELECT DISTINCT id_contrato
                 FROM base_contrato_partes
                 WHERE nif = ?1 AND papel = ?2
+            ),
+            folded AS (
+                SELECT c.id_contrato,
+                       c.preco_contratual,
+                       nifrs_fold(COALESCE(c.tipo_procedimento, '')) AS proc,
+                       {v4_cols}
+                FROM my_contracts mc
+                JOIN base_contratos c ON c.id_contrato = mc.id_contrato
             )
             SELECT
                 COUNT(*),
-                COALESCE(SUM(c.preco_contratual), 0.0),
-                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%ajuste direto%' THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%ajuste direto%' THEN c.preco_contratual ELSE 0.0 END), 0.0),
-                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%consulta previa%' THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%consulta previa%' THEN c.preco_contratual ELSE 0.0 END), 0.0),
-                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%concurso%' THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%concurso%' THEN c.preco_contratual ELSE 0.0 END), 0.0),
+                COALESCE(SUM(f.preco_contratual), 0.0),
+                COALESCE(SUM(CASE WHEN f.proc LIKE '%ajuste direto%' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN f.proc LIKE '%ajuste direto%' THEN f.preco_contratual ELSE 0.0 END), 0.0),
+                COALESCE(SUM(CASE WHEN f.proc LIKE '%consulta previa%' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN f.proc LIKE '%consulta previa%' THEN f.preco_contratual ELSE 0.0 END), 0.0),
+                COALESCE(SUM(CASE WHEN f.proc LIKE '%concurso%' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN f.proc LIKE '%concurso%' THEN f.preco_contratual ELSE 0.0 END), 0.0),
                 {mod_expr},
-                {v4_exprs}
-            FROM my_contracts mc
-            JOIN base_contratos c ON c.id_contrato = mc.id_contrato
+                {v4_exprs},
+                {sb_exprs}
+            FROM folded f
             "#
         );
 
-        struct RawSignals {
-            total_contratos: i64,
-            valor_total: f64,
-            ad_count: i64,
-            ad_val: f64,
-            cp_count: i64,
-            cp_val: f64,
-            conc_count: i64,
-            conc_val: f64,
-            mod_count: i64,
-            avg_var_base: Option<f64>,
-            avg_concorrentes: Option<f64>,
-            avg_convidados: Option<f64>,
-            eco_count: i64,
-            mec_count: i64,
-        }
-
-        let raw = self.conn.query_row(&sql, params![nif, my_papel], |r| {
-            Ok(RawSignals {
-                total_contratos: r.get(0)?,
-                valor_total: r.get(1)?,
-                ad_count: r.get(2)?,
-                ad_val: r.get(3)?,
-                cp_count: r.get(4)?,
-                cp_val: r.get(5)?,
-                conc_count: r.get(6)?,
-                conc_val: r.get(7)?,
-                mod_count: r.get(8)?,
-                avg_var_base: r.get(9)?,
-                avg_concorrentes: r.get(10)?,
-                avg_convidados: r.get(11)?,
-                eco_count: r.get(12)?,
-                mec_count: r.get(13)?,
-            })
-        })?;
+        let (raw, sb_total, sb_single, sb_val) =
+            self.conn.query_row(&sql, params![nif, my_papel], |r| {
+                Ok((
+                    RawBaseSignals {
+                        total_contratos: r.get(0)?,
+                        valor_total: r.get(1)?,
+                        ad_count: r.get(2)?,
+                        ad_val: r.get(3)?,
+                        cp_count: r.get(4)?,
+                        cp_val: r.get(5)?,
+                        conc_count: r.get(6)?,
+                        conc_val: r.get(7)?,
+                        mod_count: r.get(8)?,
+                        avg_var_base: r.get(9)?,
+                        avg_concorrentes: r.get(10)?,
+                        avg_convidados: r.get(11)?,
+                        eco_count: r.get(12)?,
+                        mec_count: r.get(13)?,
+                    },
+                    r.get::<_, i64>(14)?,
+                    r.get::<_, i64>(15)?,
+                    r.get::<_, f64>(16)?,
+                ))
+            })?;
 
         if raw.total_contratos == 0 {
-            return Ok(None);
+            return Ok((None, None));
         }
 
+        let single_bidder = if has_conc && sb_single > 0 && sb_total > 0 {
+            Some(SingleBidderStats {
+                total_concursos_com_dados: sb_total as u64,
+                concursos_1_concorrente: sb_single as u64,
+                pct_1_concorrente: round1((sb_single as f64 / sb_total as f64) * 100.0),
+                valor_1_concorrente: (sb_val * 100.0).round() / 100.0,
+            })
+        } else {
+            None
+        };
+
+        Ok((Some(raw), single_bidder))
+    }
+
+    fn finalize_base_procurement_signals(
+        &self,
+        nif: &str,
+        my_papel: &str,
+        partner_papel: &str,
+        raw: RawBaseSignals,
+        top_partners: &[PartnerSummary],
+    ) -> Result<BaseProcurementSignals> {
         let total_f = raw.total_contratos as f64;
         let pct_count = |n: i64| round1((n as f64 / total_f) * 100.0);
         let pct_val = |v: f64| {
@@ -386,50 +559,54 @@ impl Database {
 
         let concentracao_top1_pct = top_partners.first().and_then(|p| p.quota_valor_pct);
         let concentracao_top3_pct = if raw.valor_total > 0.005 && !top_partners.is_empty() {
-            let top3_nifs: Vec<&str> = top_partners
-                .iter()
-                .take(3)
-                .map(|p| p.nif.as_str())
-                .collect();
-            let placeholders = (0..top3_nifs.len())
-                .map(|idx| format!("?{}", idx + 4))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let mut pvals: Vec<rusqlite::types::Value> = vec![
-                rusqlite::types::Value::Text(nif.to_string()),
-                rusqlite::types::Value::Text(my_papel.to_string()),
-                rusqlite::types::Value::Text(partner_papel.to_string()),
-            ];
-            for pn in top3_nifs {
-                pvals.push(rusqlite::types::Value::Text(pn.to_string()));
+            if top_partners.len() == 1 {
+                concentracao_top1_pct
+            } else {
+                let top3_nifs: Vec<&str> = top_partners
+                    .iter()
+                    .take(3)
+                    .map(|p| p.nif.as_str())
+                    .collect();
+                let placeholders = (0..top3_nifs.len())
+                    .map(|idx| format!("?{}", idx + 4))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let mut pvals: Vec<rusqlite::types::Value> = vec![
+                    rusqlite::types::Value::Text(nif.to_string()),
+                    rusqlite::types::Value::Text(my_papel.to_string()),
+                    rusqlite::types::Value::Text(partner_papel.to_string()),
+                ];
+                for pn in top3_nifs {
+                    pvals.push(rusqlite::types::Value::Text(pn.to_string()));
+                }
+                let top3_sql = format!(
+                    r#"
+                    WITH my_contracts AS (
+                        SELECT DISTINCT id_contrato
+                        FROM base_contrato_partes
+                        WHERE nif = ?1 AND papel = ?2
+                    )
+                    SELECT COALESCE(SUM(c.preco_contratual), 0.0)
+                    FROM my_contracts mc
+                    JOIN base_contratos c ON c.id_contrato = mc.id_contrato
+                    WHERE EXISTS (
+                        SELECT 1 FROM base_contrato_partes p2
+                        WHERE p2.id_contrato = mc.id_contrato
+                          AND p2.papel = ?3
+                          AND p2.nif IN ({placeholders})
+                    )
+                    "#
+                );
+                let top3_val: f64 =
+                    self.conn
+                        .query_row(&top3_sql, params_from_iter(pvals.iter()), |r| r.get(0))?;
+                Some(round1(((top3_val / raw.valor_total) * 100.0).min(100.0)))
             }
-            let top3_sql = format!(
-                r#"
-                WITH my_contracts AS (
-                    SELECT DISTINCT id_contrato
-                    FROM base_contrato_partes
-                    WHERE nif = ?1 AND papel = ?2
-                )
-                SELECT COALESCE(SUM(c.preco_contratual), 0.0)
-                FROM my_contracts mc
-                JOIN base_contratos c ON c.id_contrato = mc.id_contrato
-                WHERE EXISTS (
-                    SELECT 1 FROM base_contrato_partes p2
-                    WHERE p2.id_contrato = mc.id_contrato
-                      AND p2.papel = ?3
-                      AND p2.nif IN ({placeholders})
-                )
-                "#
-            );
-            let top3_val: f64 =
-                self.conn
-                    .query_row(&top3_sql, params_from_iter(pvals.iter()), |r| r.get(0))?;
-            Some(round1(((top3_val / raw.valor_total) * 100.0).min(100.0)))
         } else {
             None
         };
 
-        Ok(Some(BaseProcurementSignals {
+        Ok(BaseProcurementSignals {
             total_contratos: raw.total_contratos as u64,
             valor_total: raw.valor_total,
             ajustes_diretos_count: raw.ad_count as u64,
@@ -451,7 +628,7 @@ impl Database {
             contratos_regime_especial_count: raw.mec_count as u64,
             concentracao_top1_pct,
             concentracao_top3_pct,
-        }))
+        })
     }
 
     /// Identifica os principais co-beneficiários recorrentes em consórcios PRR (apenas Beneficiário Final),
@@ -594,7 +771,7 @@ impl Database {
         }
 
         // 4. EU FTS (co-beneficiários portugueses no mesmo compromisso legal LC)
-        if self.table_exists("eu_fts_grants")? {
+        if self.caps.has_eu_fts_grants {
             let mut stmt = self.conn.prepare(
                 r#"
                 WITH shared AS (
@@ -728,12 +905,19 @@ impl Database {
         {
             params_vec.push(rusqlite::types::Value::Text(format!(
                 "%{}%",
-                fold_pt_text(sede)
+                escape_sql_like(&fold_pt_text(sede))
             )));
-            conds.push(format!(
-                "nifrs_fold(COALESCE(e.sede, '')) LIKE ?{}",
-                params_vec.len()
-            ));
+            if self.caps.use_sede_fold {
+                conds.push(format!(
+                    "e.sede_fold LIKE ?{} ESCAPE '\\'",
+                    params_vec.len()
+                ));
+            } else {
+                conds.push(format!(
+                    "nifrs_fold(COALESCE(e.sede, '')) LIKE ?{} ESCAPE '\\'",
+                    params_vec.len()
+                ));
+            }
         }
         if let Some(cae) = filter
             .cae
@@ -741,8 +925,16 @@ impl Database {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            params_vec.push(rusqlite::types::Value::Text(format!("{cae}%")));
-            conds.push(format!("COALESCE(e.cae, '') LIKE ?{}", params_vec.len()));
+            if let Some(hi) = ascii_prefix_upper_bound(cae) {
+                params_vec.push(rusqlite::types::Value::Text(cae.to_string()));
+                let lo_i = params_vec.len();
+                params_vec.push(rusqlite::types::Value::Text(hi));
+                let hi_i = params_vec.len();
+                conds.push(format!("e.cae >= ?{lo_i} AND e.cae < ?{hi_i}"));
+            } else {
+                params_vec.push(rusqlite::types::Value::Text(format!("{cae}%")));
+                conds.push(format!("COALESCE(e.cae, '') LIKE ?{}", params_vec.len()));
+            }
         }
         if let Some(pme) = filter.pme {
             params_vec.push(rusqlite::types::Value::Integer(if pme { 1 } else { 0 }));
@@ -751,6 +943,7 @@ impl Database {
         if filter.only_startup {
             conds.push("EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)".to_string());
         }
+        let mut drive_from_base_mod = false;
         if let Some(src) = filter.fonte {
             match src {
                 SearchSourceFilter::Prr => conds.push(
@@ -768,16 +961,20 @@ impl Database {
                         .to_string(),
                 ),
                 SearchSourceFilter::BaseModificacoes => {
-                    if !self.table_exists("base_modificacoes")? {
+                    if !self.caps.has_base_modificacoes {
                         return Ok(Vec::new());
                     }
-                    conds.push(
-                        "EXISTS(SELECT 1 FROM base_contrato_partes bp JOIN base_modificacoes m ON m.id_contrato = bp.id_contrato WHERE bp.nif = e.nif)"
-                            .to_string(),
-                    );
+                    if trimmed.is_empty() {
+                        drive_from_base_mod = true;
+                    } else {
+                        conds.push(
+                            "EXISTS(SELECT 1 FROM base_contrato_partes bp JOIN base_modificacoes m ON m.id_contrato = bp.id_contrato WHERE bp.nif = e.nif)"
+                                .to_string(),
+                        );
+                    }
                 }
                 SearchSourceFilter::BaseAnuncios => {
-                    if !self.table_exists("base_anuncios")? {
+                    if !self.caps.has_base_anuncios {
                         return Ok(Vec::new());
                     }
                     conds.push(
@@ -790,7 +987,7 @@ impl Database {
                         .to_string(),
                 ),
                 SearchSourceFilter::Bf => {
-                    if !self.table_exists("beneficios_fiscais")? {
+                    if !self.caps.has_beneficios_fiscais {
                         return Ok(Vec::new());
                     }
                     conds.push(
@@ -802,7 +999,7 @@ impl Database {
                     conds.push("EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif)".to_string());
                 }
                 SearchSourceFilter::EuFts => {
-                    if !self.table_exists("eu_fts_grants")? {
+                    if !self.caps.has_eu_fts_grants {
                         return Ok(Vec::new());
                     }
                     conds.push(
@@ -810,7 +1007,7 @@ impl Database {
                     );
                 }
                 SearchSourceFilter::Consignacao => {
-                    if !self.table_exists("at_consignacao")? {
+                    if !self.caps.has_at_consignacao {
                         return Ok(Vec::new());
                     }
                     conds.push(
@@ -818,7 +1015,7 @@ impl Database {
                     );
                 }
                 SearchSourceFilter::Gleif => {
-                    if !self.table_exists("gleif_entidades")? {
+                    if !self.caps.has_gleif_entidades {
                         return Ok(Vec::new());
                     }
                     conds.push(
@@ -826,7 +1023,7 @@ impl Database {
                     );
                 }
                 SearchSourceFilter::Municipios => {
-                    if !self.table_exists("ine_financas_municipais")? {
+                    if !self.caps.has_ine_municipais {
                         return Ok(Vec::new());
                     }
                     conds.push(
@@ -837,11 +1034,11 @@ impl Database {
             }
         }
 
-        if trimmed.is_empty() && conds.is_empty() {
+        if trimmed.is_empty() && conds.is_empty() && !drive_from_base_mod {
             return Ok(Vec::new());
         }
 
-        let consig_expr = if self.table_exists("at_consignacao")? {
+        let consig_expr = if self.caps.has_at_consignacao {
             "EXISTS(SELECT 1 FROM at_consignacao ac WHERE ac.nif = e.nif)"
         } else {
             "0"
@@ -903,6 +1100,27 @@ impl Database {
                 JOIN entidades e ON e.nif = f.nif
                 {}
                 ORDER BY bm25(entidades_fts, 1.0, 5.0, 2.0)
+                LIMIT ?{lim_idx}
+                "#,
+                join_where(&conds)
+            )
+        } else if drive_from_base_mod {
+            params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+            let lim_idx = params_vec.len();
+            format!(
+                r#"
+                WITH mod_nifs AS (
+                    SELECT DISTINCT p.nif
+                    FROM (SELECT DISTINCT id_contrato FROM base_modificacoes) m
+                    JOIN base_contrato_partes p ON p.id_contrato = m.id_contrato
+                )
+                SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae,
+                       EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                       {consig_expr}
+                FROM mod_nifs mn
+                JOIN entidades e ON e.nif = mn.nif
+                {}
+                ORDER BY e.nome_principal ASC
                 LIMIT ?{lim_idx}
                 "#,
                 join_where(&conds)
@@ -1039,16 +1257,16 @@ impl Database {
             .optional()?
             .unwrap_or((0, 0.0, 0, 0.0));
 
-        let (base_mod_count, base_mod_delta_preco_eur) =
-            if self.table_exists("base_modificacoes")? {
-                let m = self.load_base_modificacoes(nif, 0)?;
-                (m.total_modificacoes, m.delta_preco_total)
-            } else {
-                (0, 0.0)
-            };
+        let (base_mod_count, base_mod_delta_preco_eur) = if self.caps.has_base_modificacoes {
+            let m = self.load_base_modificacoes(nif, 0)?;
+            (m.total_modificacoes, m.delta_preco_total)
+        } else {
+            (0, 0.0)
+        };
 
         let (base_anuncios_count, base_anuncios_preco_base_eur): (i64, f64) = if self
-            .table_exists("base_anuncios")?
+            .caps
+            .has_base_anuncios
         {
             self.conn.query_row(
                     "SELECT COUNT(*), COALESCE(SUM(preco_base), 0.0) FROM base_anuncios WHERE nif_entidade = ?1",
@@ -1065,19 +1283,18 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
 
-        let (bf_registos_count, bf_total_eur): (i64, f64) =
-            if self.table_exists("beneficios_fiscais")? {
-                self.conn.query_row(
+        let (bf_registos_count, bf_total_eur): (i64, f64) = if self.caps.has_beneficios_fiscais {
+            self.conn.query_row(
                 "SELECT COUNT(*), COALESCE(SUM(valor), 0.0) FROM beneficios_fiscais WHERE nif = ?1",
                 [nif],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?
-            } else {
-                (0, 0.0)
-            };
+        } else {
+            (0, 0.0)
+        };
 
         let (eu_fts_registos_count, eu_fts_contratado_eur, eu_fts_consumido_eur): (i64, f64, f64) =
-            if self.table_exists("eu_fts_grants")? {
+            if self.caps.has_eu_fts_grants {
                 self.conn.query_row(
                     r#"
                     SELECT COUNT(*),
@@ -1093,7 +1310,7 @@ impl Database {
                 (0, 0.0, 0.0)
             };
 
-        let is_consignacao_irs = if self.table_exists("at_consignacao")? {
+        let is_consignacao_irs = if self.caps.has_at_consignacao {
             self.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM at_consignacao WHERE nif = ?1)",
                 [nif],
@@ -1108,7 +1325,7 @@ impl Database {
         Ok(Some(EntityCompactSummary {
             nif: nif.to_string(),
             kind: EntityKind::from_db_str(&kind_str),
-            nome_principal,
+            nome_principal: sanitize_cp1252_control_chars(&nome_principal),
             sede,
             cae,
             pme: pme_i.map(|v| v != 0),
@@ -1297,7 +1514,7 @@ impl Database {
     }
 
     fn load_consignacao_irs(&self, nif: &str) -> Result<Option<ConsignacaoIrsInfo>> {
-        if !self.table_exists("at_consignacao")? {
+        if !self.caps.has_at_consignacao {
             return Ok(None);
         }
 
@@ -1335,7 +1552,7 @@ impl Database {
     }
 
     fn load_gleif(&self, nif: &str) -> Result<Option<GleifInfo>> {
-        if !self.table_exists("gleif_entidades")? {
+        if !self.caps.has_gleif_entidades {
             return Ok(None);
         }
 
@@ -1390,15 +1607,23 @@ impl Database {
             .optional()?)
     }
 
-    fn load_gleif_group(&self, nif: &str, max_children: usize) -> Result<Option<GleifGroupInfo>> {
-        if !self.table_exists("gleif_entidades")? || !self.table_exists("gleif_relacoes")? {
+    fn load_gleif_group(
+        &self,
+        nif: &str,
+        known_lei: Option<&str>,
+        max_children: usize,
+    ) -> Result<Option<GleifGroupInfo>> {
+        if !self.caps.has_gleif_entidades || !self.caps.has_gleif_relacoes {
             return Ok(None);
         }
 
-        let Some(gleif) = self.load_gleif(nif)? else {
-            return Ok(None);
+        let lei = match known_lei {
+            Some(l) => l.to_string(),
+            None => match self.load_gleif(nif)? {
+                Some(g) => g.lei,
+                None => return Ok(None),
+            },
         };
-        let lei = gleif.lei;
 
         // Relações onde a entidade é filha (`child_lei = ?1`)
         let mut stmt_up = self.conn.prepare(
@@ -1560,7 +1785,7 @@ impl Database {
     }
 
     fn load_bpstat_benchmark(&self, raw_cae: &str) -> Result<Option<BpstatBenchmarkInfo>> {
-        if !self.table_exists("bpstat_setor_benchmarks")? {
+        if !self.caps.has_bpstat {
             return Ok(None);
         }
         let Some(cae_entidade) = normalize_cae5(raw_cae) else {
@@ -1674,7 +1899,7 @@ impl Database {
     }
 
     fn load_financas_municipais(&self, nif: &str) -> Result<Option<IneFinancasMunicipaisSummary>> {
-        if !self.table_exists("ine_financas_municipais")? {
+        if !self.caps.has_ine_municipais {
             return Ok(None);
         }
 
@@ -1737,7 +1962,7 @@ impl Database {
     }
 
     fn load_eu_fts(&self, nif: &str, limit: usize) -> Result<EuFtsSummary> {
-        if !self.table_exists("eu_fts_grants")? {
+        if !self.caps.has_eu_fts_grants {
             return Ok(EuFtsSummary::default());
         }
 
@@ -1865,7 +2090,18 @@ impl Database {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )?;
 
-        let has_v4 = self.has_column("pt2030_operacoes", "cofinanciamento_pct")?;
+        if count == 0 || limit == 0 {
+            return Ok(Pt2030Summary {
+                total_operacoes: count as u64,
+                entidade_valor_contratualizado_total: val_contr,
+                entidade_fundo_aprovado_total: fundo_apr,
+                entidade_fundo_executado_total: fundo_exe,
+                entidade_fundo_pago_total: fundo_pag,
+                operacoes: Vec::new(),
+            });
+        }
+
+        let has_v4 = self.caps.has_pt2030_cofin;
         let sql = if has_v4 {
             r#"
             SELECT e.codigo_operacao, o.nome, o.programa, o.fundo_sigla, o.estado,
@@ -1949,7 +2185,16 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
 
-        let has_v4 = self.has_column("pt2020_operacoes", "natureza_investimento")?;
+        if count == 0 || limit == 0 {
+            return Ok(Pt2020Summary {
+                total_operacoes: count as u64,
+                apoio_aprovado_proporcional_estimado: est_apr,
+                apoio_executado_proporcional_estimado: est_exe,
+                operacoes: Vec::new(),
+            });
+        }
+
+        let has_v4 = self.caps.has_pt2020_natureza;
         let sql = if has_v4 {
             r#"
             SELECT b.codigo_operacao, COALESCE(o.programa_fonte, 'PT2020'), o.designacao,
@@ -2029,50 +2274,54 @@ impl Database {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        let has_prr_v4 = self.has_column("prr_projetos", "nota_final_candidatura")?;
-        let sql_proj = if has_prr_v4 {
-            r#"
-            SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
-                   e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
-                   p.dt_inicio, p.dt_efetiva_conclusao, p.nota_final_candidatura
-            FROM prr_entidades e
-            LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
-            WHERE e.nif = ?1
-            ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
-                     COALESCE(e.valor_contratado, 0.0) DESC
-            LIMIT ?2
-            "#
+        let has_prr_v4 = self.caps.has_prr_nota;
+        let projetos = if totais_por_papel.is_empty() || limit == 0 {
+            Vec::new()
         } else {
-            r#"
-            SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
-                   e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
-                   p.dt_inicio, p.dt_efetiva_conclusao, NULL
-            FROM prr_entidades e
-            LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
-            WHERE e.nif = ?1
-            ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
-                     COALESCE(e.valor_contratado, 0.0) DESC
-            LIMIT ?2
-            "#
+            let sql_proj = if has_prr_v4 {
+                r#"
+                SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
+                       e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
+                       p.dt_inicio, p.dt_efetiva_conclusao, p.nota_final_candidatura
+                FROM prr_entidades e
+                LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
+                WHERE e.nif = ?1
+                ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
+                         COALESCE(e.valor_contratado, 0.0) DESC
+                LIMIT ?2
+                "#
+            } else {
+                r#"
+                SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
+                       e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
+                       p.dt_inicio, p.dt_efetiva_conclusao, NULL
+                FROM prr_entidades e
+                LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
+                WHERE e.nif = ?1
+                ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
+                         COALESCE(e.valor_contratado, 0.0) DESC
+                LIMIT ?2
+                "#
+            };
+            let mut stmt_proj = self.conn.prepare(sql_proj)?;
+            stmt_proj
+                .query_map(params![nif, limit as i64], |r| {
+                    Ok(PrrProjectItem {
+                        cd_projeto: r.get(0)?,
+                        ds_projeto: sanitize_opt_text(r.get(1)?),
+                        cd_investimento: r.get(2)?,
+                        papel_entidade: r.get(3)?,
+                        entidade_valor_contratado: r.get(4)?,
+                        entidade_valor_pago: r.get(5)?,
+                        projeto_valor_aprovado_total: r.get(6)?,
+                        projeto_valor_pago_total: r.get(7)?,
+                        dt_inicio: r.get(8)?,
+                        dt_efetiva_conclusao: r.get(9)?,
+                        nota_final_candidatura: r.get(10)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?
         };
-        let mut stmt_proj = self.conn.prepare(sql_proj)?;
-        let projetos = stmt_proj
-            .query_map(params![nif, limit as i64], |r| {
-                Ok(PrrProjectItem {
-                    cd_projeto: r.get(0)?,
-                    ds_projeto: r.get(1)?,
-                    cd_investimento: r.get(2)?,
-                    papel_entidade: r.get(3)?,
-                    entidade_valor_contratado: r.get(4)?,
-                    entidade_valor_pago: r.get(5)?,
-                    projeto_valor_aprovado_total: r.get(6)?,
-                    projeto_valor_pago_total: r.get(7)?,
-                    dt_inicio: r.get(8)?,
-                    dt_efetiva_conclusao: r.get(9)?,
-                    nota_final_candidatura: r.get(10)?,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
 
         let mut stmt_c = self.conn.prepare(
             r#"
@@ -2129,8 +2378,8 @@ impl Database {
             )
             .optional()?;
 
-        let has_mod_table = self.table_exists("base_modificacoes")?;
-        let has_anuncios_table = self.table_exists("base_anuncios")?;
+        let has_mod_table = self.caps.has_base_modificacoes;
+        let has_anuncios_table = self.caps.has_base_anuncios;
         let como_adjudicatario =
             self.load_base_contracts_by_role(nif, "adjudicatario", limit, has_mod_table)?;
         let como_adjudicante =
@@ -2191,7 +2440,7 @@ impl Database {
                     modelo_anuncio: r.get(3)?,
                     tipo_ato: r.get(4)?,
                     tipos_contrato: r.get(5)?,
-                    descricao: r.get(6)?,
+                    descricao: sanitize_opt_text(r.get(6)?),
                     data_publicacao: r.get(7)?,
                     data_limite_propostas: r.get(8)?,
                     prazo_propostas: r.get(9)?,
@@ -2213,23 +2462,6 @@ impl Database {
         })
     }
 
-    fn table_exists(&self, name: &str) -> Result<bool> {
-        Ok(self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-            [name],
-            |r| r.get::<_, i64>(0),
-        )? != 0)
-    }
-
-    fn has_column(&self, table: &str, column: &str) -> Result<bool> {
-        let sql = format!("PRAGMA table_info({table})");
-        let mut stmt = self.conn.prepare(&sql)?;
-        let cols = stmt
-            .query_map([], |r| r.get::<_, String>(1))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(cols.iter().any(|c| c == column))
-    }
-
     fn load_base_contracts_by_role(
         &self,
         nif: &str,
@@ -2249,7 +2481,15 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
 
-        let has_base_v4 = self.has_column("base_contratos", "preco_base")?;
+        if total_count == 0 || limit == 0 {
+            return Ok(BaseRoleContracts {
+                total_no_periodo: total_count as u64,
+                valor_total_contratos_no_periodo: total_val,
+                contratos: Vec::new(),
+            });
+        }
+
+        let has_base_v4 = self.caps.has_base_v4_preco_base;
         let mod_select = if has_mod_table {
             r#"
                    (SELECT COUNT(*) FROM base_modificacoes m WHERE m.id_contrato = c.id_contrato),
@@ -2315,8 +2555,8 @@ impl Database {
                 Ok(BaseContractItem {
                     id_contrato: r.get(0)?,
                     ano: r.get(1)?,
-                    tipo_procedimento: r.get(2)?,
-                    objeto: r.get(3)?,
+                    tipo_procedimento: sanitize_opt_text(r.get(2)?),
+                    objeto: sanitize_opt_text(r.get(3)?),
                     data_celebracao: r.get(4)?,
                     preco_contratual,
                     preco_total_efetivo: r.get(6)?,
@@ -2336,8 +2576,8 @@ impl Database {
                     data_decisao_adjudicacao: r.get(17)?,
                     data_fecho: r.get(18)?,
                     tipo_fim_contrato: r.get(19)?,
-                    fundamentacao: r.get(20)?,
-                    fundamento_ajuste_direto: r.get(21)?,
+                    fundamentacao: sanitize_opt_text(r.get(20)?),
+                    fundamento_ajuste_direto: sanitize_opt_text(r.get(21)?),
                     criterios_materiais: r.get::<_, Option<i64>>(22)?.map(|v| v != 0),
                     regime: r.get(23)?,
                     tipo_mec: r.get(24)?,
@@ -2349,8 +2589,8 @@ impl Database {
                     ecologico: r.get::<_, Option<i64>>(30)?.map(|v| v != 0),
                     num_concorrentes: r.get(31)?,
                     num_convidados: r.get(32)?,
-                    causas_altera_preco: r.get(33)?,
-                    causas_altera_prazo: r.get(34)?,
+                    causas_altera_preco: sanitize_opt_text(r.get(33)?),
+                    causas_altera_prazo: sanitize_opt_text(r.get(34)?),
                     link_pecas: r.get(35)?,
                 })
             })?
@@ -2419,7 +2659,17 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
 
-        let has_mod_v4 = self.has_column("base_modificacoes", "subcontratados")?;
+        if limit == 0 {
+            return Ok(BaseModificacoesSummary {
+                total_modificacoes: total_modificacoes as u64,
+                total_contratos_modificados: total_contratos_modificados as u64,
+                delta_preco_total,
+                delta_prazo_dias_total,
+                registos: Vec::new(),
+            });
+        }
+
+        let has_mod_v4 = self.caps.has_base_mod_subcontratados;
         let sql_mod = if has_mod_v4 {
             r#"
             SELECT m.id_contrato, p.papel, c.objeto, m.data_modificacao, m.tipo_ato, m.fundamento,
@@ -2465,10 +2715,10 @@ impl Database {
                 Ok(BaseModificacaoItem {
                     id_contrato: r.get(0)?,
                     papel: r.get(1)?,
-                    objeto: r.get(2)?,
+                    objeto: sanitize_opt_text(r.get(2)?),
                     data_modificacao: r.get(3)?,
-                    tipo_ato: r.get(4)?,
-                    fundamento: r.get(5)?,
+                    tipo_ato: sanitize_opt_text(r.get(4)?),
+                    fundamento: sanitize_opt_text(r.get(5)?),
                     preco_inicial,
                     preco_alterado,
                     delta_preco,
@@ -2476,8 +2726,8 @@ impl Database {
                     prazo_inicial,
                     prazo_alterado,
                     delta_prazo_dias,
-                    subcontratados: r.get(10)?,
-                    justif_nao_escrito: r.get(11)?,
+                    subcontratados: sanitize_opt_text(r.get(10)?),
+                    justif_nao_escrito: sanitize_opt_text(r.get(11)?),
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -2503,28 +2753,31 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
 
-        let mut stmt = self.conn.prepare(
-            r#"
-            SELECT ano, tipo, nif_concedente, nome_concedente, valor, data_decisao, finalidade
-            FROM subvencoes
-            WHERE nif_beneficiario = ?1
-            ORDER BY ano DESC, COALESCE(valor, 0.0) DESC
-            LIMIT ?2
-            "#,
-        )?;
-        let recebidas = stmt
-            .query_map(params![nif, limit as i64], |r| {
+        let recebidas = if rec_count == 0 || limit == 0 {
+            Vec::new()
+        } else {
+            let mut stmt = self.conn.prepare(
+                r#"
+                SELECT ano, tipo, nif_concedente, nome_concedente, valor, data_decisao, finalidade
+                FROM subvencoes
+                WHERE nif_beneficiario = ?1
+                ORDER BY ano DESC, COALESCE(valor, 0.0) DESC
+                LIMIT ?2
+                "#,
+            )?;
+            stmt.query_map(params![nif, limit as i64], |r| {
                 Ok(SubvencaoItem {
                     ano: r.get(0)?,
                     tipo: r.get(1)?,
                     contraparte_nif: r.get(2)?,
-                    contraparte_nome: r.get(3)?,
+                    contraparte_nome: sanitize_opt_text(r.get(3)?),
                     valor: r.get(4)?,
                     data_decisao: r.get(5)?,
-                    finalidade: r.get(6)?,
+                    finalidade: sanitize_opt_text(r.get(6)?),
                 })
             })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+            .collect::<std::result::Result<Vec<_>, _>>()?
+        };
 
         Ok(SubvencoesSummary {
             total_recebidas: rec_count as u64,
@@ -2537,7 +2790,7 @@ impl Database {
 
     fn load_beneficios_fiscais(&self, nif: &str, limit: usize) -> Result<BeneficiosFiscaisSummary> {
         // Compatibilidade graciosa com bases de dados schema v1 (sem tabela beneficios_fiscais)
-        if !self.table_exists("beneficios_fiscais")? {
+        if !self.caps.has_beneficios_fiscais {
             return Ok(BeneficiosFiscaisSummary::default());
         }
 
@@ -2641,12 +2894,19 @@ impl Database {
         {
             params_vec.push(rusqlite::types::Value::Text(format!(
                 "%{}%",
-                fold_pt_text(sede)
+                escape_sql_like(&fold_pt_text(sede))
             )));
-            ent_conds.push(format!(
-                "nifrs_fold(COALESCE(e.sede, '')) LIKE ?{}",
-                params_vec.len()
-            ));
+            if self.caps.use_sede_fold {
+                ent_conds.push(format!(
+                    "e.sede_fold LIKE ?{} ESCAPE '\\'",
+                    params_vec.len()
+                ));
+            } else {
+                ent_conds.push(format!(
+                    "nifrs_fold(COALESCE(e.sede, '')) LIKE ?{} ESCAPE '\\'",
+                    params_vec.len()
+                ));
+            }
         }
         if let Some(cae) = filter
             .cae
@@ -2654,8 +2914,16 @@ impl Database {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            params_vec.push(rusqlite::types::Value::Text(format!("{cae}%")));
-            ent_conds.push(format!("COALESCE(e.cae, '') LIKE ?{}", params_vec.len()));
+            if let Some(hi) = ascii_prefix_upper_bound(cae) {
+                params_vec.push(rusqlite::types::Value::Text(cae.to_string()));
+                let lo_i = params_vec.len();
+                params_vec.push(rusqlite::types::Value::Text(hi));
+                let hi_i = params_vec.len();
+                ent_conds.push(format!("e.cae >= ?{lo_i} AND e.cae < ?{hi_i}"));
+            } else {
+                params_vec.push(rusqlite::types::Value::Text(format!("{cae}%")));
+                ent_conds.push(format!("COALESCE(e.cae, '') LIKE ?{}", params_vec.len()));
+            }
         }
         if let Some(pme) = filter.pme {
             params_vec.push(rusqlite::types::Value::Integer(if pme { 1 } else { 0 }));
@@ -2667,7 +2935,7 @@ impl Database {
 
         let (sql, metrica_label): (String, &'static str) = match filter.source {
             RankingSource::Bf => {
-                if !self.table_exists("beneficios_fiscais")? {
+                if !self.caps.has_beneficios_fiscais {
                     return Ok(RankingResult {
                         fonte: filter.source.as_str().to_string(),
                         metrica: "Valor líquido de benefícios fiscais (EUR)".to_string(),
@@ -2712,7 +2980,6 @@ impl Database {
                 )
             }
             RankingSource::Base => {
-                let mut inner_conds = Vec::new();
                 let papel = filter
                     .papel
                     .as_deref()
@@ -2720,23 +2987,60 @@ impl Database {
                     .filter(|s| !s.is_empty())
                     .unwrap_or("adjudicatario");
                 params_vec.push(rusqlite::types::Value::Text(papel.to_lowercase()));
-                inner_conds.push(format!("p.papel = ?{}", params_vec.len()));
-                if let Some(ano) = filter.ano {
+                let papel_idx = params_vec.len();
+                let ano_cond = if let Some(ano) = filter.ano {
                     params_vec.push(rusqlite::types::Value::Integer(ano));
-                    inner_conds.push(format!("c.ano = ?{}", params_vec.len()));
-                }
-                let inner_where = join_where(&inner_conds);
-                let outer_where = join_where(&ent_conds);
+                    Some(format!("c.ano = ?{}", params_vec.len()))
+                } else {
+                    None
+                };
                 params_vec.push(rusqlite::types::Value::Integer(limit as i64));
                 let lim_idx = params_vec.len();
-                (
+
+                let sql_body = if !ent_conds.is_empty() {
+                    // Com filtros sobre `entidades` (sede/CAE/PME/startup), filtramos primeiro a coorte
+                    let ent_where = join_where(&ent_conds);
+                    let ano_and = ano_cond
+                        .as_deref()
+                        .map(|a| format!("AND {a}"))
+                        .unwrap_or_default();
+                    format!(
+                        r#"
+                        WITH filtered_ent AS MATERIALIZED (
+                            SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme
+                            FROM entidades e
+                            {ent_where}
+                        ),
+                        distinct_contracts AS (
+                            SELECT DISTINCT fe.nif, p.id_contrato
+                            FROM filtered_ent fe
+                            CROSS JOIN base_contrato_partes p
+                              ON p.nif = fe.nif AND p.papel = ?{papel_idx}
+                        )
+                        SELECT fe.nif, fe.kind, fe.nome_principal, fe.sede, fe.cae, fe.pme,
+                               EXISTS(SELECT 1 FROM startups s WHERE s.nif = fe.nif),
+                               COUNT(*),
+                               COALESCE(SUM(c.preco_contratual), 0.0),
+                               NULL
+                        FROM distinct_contracts dc
+                        JOIN base_contratos c ON c.id_contrato = dc.id_contrato
+                        JOIN filtered_ent fe ON fe.nif = dc.nif
+                        WHERE 1 = 1 {ano_and}
+                        GROUP BY fe.nif
+                        ORDER BY COALESCE(SUM(c.preco_contratual), 0.0) DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    )
+                } else if let Some(ano_c) = ano_cond {
+                    // Com filtro por ano, partimos do índice `base_contratos(ano, id_contrato, preco_contratual)`
                     format!(
                         r#"
                         WITH distinct_contracts AS (
                             SELECT DISTINCT p.nif, c.id_contrato, c.preco_contratual
-                            FROM base_contrato_partes p
-                            JOIN base_contratos c ON c.id_contrato = p.id_contrato
-                            {inner_where}
+                            FROM base_contratos c
+                            JOIN base_contrato_partes p
+                              ON p.id_contrato = c.id_contrato AND p.papel = ?{papel_idx}
+                            WHERE {ano_c}
                         )
                         SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
                                EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
@@ -2745,17 +3049,37 @@ impl Database {
                                NULL
                         FROM distinct_contracts dc
                         JOIN entidades e ON e.nif = dc.nif
-                        {outer_where}
                         GROUP BY e.nif
                         ORDER BY COALESCE(SUM(dc.preco_contratual), 0.0) DESC
                         LIMIT ?{lim_idx}
                         "#
-                    ),
-                    "Soma contratual no Portal BASE (EUR)",
-                )
+                    )
+                } else {
+                    format!(
+                        r#"
+                        WITH distinct_contracts AS (
+                            SELECT DISTINCT p.nif, p.id_contrato
+                            FROM base_contrato_partes p
+                            WHERE p.papel = ?{papel_idx}
+                        )
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
+                               COUNT(*),
+                               COALESCE(SUM(c.preco_contratual), 0.0),
+                               NULL
+                        FROM distinct_contracts dc
+                        JOIN base_contratos c ON c.id_contrato = dc.id_contrato
+                        JOIN entidades e ON e.nif = dc.nif
+                        GROUP BY e.nif
+                        ORDER BY COALESCE(SUM(c.preco_contratual), 0.0) DESC
+                        LIMIT ?{lim_idx}
+                        "#
+                    )
+                };
+                (sql_body, "Soma contratual no Portal BASE (EUR)")
             }
             RankingSource::BaseModificacoes => {
-                if !self.table_exists("base_modificacoes")? {
+                if !self.caps.has_base_modificacoes {
                     return Ok(RankingResult {
                         fonte: filter.source.as_str().to_string(),
                         metrica: "Derrapagem líquida acumulada em modificações BASE (EUR)"
@@ -2763,7 +3087,6 @@ impl Database {
                         entries: Vec::new(),
                     });
                 }
-                let mut inner_conds = Vec::new();
                 let papel = filter
                     .papel
                     .as_deref()
@@ -2771,58 +3094,80 @@ impl Database {
                     .filter(|s| !s.is_empty())
                     .unwrap_or("adjudicatario");
                 params_vec.push(rusqlite::types::Value::Text(papel.to_lowercase()));
-                inner_conds.push(format!("p.papel = ?{}", params_vec.len()));
-                if let Some(ano) = filter.ano {
+                let papel_idx = params_vec.len();
+                let ano_where = if let Some(ano) = filter.ano {
                     params_vec.push(rusqlite::types::Value::Integer(ano));
-                    inner_conds.push(format!("c.ano = ?{}", params_vec.len()));
-                }
-                let inner_where = join_where(&inner_conds);
+                    format!("WHERE c.ano = ?{}", params_vec.len())
+                } else {
+                    String::new()
+                };
                 let outer_where = join_where(&ent_conds);
                 params_vec.push(rusqlite::types::Value::Integer(limit as i64));
                 let lim_idx = params_vec.len();
+                // Arranca da tabela compacta `base_modificacoes` (~38k linhas) com ROW_NUMBER() em vez de varrer `base_contrato_partes` (1,35M)
                 (
                     format!(
                         r#"
-                        WITH latest_mod AS (
+                        WITH mod_ranked AS (
                             SELECT
-                                p.nif,
-                                c.id_contrato,
-                                c.preco_contratual,
-                                (SELECT m.preco_alterado FROM base_modificacoes m
-                                 WHERE m.id_contrato = c.id_contrato AND m.preco_alterado IS NOT NULL
-                                 ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1) AS preco_final,
-                                (SELECT m.prazo_alterado FROM base_modificacoes m
-                                 WHERE m.id_contrato = c.id_contrato AND m.prazo_alterado IS NOT NULL
-                                 ORDER BY COALESCE(m.data_modificacao, '') DESC, m.id DESC LIMIT 1) AS prazo_final,
-                                c.prazo_execucao
-                            FROM base_contrato_partes p
-                            JOIN base_contratos c ON c.id_contrato = p.id_contrato
-                            {inner_where}
-                            AND EXISTS (SELECT 1 FROM base_modificacoes m WHERE m.id_contrato = c.id_contrato)
-                            GROUP BY p.nif, c.id_contrato
+                                id_contrato,
+                                preco_alterado,
+                                prazo_alterado,
+                                CASE WHEN preco_alterado IS NOT NULL THEN
+                                    ROW_NUMBER() OVER (
+                                        PARTITION BY id_contrato, CASE WHEN preco_alterado IS NOT NULL THEN 1 ELSE 0 END
+                                        ORDER BY COALESCE(data_modificacao, '') DESC, id DESC
+                                    )
+                                END AS rn_p,
+                                CASE WHEN prazo_alterado IS NOT NULL THEN
+                                    ROW_NUMBER() OVER (
+                                        PARTITION BY id_contrato, CASE WHEN prazo_alterado IS NOT NULL THEN 1 ELSE 0 END
+                                        ORDER BY COALESCE(data_modificacao, '') DESC, id DESC
+                                    )
+                                END AS rn_d
+                            FROM base_modificacoes
+                        ),
+                        mod_latest AS (
+                            SELECT
+                                id_contrato,
+                                MAX(CASE WHEN rn_p = 1 THEN preco_alterado END) AS preco_final,
+                                MAX(CASE WHEN rn_d = 1 THEN prazo_alterado END) AS prazo_final
+                            FROM mod_ranked
+                            GROUP BY id_contrato
+                        ),
+                        contract_delta AS (
+                            SELECT
+                                ml.id_contrato,
+                                CASE
+                                    WHEN ml.preco_final IS NOT NULL AND c.preco_contratual IS NOT NULL
+                                    THEN ml.preco_final - c.preco_contratual
+                                    ELSE 0.0
+                                END AS dp,
+                                CASE
+                                    WHEN ml.prazo_final IS NOT NULL AND c.prazo_execucao IS NOT NULL
+                                    THEN ml.prazo_final - c.prazo_execucao
+                                    ELSE 0
+                                END AS dd
+                            FROM mod_latest ml
+                            JOIN base_contratos c ON c.id_contrato = ml.id_contrato
+                            {ano_where}
+                        ),
+                        distinct_partes AS (
+                            SELECT DISTINCT p.nif, cd.id_contrato, cd.dp, cd.dd
+                            FROM contract_delta cd
+                            JOIN base_contrato_partes p
+                              ON p.id_contrato = cd.id_contrato AND p.papel = ?{papel_idx}
                         )
                         SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
                                EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
                                COUNT(*),
-                               COALESCE(SUM(CASE
-                                   WHEN lm.preco_final IS NOT NULL AND lm.preco_contratual IS NOT NULL
-                                   THEN lm.preco_final - lm.preco_contratual
-                                   ELSE 0.0
-                               END), 0.0),
-                               CAST(COALESCE(SUM(CASE
-                                   WHEN lm.prazo_final IS NOT NULL AND lm.prazo_execucao IS NOT NULL
-                                   THEN lm.prazo_final - lm.prazo_execucao
-                                   ELSE 0
-                               END), 0) AS REAL)
-                        FROM latest_mod lm
-                        JOIN entidades e ON e.nif = lm.nif
+                               COALESCE(SUM(d.dp), 0.0),
+                               CAST(COALESCE(SUM(d.dd), 0) AS REAL)
+                        FROM distinct_partes d
+                        JOIN entidades e ON e.nif = d.nif
                         {outer_where}
                         GROUP BY e.nif
-                        HAVING COALESCE(SUM(CASE
-                            WHEN lm.preco_final IS NOT NULL AND lm.preco_contratual IS NOT NULL
-                            THEN lm.preco_final - lm.preco_contratual
-                            ELSE 0.0
-                        END), 0.0) > 0.0
+                        HAVING COALESCE(SUM(d.dp), 0.0) > 0.0
                         ORDER BY 9 DESC
                         LIMIT ?{lim_idx}
                         "#
@@ -2954,7 +3299,7 @@ impl Database {
                 )
             }
             RankingSource::BaseAnuncios => {
-                if !self.table_exists("base_anuncios")? {
+                if !self.caps.has_base_anuncios {
                     return Ok(RankingResult {
                         fonte: filter.source.as_str().to_string(),
                         metrica: "Preço base acumulado em anúncios BASE (EUR)".to_string(),
@@ -2989,7 +3334,7 @@ impl Database {
                 )
             }
             RankingSource::EuFts => {
-                if !self.table_exists("eu_fts_grants")? {
+                if !self.caps.has_eu_fts_grants {
                     return Ok(RankingResult {
                         fonte: filter.source.as_str().to_string(),
                         metrica: "Montante contratado em Fundos UE diretos — EU FTS (EUR)"
@@ -3029,11 +3374,12 @@ impl Database {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt
             .query_map(params_from_iter(params_vec.iter()), |r| {
+                let nome_raw: String = r.get(2)?;
                 Ok(RankingEntry {
                     rank: 0,
                     nif: r.get(0)?,
                     kind: EntityKind::from_db_str(&r.get::<_, String>(1)?),
-                    nome_principal: r.get(2)?,
+                    nome_principal: sanitize_cp1252_control_chars(&nome_raw),
                     sede: r.get(3)?,
                     cae: r.get(4)?,
                     pme: r.get::<_, Option<i64>>(5)?.map(|v| v != 0),
@@ -3065,11 +3411,14 @@ impl Database {
     /// múltiplos ajustes diretos abaixo do limiar CCP cuja soma o ultrapassa no mesmo ano civil,
     /// modificações contratuais com derrapagens relevantes, concursos com 1 concorrente e
     /// concentrações elevadas de compradores/fornecedores.
+    #[allow(clippy::too_many_arguments)]
     fn load_procurement_indicators(
         &self,
         nif: &str,
         base_adj: Option<&BaseProcurementSignals>,
         base_buyer: Option<&BaseProcurementSignals>,
+        concursos_concorrente_unico_adjudicatario: Option<SingleBidderStats>,
+        concursos_concorrente_unico_adjudicante: Option<SingleBidderStats>,
         top_compradores: &[PartnerSummary],
         top_fornecedores: &[PartnerSummary],
         max_items: usize,
@@ -3078,10 +3427,9 @@ impl Database {
             return Ok(None);
         }
 
-        let has_v4 = self.has_column("base_contratos", "num_concorrentes")?;
-        let has_criterios = self.has_column("base_contratos", "criterios_materiais")?;
-        let has_tipo_contrato = self.has_column("base_contratos", "tipo_contrato")?;
-        let has_mod = self.table_exists("base_modificacoes")?;
+        let has_criterios = self.caps.has_base_v4_criterios_materiais;
+        let has_tipo_contrato = self.caps.has_base_v4_tipo_contrato;
+        let has_mod = self.caps.has_base_modificacoes;
 
         // 1. Pares adjudicante↔adjudicatário com >= 2 ajustes diretos individuais abaixo do limiar CCP
         //    no mesmo ano civil cuja soma ultrapassa esse limiar (20 000 € bens/serviços; 30 000 € empreitadas).
@@ -3091,7 +3439,7 @@ impl Database {
             "1 = 1"
         };
         let tipo_contrato_expr = if has_tipo_contrato {
-            "COALESCE(c.tipo_contrato, '')"
+            "nifrs_fold(COALESCE(c.tipo_contrato, ''))"
         } else {
             "''"
         };
@@ -3106,22 +3454,31 @@ impl Database {
                  AND p2.nif != p1.nif
                 WHERE p1.nif = ?1 AND p1.papel IN ('adjudicante', 'adjudicatario')
             ),
-            eligible AS (
+            ad_contracts AS (
                 SELECT mc.meu_papel,
                        mc.contraparte_nif,
                        c.ano,
                        c.id_contrato,
                        c.preco_contratual,
-                       CASE WHEN nifrs_fold({tipo_contrato_expr}) LIKE '%empreitada%'
-                            THEN 'empreitada' ELSE 'bens_servicos' END AS categoria,
-                       CASE WHEN nifrs_fold({tipo_contrato_expr}) LIKE '%empreitada%'
-                            THEN 30000.0 ELSE 20000.0 END AS limiar
+                       {tipo_contrato_expr} AS tc_fold
                 FROM my_contracts mc
                 JOIN base_contratos c ON c.id_contrato = mc.id_contrato
                 WHERE c.ano IS NOT NULL
                   AND c.preco_contratual > 0
                   AND nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%ajuste direto%'
                   AND {criterios_filter}
+            ),
+            eligible AS (
+                SELECT meu_papel,
+                       contraparte_nif,
+                       ano,
+                       id_contrato,
+                       preco_contratual,
+                       CASE WHEN tc_fold LIKE '%empreitada%'
+                            THEN 'empreitada' ELSE 'bens_servicos' END AS categoria,
+                       CASE WHEN tc_fold LIKE '%empreitada%'
+                            THEN 30000.0 ELSE 20000.0 END AS limiar
+                FROM ad_contracts
             )
             SELECT el.meu_papel,
                    el.contraparte_nif,
@@ -3150,10 +3507,11 @@ impl Database {
                 } else {
                     0.0
                 };
+                let cp_nome: String = r.get(2)?;
                 Ok(DirectAwardThresholdCluster {
                     papel_entidade: r.get(0)?,
                     contraparte_nif: r.get(1)?,
-                    contraparte_nome: r.get(2)?,
+                    contraparte_nome: sanitize_cp1252_control_chars(&cp_nome),
                     ano: r.get(3)?,
                     categoria: r.get(4)?,
                     limiar_ccp_eur: r.get(5)?,
@@ -3222,7 +3580,7 @@ impl Database {
                         id_contrato: r.get(0)?,
                         papel_entidade: r.get(1)?,
                         ano: r.get(2)?,
-                        objeto: r.get(3)?,
+                        objeto: sanitize_opt_text(r.get(3)?),
                         preco_inicial,
                         preco_alterado,
                         delta_preco,
@@ -3238,51 +3596,7 @@ impl Database {
             Vec::new()
         };
 
-        // 3. Concursos públicos com apenas 1 concorrente (separado por papel).
-        let load_single_bidder = |papel: &str| -> Result<Option<SingleBidderStats>> {
-            if !has_v4 {
-                return Ok(None);
-            }
-            let (total_conc, single_count, single_val): (i64, i64, f64) = self.conn.query_row(
-                r#"
-                WITH my_contracts AS (
-                    SELECT DISTINCT id_contrato
-                    FROM base_contrato_partes
-                    WHERE nif = ?1 AND papel = ?2
-                )
-                SELECT
-                    COUNT(*),
-                    COALESCE(SUM(CASE WHEN c.num_concorrentes = 1 THEN 1 ELSE 0 END), 0),
-                    COALESCE(SUM(CASE WHEN c.num_concorrentes = 1 THEN c.preco_contratual ELSE 0.0 END), 0.0)
-                FROM my_contracts mc
-                JOIN base_contratos c ON c.id_contrato = mc.id_contrato
-                WHERE nifrs_fold(COALESCE(c.tipo_procedimento, '')) LIKE '%concurso%'
-                  AND c.num_concorrentes IS NOT NULL
-                "#,
-                params![nif, papel],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            if single_count <= 0 || total_conc <= 0 {
-                return Ok(None);
-            }
-            Ok(Some(SingleBidderStats {
-                total_concursos_com_dados: total_conc as u64,
-                concursos_1_concorrente: single_count as u64,
-                pct_1_concorrente: round1((single_count as f64 / total_conc as f64) * 100.0),
-                valor_1_concorrente: (single_val * 100.0).round() / 100.0,
-            }))
-        };
-
-        let concursos_concorrente_unico_adjudicatario = if base_adj.is_some() {
-            load_single_bidder("adjudicatario")?
-        } else {
-            None
-        };
-        let concursos_concorrente_unico_adjudicante = if base_buyer.is_some() {
-            load_single_bidder("adjudicante")?
-        } else {
-            None
-        };
+        // 3. Concursos com 1 concorrente já vêm pré-calculados da passagem única de sinais BASE.
 
         // 4. Concentrações elevadas (>= 70% do valor num único parceiro, com >= 3 contratos).
         // Compara a proporção bruta antes do arredondamento para evitar alertas espúrios (ex.: 69,96% -> 70,0%).
@@ -3362,7 +3676,20 @@ impl Database {
     /// Lista os concelhos/sedes mais representados na base de dados local (agrupando sem acentos/maiúsculas).
     pub fn list_regions(&self, limit: usize) -> Result<Vec<RegionRankEntry>> {
         let limit = limit.clamp(1, 200) as i64;
-        let mut stmt = self.conn.prepare(
+        let sql = if self.caps.use_sede_fold {
+            r#"
+            SELECT MAX(trim(e.sede)) AS sede_display,
+                   COUNT(*) AS total_entidades,
+                   COALESCE(SUM(CASE WHEN e.pme = 1 THEN 1 ELSE 0 END), 0) AS pme_count,
+                   COALESCE(SUM(COALESCE(b.tot_valor_adjudicatario, 0.0)), 0.0) AS base_adj_eur
+            FROM entidades e
+            LEFT JOIN base_entidades_resumo b ON b.nif = e.nif
+            WHERE e.sede_fold IS NOT NULL
+            GROUP BY e.sede_fold
+            ORDER BY total_entidades DESC, base_adj_eur DESC
+            LIMIT ?1
+            "#
+        } else {
             r#"
             SELECT MAX(trim(e.sede)) AS sede_display,
                    COUNT(*) AS total_entidades,
@@ -3374,8 +3701,9 @@ impl Database {
             GROUP BY nifrs_fold(trim(e.sede))
             ORDER BY total_entidades DESC, base_adj_eur DESC
             LIMIT ?1
-            "#,
-        )?;
+            "#
+        };
+        let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt
             .query_map([limit], |r| {
                 Ok(RegionRankEntry {
@@ -3403,49 +3731,53 @@ impl Database {
         }
         let top_limit = top_limit.clamp(1, 50);
 
-        let (effective_prefix, where_sql, param_val) = if digits.len() == 5 {
-            (digits.clone(), "e.cae = ?1", digits.clone())
+        let (effective_prefix, where_sql, params_vec): (
+            String,
+            &'static str,
+            Vec<rusqlite::types::Value>,
+        ) = if digits.len() == 5 {
+            (
+                digits.clone(),
+                "e.cae = ?1",
+                vec![rusqlite::types::Value::Text(digits.clone())],
+            )
         } else if digits.len() == 4 {
-            let direct_like = format!("{digits}%");
-            let direct_cnt: i64 = self.conn.query_row(
-                "SELECT COUNT(*) FROM entidades e WHERE e.cae LIKE ?1",
-                [&direct_like],
-                |r| r.get(0),
-            )?;
-            if direct_cnt > 0 || digits.starts_with('0') {
-                (digits.clone(), "e.cae LIKE ?1", direct_like)
+            let hi = ascii_prefix_upper_bound(&digits).unwrap_or_else(|| format!("{digits}\u{FF}"));
+            let has_direct: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM entidades e WHERE e.cae >= ?1 AND e.cae < ?2)",
+                params![&digits, &hi],
+                |r| r.get::<_, i64>(0),
+            )? != 0;
+            if has_direct || digits.starts_with('0') {
+                (
+                    digits.clone(),
+                    "e.cae >= ?1 AND e.cae < ?2",
+                    vec![
+                        rusqlite::types::Value::Text(digits.clone()),
+                        rusqlite::types::Value::Text(hi),
+                    ],
+                )
             } else {
                 let padded = format!("0{digits}");
-                (padded.clone(), "e.cae = ?1", padded)
+                (
+                    padded.clone(),
+                    "e.cae = ?1",
+                    vec![rusqlite::types::Value::Text(padded)],
+                )
             }
         } else {
-            (digits.clone(), "e.cae LIKE ?1", format!("{digits}%"))
+            let hi = ascii_prefix_upper_bound(&digits).unwrap_or_else(|| format!("{digits}\u{FF}"));
+            (
+                digits.clone(),
+                "e.cae >= ?1 AND e.cae < ?2",
+                vec![
+                    rusqlite::types::Value::Text(digits.clone()),
+                    rusqlite::types::Value::Text(hi),
+                ],
+            )
         };
 
-        let agg = self.aggregate_cohort(where_sql, &param_val, top_limit)?;
-
-        // Top sedes do setor
-        let sedes_sql = format!(
-            r#"
-            SELECT MAX(trim(e.sede)), COUNT(*)
-            FROM entidades e
-            WHERE {where_sql} AND e.sede IS NOT NULL AND trim(e.sede) != ''
-            GROUP BY nifrs_fold(trim(e.sede))
-            ORDER BY COUNT(*) DESC, MAX(trim(e.sede)) ASC
-            LIMIT 10
-            "#
-        );
-        let mut stmt_sedes = self.conn.prepare(&sedes_sql)?;
-        let top_sedes = stmt_sedes
-            .query_map([&param_val], |r| {
-                let nome: String = r.get(0)?;
-                Ok(BucketCount {
-                    chave: nome.clone(),
-                    designacao: nome,
-                    contagem: r.get::<_, i64>(1)? as u64,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let agg = self.aggregate_cohort(where_sql, &params_vec, top_limit, true, false)?;
 
         // Benchmark oficial BPstat para o setor (usando o prefixo preenchido com zeros à direita para 5 dígitos)
         let cae5_for_bpstat = if effective_prefix.len() == 5 {
@@ -3460,7 +3792,7 @@ impl Database {
             cae_prefixo: effective_prefix.clone(),
             designacao_divisao: cae_division_label_pt(div).to_string(),
             totais: agg.totais,
-            top_sedes,
+            top_sedes: agg.top_sedes,
             top_entidades: agg.top_entidades,
             benchmark_setor,
             built_at: self.built_at()?,
@@ -3479,66 +3811,35 @@ impl Database {
         let top_limit = top_limit.clamp(1, 50);
         let folded = fold_pt_text(trimmed);
 
-        let exact_cnt: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM entidades e WHERE e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) = ?1",
-            [&folded],
-            |r| r.get(0),
-        )?;
+        let exact_where = if self.caps.use_sede_fold {
+            "e.sede_fold = ?1"
+        } else {
+            "e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) = ?1"
+        };
+        let exact_params = vec![rusqlite::types::Value::Text(folded.clone())];
+        let exact_agg =
+            self.aggregate_cohort(exact_where, &exact_params, top_limit, false, true)?;
 
-        let (correspondencia, where_sql, param_val) = if exact_cnt > 0 {
-            (
-                "exata".to_string(),
-                "e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) = ?1",
-                folded.clone(),
-            )
+        let (correspondencia, agg) = if exact_agg.totais.total_entidades > 0 {
+            ("exata".to_string(), exact_agg)
         } else {
             let escaped = escape_sql_like(&folded);
+            let partial_where = if self.caps.use_sede_fold {
+                "e.sede_fold LIKE ?1 ESCAPE '\\'"
+            } else {
+                "e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) LIKE ?1 ESCAPE '\\'"
+            };
+            let partial_params = vec![rusqlite::types::Value::Text(format!("%{escaped}%"))];
             (
                 "parcial".to_string(),
-                "e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) LIKE ?1 ESCAPE '\\'",
-                format!("%{escaped}%"),
+                self.aggregate_cohort(partial_where, &partial_params, top_limit, false, true)?,
             )
         };
 
-        let sede_canonica: String = self
-            .conn
-            .query_row(
-                &format!(
-                    "SELECT e.sede FROM entidades e WHERE {where_sql} GROUP BY e.sede ORDER BY COUNT(*) DESC LIMIT 1"
-                ),
-                [&param_val],
-                |r| r.get(0),
-            )
-            .optional()?
-            .unwrap_or_else(|| trimmed.to_string());
-
-        let agg = self.aggregate_cohort(where_sql, &param_val, top_limit)?;
-
-        // Top divisões CAE no concelho
-        let caes_sql = format!(
-            r#"
-            SELECT substr(e.cae, 1, 2) AS div, COUNT(*)
-            FROM entidades e
-            WHERE {where_sql} AND e.cae IS NOT NULL AND length(e.cae) >= 2
-            GROUP BY div
-            ORDER BY COUNT(*) DESC, div ASC
-            LIMIT 10
-            "#
-        );
-        let mut stmt_caes = self.conn.prepare(&caes_sql)?;
-        let top_caes = stmt_caes
-            .query_map([&param_val], |r| {
-                let div: String = r.get(0)?;
-                Ok(BucketCount {
-                    designacao: cae_division_label_pt(&div).to_string(),
-                    chave: div,
-                    contagem: r.get::<_, i64>(1)? as u64,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let sede_canonica = agg.sede_canonica.unwrap_or_else(|| trimmed.to_string());
 
         // Finanças Municipais (INE) do município correspondente, se existir
-        let financas_municipais = if self.table_exists("ine_financas_municipais")? {
+        let financas_municipais = if self.caps.has_ine_municipais {
             let mun_nif: Option<String> = self
                 .conn
                 .query_row(
@@ -3572,7 +3873,7 @@ impl Database {
             sede_canonica,
             correspondencia,
             totais: agg.totais,
-            top_caes,
+            top_caes: agg.top_caes,
             top_entidades: agg.top_entidades,
             financas_municipais,
             built_at: self.built_at()?,
@@ -3588,234 +3889,102 @@ impl Database {
             .optional()?)
     }
 
+    /// Agrega todas as fontes, distribuições (sedes/CAEs) e ranking de topo de uma coorte numa
+    /// única passagem SQLite (`WITH cohort AS MATERIALIZED` + `CROSS JOIN` a partir da coorte).
     fn aggregate_cohort(
         &self,
         where_sql: &str,
-        param_val: &str,
+        params_slice: &[rusqlite::types::Value],
         top_limit: usize,
+        collect_top_sedes: bool,
+        collect_top_caes: bool,
     ) -> Result<CohortAggregation> {
-        let (total_entidades, entidades_pme, entidades_nao_pme): (i64, i64, i64) =
-            self.conn.query_row(
-                &format!(
-                    r#"
-                    SELECT COUNT(*),
-                           COALESCE(SUM(CASE WHEN e.pme = 1 THEN 1 ELSE 0 END), 0),
-                           COALESCE(SUM(CASE WHEN e.pme = 0 THEN 1 ELSE 0 END), 0)
-                    FROM entidades e
-                    WHERE {where_sql}
-                    "#
-                ),
-                [param_val],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-
-        if total_entidades == 0 {
-            return Ok(CohortAggregation {
-                totais: CohortTotals::default(),
-                top_entidades: Vec::new(),
-            });
-        }
-
-        let entidades_startup: i64 = self.conn.query_row(
-            &format!(
-                "SELECT COUNT(*) FROM startups s JOIN entidades e ON e.nif = s.nif WHERE {where_sql}"
-            ),
-            [param_val],
-            |r| r.get(0),
-        )?;
-
-        let entidades_consignacao_irs: i64 = if self.table_exists("at_consignacao")? {
-            self.conn.query_row(
-                &format!(
-                    "SELECT COUNT(DISTINCT c.nif) FROM at_consignacao c JOIN entidades e ON e.nif = c.nif WHERE {where_sql}"
-                ),
-                [param_val],
-                |r| r.get(0),
-            )?
+        let consig_exists = if self.caps.has_at_consignacao {
+            "EXISTS(SELECT 1 FROM at_consignacao ac WHERE ac.nif = c.nif)"
         } else {
-            0
+            "0"
         };
-
-        let entidades_gleif: i64 = if self.table_exists("gleif_entidades")? {
-            self.conn.query_row(
-                &format!(
-                    "SELECT COUNT(DISTINCT g.nif) FROM gleif_entidades g JOIN entidades e ON e.nif = g.nif WHERE {where_sql}"
-                ),
-                [param_val],
-                |r| r.get(0),
-            )?
+        let gleif_exists = if self.caps.has_gleif_entidades {
+            "EXISTS(SELECT 1 FROM gleif_entidades g WHERE g.nif = c.nif)"
         } else {
-            0
+            "0"
         };
-
-        let (
-            base_adjudicatario_contratos,
-            base_adjudicatario_eur,
-            base_adjudicante_contratos,
-            base_adjudicante_eur,
-        ): (i64, f64, i64, f64) = self.conn.query_row(
-            &format!(
-                r#"
-                SELECT COALESCE(SUM(COALESCE(b.tot_adjudicatario, 0)), 0),
-                       COALESCE(SUM(COALESCE(b.tot_valor_adjudicatario, 0.0)), 0.0),
-                       COALESCE(SUM(COALESCE(b.tot_adjudicante, 0)), 0),
-                       COALESCE(SUM(COALESCE(b.tot_valor_adjudicante, 0.0)), 0.0)
-                FROM base_entidades_resumo b
-                JOIN entidades e ON e.nif = b.nif
-                WHERE {where_sql}
-                "#
-            ),
-            [param_val],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )?;
-
-        let (prr_entidades, prr_contratado_eur, prr_pago_eur): (i64, f64, f64) =
-            self.conn.query_row(
-                &format!(
-                    r#"
-                    SELECT COUNT(DISTINCT p.nif),
-                           COALESCE(SUM(COALESCE(p.valor_contratado, 0.0)), 0.0),
-                           COALESCE(SUM(COALESCE(p.valor_pago, 0.0)), 0.0)
-                    FROM prr_entidades p
-                    JOIN entidades e ON e.nif = p.nif
-                    WHERE {where_sql} AND p.papel_entidade = 'Beneficiário Final'
-                    "#
-                ),
-                [param_val],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-
-        let (pt2030_entidades, pt2030_fundo_aprovado_eur): (i64, f64) = self.conn.query_row(
-            &format!(
-                r#"
-                SELECT COUNT(DISTINCT p.nif),
-                       COALESCE(SUM(COALESCE(p.fundo_aprovado, 0.0)), 0.0)
-                FROM pt2030_entidades p
-                JOIN entidades e ON e.nif = p.nif
-                WHERE {where_sql}
-                "#
-            ),
-            [param_val],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-
-        let (pt2020_entidades, pt2020_quota_estimada_eur): (i64, f64) = self.conn.query_row(
-            &format!(
-                r#"
-                SELECT COUNT(DISTINCT b.nif),
-                       COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0)
-                FROM pt2020_beneficiarios b
-                LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-                JOIN entidades e ON e.nif = b.nif
-                WHERE {where_sql}
-                "#
-            ),
-            [param_val],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-
-        let (eu_fts_entidades, eu_fts_contratado_eur): (i64, f64) = if self
-            .table_exists("eu_fts_grants")?
-        {
-            self.conn.query_row(
-                    &format!(
-                        r#"
-                        SELECT COUNT(DISTINCT f.nif),
-                               COALESCE(SUM(COALESCE(f.montante_contratado, f.montante_estimado, 0.0)), 0.0)
-                        FROM eu_fts_grants f
-                        JOIN entidades e ON e.nif = f.nif
-                        WHERE {where_sql}
-                        "#
-                    ),
-                    [param_val],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )?
-        } else {
-            (0, 0.0)
-        };
-
-        let (bf_entidades, bf_total_eur): (i64, f64) = if self.table_exists("beneficios_fiscais")? {
-            self.conn.query_row(
-                &format!(
-                    r#"
-                        SELECT COUNT(DISTINCT bf.nif),
-                               COALESCE(SUM(COALESCE(bf.valor, 0.0)), 0.0)
-                        FROM beneficios_fiscais bf
-                        JOIN entidades e ON e.nif = bf.nif
-                        WHERE {where_sql}
-                        "#
-                ),
-                [param_val],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?
-        } else {
-            (0, 0.0)
-        };
-
-        let (igf_entidades, igf_recebido_eur): (i64, f64) = self.conn.query_row(
-            &format!(
-                r#"
-                SELECT COUNT(DISTINCT s.nif_beneficiario),
-                       COALESCE(SUM(COALESCE(s.valor, 0.0)), 0.0)
-                FROM subvencoes s
-                JOIN entidades e ON e.nif = s.nif_beneficiario
-                WHERE {where_sql}
-                "#
-            ),
-            [param_val],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-
-        // Top entidades da coorte ordenadas pelo volume económico acumulado (BASE adj + PRR BF + PT2030 + PT2020/MAR2020 + EU FTS + BF + IGF)
-        let eu_fts_cte = if self.table_exists("eu_fts_grants")? {
-            "SELECT f.nif, SUM(COALESCE(f.montante_contratado, f.montante_estimado, 0.0)) AS v FROM eu_fts_grants f JOIN cohort c ON c.nif = f.nif GROUP BY f.nif"
+        let eu_fts_cte = if self.caps.has_eu_fts_grants {
+            "SELECT c.nif, SUM(COALESCE(f.montante_contratado, f.montante_estimado, 0.0)) AS v FROM cohort c CROSS JOIN eu_fts_grants f ON f.nif = c.nif GROUP BY c.nif"
         } else {
             "SELECT '' AS nif, 0.0 AS v WHERE 0"
         };
-        let bf_cte = if self.table_exists("beneficios_fiscais")? {
-            "SELECT bf.nif, SUM(COALESCE(bf.valor, 0.0)) AS v FROM beneficios_fiscais bf JOIN cohort c ON c.nif = bf.nif GROUP BY bf.nif"
+        let bf_cte = if self.caps.has_beneficios_fiscais {
+            "SELECT c.nif, SUM(COALESCE(bf.valor, 0.0)) AS v FROM cohort c CROSS JOIN beneficios_fiscais bf ON bf.nif = c.nif GROUP BY c.nif"
         } else {
             "SELECT '' AS nif, 0.0 AS v WHERE 0"
         };
-        let top_sql = format!(
+
+        let sql = format!(
             r#"
-            WITH cohort AS (
-                SELECT e.nif FROM entidades e WHERE {where_sql}
+            WITH cohort AS MATERIALIZED (
+                SELECT e.nif, e.pme, e.sede, e.cae
+                FROM entidades e
+                WHERE {where_sql}
             ),
             prr_t AS (
-                SELECT p.nif, SUM(COALESCE(p.valor_contratado, 0.0)) AS v
-                FROM prr_entidades p JOIN cohort c ON c.nif = p.nif
+                SELECT c.nif,
+                       SUM(COALESCE(p.valor_contratado, 0.0)) AS v,
+                       SUM(COALESCE(p.valor_pago, 0.0)) AS vp
+                FROM cohort c
+                CROSS JOIN prr_entidades p ON p.nif = c.nif
                 WHERE p.papel_entidade = 'Beneficiário Final'
-                GROUP BY p.nif
+                GROUP BY c.nif
             ),
             pt30_t AS (
-                SELECT p.nif, SUM(COALESCE(p.fundo_aprovado, 0.0)) AS v
-                FROM pt2030_entidades p JOIN cohort c ON c.nif = p.nif
-                GROUP BY p.nif
+                SELECT c.nif,
+                       SUM(COALESCE(p.fundo_aprovado, 0.0)) AS v
+                FROM cohort c
+                CROSS JOIN pt2030_entidades p ON p.nif = c.nif
+                GROUP BY c.nif
             ),
             pt20_t AS (
-                SELECT b.nif,
+                SELECT c.nif,
                        SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0) AS v
-                FROM pt2020_beneficiarios b
+                FROM cohort c
+                CROSS JOIN pt2020_beneficiarios b ON b.nif = c.nif
                 LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-                JOIN cohort c ON c.nif = b.nif
-                GROUP BY b.nif
+                GROUP BY c.nif
             ),
             fts_t AS ({eu_fts_cte}),
             bf_t AS ({bf_cte}),
             igf_t AS (
-                SELECT s.nif_beneficiario AS nif, SUM(COALESCE(s.valor, 0.0)) AS v
-                FROM subvencoes s JOIN cohort c ON c.nif = s.nif_beneficiario
-                GROUP BY s.nif_beneficiario
+                SELECT c.nif,
+                       SUM(COALESCE(s.valor, 0.0)) AS v
+                FROM cohort c
+                CROSS JOIN subvencoes s ON s.nif_beneficiario = c.nif
+                GROUP BY c.nif
             )
-            SELECT c.nif,
-                   (COALESCE(b.tot_valor_adjudicatario, 0.0)
-                    + COALESCE(prr_t.v, 0.0)
-                    + COALESCE(pt30_t.v, 0.0)
-                    + COALESCE(pt20_t.v, 0.0)
-                    + COALESCE(fts_t.v, 0.0)
-                    + COALESCE(bf_t.v, 0.0)
-                    + COALESCE(igf_t.v, 0.0)) AS score
+            SELECT
+                c.nif,
+                c.pme,
+                c.sede,
+                c.cae,
+                EXISTS(SELECT 1 FROM startups st WHERE st.nif = c.nif),
+                {consig_exists},
+                {gleif_exists},
+                COALESCE(b.tot_adjudicatario, 0),
+                COALESCE(b.tot_valor_adjudicatario, 0.0),
+                COALESCE(b.tot_adjudicante, 0),
+                COALESCE(b.tot_valor_adjudicante, 0.0),
+                CASE WHEN prr_t.nif IS NOT NULL THEN 1 ELSE 0 END,
+                COALESCE(prr_t.v, 0.0),
+                COALESCE(prr_t.vp, 0.0),
+                CASE WHEN pt30_t.nif IS NOT NULL THEN 1 ELSE 0 END,
+                COALESCE(pt30_t.v, 0.0),
+                CASE WHEN pt20_t.nif IS NOT NULL THEN 1 ELSE 0 END,
+                COALESCE(pt20_t.v, 0.0),
+                CASE WHEN fts_t.nif IS NOT NULL THEN 1 ELSE 0 END,
+                COALESCE(fts_t.v, 0.0),
+                CASE WHEN bf_t.nif IS NOT NULL THEN 1 ELSE 0 END,
+                COALESCE(bf_t.v, 0.0),
+                CASE WHEN igf_t.nif IS NOT NULL THEN 1 ELSE 0 END,
+                COALESCE(igf_t.v, 0.0)
             FROM cohort c
             LEFT JOIN base_entidades_resumo b ON b.nif = c.nif
             LEFT JOIN prr_t ON prr_t.nif = c.nif
@@ -3824,56 +3993,229 @@ impl Database {
             LEFT JOIN fts_t ON fts_t.nif = c.nif
             LEFT JOIN bf_t ON bf_t.nif = c.nif
             LEFT JOIN igf_t ON igf_t.nif = c.nif
-            ORDER BY score DESC, c.nif ASC
-            LIMIT ?2
             "#
         );
-        let mut stmt_top = self.conn.prepare(&top_sql)?;
-        let top_nifs: Vec<String> = stmt_top
-            .query_map(params![param_val, top_limit as i64], |r| r.get(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        let mut top_entidades = Vec::with_capacity(top_nifs.len());
-        for nif in top_nifs {
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut rows = stmt.query(params_from_iter(params_slice.iter()))?;
+
+        let mut totais = CohortTotals::default();
+        let mut scored: Vec<(f64, String)> = Vec::new();
+        let mut sedes_map: HashMap<String, (u64, String)> = HashMap::new();
+        let mut raw_sedes_count: HashMap<String, u64> = HashMap::new();
+        let mut caes_map: HashMap<String, u64> = HashMap::new();
+
+        while let Some(r) = rows.next()? {
+            let nif: String = r.get(0)?;
+            let pme: Option<i64> = r.get(1)?;
+            let sede: Option<String> = r.get(2)?;
+            let cae: Option<String> = r.get(3)?;
+            let is_startup: i64 = r.get(4)?;
+            let is_consig: i64 = r.get(5)?;
+            let is_gleif: i64 = r.get(6)?;
+            let b_adj_cnt: i64 = r.get(7)?;
+            let b_adj_eur: f64 = r.get(8)?;
+            let b_buy_cnt: i64 = r.get(9)?;
+            let b_buy_eur: f64 = r.get(10)?;
+            let has_prr: i64 = r.get(11)?;
+            let prr_v: f64 = r.get(12)?;
+            let prr_vp: f64 = r.get(13)?;
+            let has_pt30: i64 = r.get(14)?;
+            let pt30_v: f64 = r.get(15)?;
+            let has_pt20: i64 = r.get(16)?;
+            let pt20_v: f64 = r.get(17)?;
+            let has_fts: i64 = r.get(18)?;
+            let fts_v: f64 = r.get(19)?;
+            let has_bf: i64 = r.get(20)?;
+            let bf_v: f64 = r.get(21)?;
+            let has_igf: i64 = r.get(22)?;
+            let igf_v: f64 = r.get(23)?;
+
+            totais.total_entidades += 1;
+            match pme {
+                Some(1) => totais.entidades_pme += 1,
+                Some(0) => totais.entidades_nao_pme += 1,
+                _ => {}
+            }
+            if is_startup != 0 {
+                totais.entidades_startup += 1;
+            }
+            if is_consig != 0 {
+                totais.entidades_consignacao_irs += 1;
+            }
+            if is_gleif != 0 {
+                totais.entidades_gleif += 1;
+            }
+            totais.base_adjudicatario_contratos += b_adj_cnt.max(0) as u64;
+            totais.base_adjudicatario_eur += b_adj_eur;
+            totais.base_adjudicante_contratos += b_buy_cnt.max(0) as u64;
+            totais.base_adjudicante_eur += b_buy_eur;
+            if has_prr != 0 {
+                totais.prr_entidades += 1;
+                totais.prr_contratado_eur += prr_v;
+                totais.prr_pago_eur += prr_vp;
+            }
+            if has_pt30 != 0 {
+                totais.pt2030_entidades += 1;
+                totais.pt2030_fundo_aprovado_eur += pt30_v;
+            }
+            if has_pt20 != 0 {
+                totais.pt2020_entidades += 1;
+                totais.pt2020_quota_estimada_eur += pt20_v;
+            }
+            if has_fts != 0 {
+                totais.eu_fts_entidades += 1;
+                totais.eu_fts_contratado_eur += fts_v;
+            }
+            if has_bf != 0 {
+                totais.bf_entidades += 1;
+                totais.bf_total_eur += bf_v;
+            }
+            if has_igf != 0 {
+                totais.igf_entidades += 1;
+                totais.igf_recebido_eur += igf_v;
+            }
+
+            if collect_top_sedes
+                && let Some(raw_s) = sede.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            {
+                let key = fold_pt_text(raw_s);
+                let entry = sedes_map
+                    .entry(key)
+                    .or_insert_with(|| (0, raw_s.to_string()));
+                entry.0 += 1;
+                if raw_s > entry.1.as_str() {
+                    entry.1 = raw_s.to_string();
+                }
+            }
+            if collect_top_caes {
+                if let Some(raw_s) = sede.filter(|s| !s.trim().is_empty()) {
+                    *raw_sedes_count.entry(raw_s).or_insert(0) += 1;
+                }
+                if let Some(c_str) = cae.as_deref() {
+                    let div: String = c_str.chars().take(2).collect();
+                    if div.chars().count() == 2 {
+                        *caes_map.entry(div).or_insert(0) += 1;
+                    }
+                }
+            }
+
+            let score = b_adj_eur + prr_v + pt30_v + pt20_v + fts_v + bf_v + igf_v;
+            scored.push((score, nif));
+        }
+        drop(rows);
+        drop(stmt);
+
+        if totais.total_entidades == 0 {
+            return Ok(CohortAggregation {
+                totais,
+                top_entidades: Vec::new(),
+                top_sedes: Vec::new(),
+                top_caes: Vec::new(),
+                sede_canonica: None,
+            });
+        }
+
+        // Top entidades da coorte (score DESC, nif ASC)
+        let take_n = top_limit.min(scored.len());
+        if take_n < scored.len() {
+            scored.select_nth_unstable_by(take_n, |a, b| {
+                b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+            });
+            scored.truncate(take_n);
+        }
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+
+        let mut top_entidades = Vec::with_capacity(scored.len());
+        for (_, nif) in scored {
             if let Some(summary) = self.load_compact_summary(&nif)? {
                 top_entidades.push(summary);
             }
         }
 
+        let mut top_sedes: Vec<BucketCount> = sedes_map
+            .into_values()
+            .map(|(contagem, nome)| BucketCount {
+                chave: nome.clone(),
+                designacao: nome,
+                contagem,
+            })
+            .collect();
+        top_sedes.sort_by(|a, b| {
+            b.contagem
+                .cmp(&a.contagem)
+                .then_with(|| a.designacao.cmp(&b.designacao))
+        });
+        top_sedes.truncate(10);
+
+        let mut top_caes: Vec<BucketCount> = caes_map
+            .into_iter()
+            .map(|(div, contagem)| BucketCount {
+                designacao: cae_division_label_pt(&div).to_string(),
+                chave: div,
+                contagem,
+            })
+            .collect();
+        top_caes.sort_by(|a, b| {
+            b.contagem
+                .cmp(&a.contagem)
+                .then_with(|| a.chave.cmp(&b.chave))
+        });
+        top_caes.truncate(10);
+
+        let sede_canonica = raw_sedes_count
+            .into_iter()
+            .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .map(|(s, _)| s);
+
         Ok(CohortAggregation {
-            totais: CohortTotals {
-                total_entidades: total_entidades as u64,
-                entidades_pme: entidades_pme as u64,
-                entidades_nao_pme: entidades_nao_pme as u64,
-                entidades_startup: entidades_startup as u64,
-                entidades_consignacao_irs: entidades_consignacao_irs as u64,
-                entidades_gleif: entidades_gleif as u64,
-                base_adjudicatario_contratos: base_adjudicatario_contratos as u64,
-                base_adjudicatario_eur,
-                base_adjudicante_contratos: base_adjudicante_contratos as u64,
-                base_adjudicante_eur,
-                prr_entidades: prr_entidades as u64,
-                prr_contratado_eur,
-                prr_pago_eur,
-                pt2030_entidades: pt2030_entidades as u64,
-                pt2030_fundo_aprovado_eur,
-                pt2020_entidades: pt2020_entidades as u64,
-                pt2020_quota_estimada_eur,
-                eu_fts_entidades: eu_fts_entidades as u64,
-                eu_fts_contratado_eur,
-                bf_entidades: bf_entidades as u64,
-                bf_total_eur,
-                igf_entidades: igf_entidades as u64,
-                igf_recebido_eur,
-            },
+            totais,
             top_entidades,
+            top_sedes,
+            top_caes,
+            sede_canonica,
         })
     }
+}
+
+struct RawBaseSignals {
+    total_contratos: i64,
+    valor_total: f64,
+    ad_count: i64,
+    ad_val: f64,
+    cp_count: i64,
+    cp_val: f64,
+    conc_count: i64,
+    conc_val: f64,
+    mod_count: i64,
+    avg_var_base: Option<f64>,
+    avg_concorrentes: Option<f64>,
+    avg_convidados: Option<f64>,
+    eco_count: i64,
+    mec_count: i64,
 }
 
 struct CohortAggregation {
     totais: CohortTotals,
     top_entidades: Vec<EntityCompactSummary>,
+    top_sedes: Vec<BucketCount>,
+    top_caes: Vec<BucketCount>,
+    sede_canonica: Option<String>,
+}
+
+/// Calcula o limite superior exclusivo para buscas por prefixo ASCII em índices B-tree
+/// (`col >= prefix AND col < upper_bound`), permitindo `INDEX RANGE SCAN` sem depender de `LIKE`.
+fn ascii_prefix_upper_bound(prefix: &str) -> Option<String> {
+    if prefix.is_empty() || !prefix.is_ascii() {
+        return None;
+    }
+    let mut bytes = prefix.as_bytes().to_vec();
+    let last = bytes.last_mut()?;
+    if *last >= 0x7E {
+        return None;
+    }
+    *last += 1;
+    String::from_utf8(bytes).ok()
 }
 
 fn escape_sql_like(s: &str) -> String {
@@ -3981,7 +4323,7 @@ fn join_where(conds: &[String]) -> String {
 }
 
 /// Regista a função SQLite `nifrs_fold(text)` (lowercase Unicode + remoção de diacríticos PT).
-fn register_sql_helpers(conn: &Connection) -> Result<()> {
+pub(crate) fn register_sql_helpers(conn: &Connection) -> Result<()> {
     conn.create_scalar_function(
         "nifrs_fold",
         1,
@@ -3992,23 +4334,6 @@ fn register_sql_helpers(conn: &Connection) -> Result<()> {
         },
     )?;
     Ok(())
-}
-
-/// Normaliza texto em português para comparações insensíveis a maiúsculas e acentos (`"Évora"` -> `"evora"`).
-fn fold_pt_text(s: &str) -> String {
-    s.chars()
-        .flat_map(|c| c.to_lowercase())
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            'ñ' => 'n',
-            other => other,
-        })
-        .collect()
 }
 
 fn round1(v: f64) -> f64 {
@@ -5272,10 +5597,7 @@ mod tests {
         )
         .unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         let prof = db.lookup_nif("501373357", 10).unwrap().unwrap();
         assert_eq!(prof.portal_base.modificacoes.total_modificacoes, 2);
@@ -5426,10 +5748,7 @@ mod tests {
 
         crate::schema::finalize_canonical_and_fts(&conn).unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         // 501373357 herda sede de base_contrato_partes.nuts_desc ('Grande Lisboa')
         let p1 = db.lookup_nif("501373357", 10).unwrap().unwrap();
@@ -5498,10 +5817,7 @@ mod tests {
         )
         .unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
         let prof = db.lookup_nif("501373357", 10).unwrap().unwrap();
         assert_eq!(prof.portal_base.como_adjudicatario.contratos.len(), 1);
         assert_eq!(
@@ -5540,10 +5856,7 @@ mod tests {
         .unwrap();
         crate::schema::finalize_canonical_and_fts(&conn).unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         // Pesquisa só por filtros (sem query textual): startup em Évora
         let hits = db
@@ -5672,10 +5985,7 @@ mod tests {
         )
         .unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         let report = db.entity_analytics("501373357", 10).unwrap().unwrap();
         let sig = report.analise.base_como_adjudicatario.as_ref().unwrap();
@@ -5751,10 +6061,7 @@ mod tests {
         )
         .unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         // Com top = 1, a lista visível devolve apenas 1 comprador, mas Top-3 deve continuar a ser
         // a união exata de {A, B, C} sobre C1 + C2 = 90% (nunca 100% por dupla contagem nem 60% por truncar a top=1).
@@ -5801,10 +6108,7 @@ mod tests {
         .unwrap();
         crate::schema::finalize_canonical_and_fts(&conn).unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         // 508633346: EU FTS + parceiro de consórcio EU FTS (501461108)
         let p_inl = db.lookup_nif("508633346", 10).unwrap().unwrap();
@@ -5911,10 +6215,7 @@ mod tests {
         .unwrap();
         crate::schema::finalize_canonical_and_fts(&conn).unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         let p = db.lookup_nif("500100144", 10).unwrap().unwrap();
         let g = p.gleif.as_ref().unwrap();
@@ -5968,10 +6269,7 @@ mod tests {
         .unwrap();
         crate::schema::finalize_canonical_and_fts(&conn).unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         // Empresa com CAE '1111' -> normalizado para '01111' -> setor 7638 + sem finanças municipais
         let p_emp = db.lookup_nif("500391670", 10).unwrap().unwrap();
@@ -6067,10 +6365,7 @@ mod tests {
         )
         .unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         let report = db.entity_analytics("500051070", 10).unwrap().unwrap();
         let ind = report.analise.indicadores_contratacao.as_ref().unwrap();
@@ -6152,10 +6447,7 @@ mod tests {
                 "#,
             )
             .unwrap();
-        let db2 = Database {
-            conn: conn2,
-            path: ":memory:".into(),
-        };
+        let db2 = Database::from_connection(conn2, ":memory:".into()).unwrap();
         let rep2 = db2.entity_analytics("500051070", 5).unwrap().unwrap();
         assert!(
             rep2.analise
@@ -6202,10 +6494,7 @@ mod tests {
         )
         .unwrap();
 
-        let db = Database {
-            conn,
-            path: ":memory:".into(),
-        };
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
         // Listagens globais
         let sectors = db.list_sectors(10).unwrap();
@@ -6247,5 +6536,100 @@ mod tests {
         assert_eq!(reg_p.correspondencia, "parcial");
         assert_eq!(reg_p.totais.total_entidades, 1);
         assert_eq!(reg_p.sede_canonica, "Vila Nova de Gaia");
+
+        // Garante ausência de panic quando `entidades.cae` contém texto UTF-8 multi-byte (ex.: "Não aplicável")
+        db.conn
+            .execute(
+                "INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais) VALUES ('500100144', 'pessoa_coletiva', 'UTF8 CAE SA', 'Não aplicável', 'Vila Nova de Gaia', 0, 'Portugal')",
+                [],
+            )
+            .unwrap();
+        let reg_utf8 = db.region_summary("Gaia", 5).unwrap();
+        assert_eq!(reg_utf8.totais.total_entidades, 2);
+        assert!(reg_utf8.top_caes.iter().any(|c| c.chave == "Nã"));
+    }
+
+    #[test]
+    fn schema_v9_populates_sede_fold_and_preserves_cp1252_sanitization_and_base_mod_parity() {
+        assert_eq!(ascii_prefix_upper_bound("62").as_deref(), Some("63"));
+        assert_eq!(ascii_prefix_upper_bound("69").as_deref(), Some("6:"));
+        assert_eq!(ascii_prefix_upper_bound(""), None);
+        assert_eq!(ascii_prefix_upper_bound("Évora"), None);
+
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        conn.execute_batch(
+            r#"
+            INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais)
+            VALUES
+                ('500391670', 'pessoa_coletiva', 'EMPRESA \u0093ALFA\u0094 SA', '62010', 'Évora', 1, 'Portugal'),
+                ('501373357', 'pessoa_coletiva', 'BETA TECH LDA', '62020', 'EVORA', 1, 'Portugal');
+            INSERT INTO base_contratos (id_contrato, ano, tipo_procedimento, objeto, preco_contratual, prazo_execucao)
+            VALUES
+                ('C1', 2025, 'Concurso público', 'Obra 1', 100000.0, 100),
+                ('C2', 2025, 'Ajuste direto', 'Obra 2', 50000.0, 60);
+            INSERT INTO base_contrato_partes (id_contrato, nif, papel)
+            VALUES
+                ('C1', '500391670', 'adjudicatario'),
+                ('C2', '500391670', 'adjudicatario');
+            INSERT INTO base_modificacoes (id_contrato, ano, data_modificacao, preco_alterado, prazo_alterado)
+            VALUES
+                ('C1', 2025, '2025-05-01', 130000.0, 150),
+                ('C2', 2025, '2025-06-01', NULL, NULL);
+            "#,
+        )
+        .unwrap();
+        // Usa finalize_canonical_and_fts para preencher `sede_fold` + `meta.sede_fold_ready`
+        crate::schema::finalize_canonical_and_fts(&conn).unwrap();
+
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
+        assert!(
+            db.caps.use_sede_fold,
+            "v9 após finalize deve ativar o caminho indexado sede_fold"
+        );
+
+        let reg = db.region_summary("Evora", 10).unwrap();
+        assert_eq!(reg.correspondencia, "exata");
+        assert_eq!(reg.totais.total_entidades, 2);
+
+        let regions = db.list_regions(10).unwrap();
+        assert_eq!(regions.len(), 1);
+        assert_eq!(regions[0].total_entidades, 2);
+
+        // Ranking base-mod deve contar ambos os contratos modificados (incluindo C2 com delta 0)
+        // e somar a derrapagem líquida de +30 000 € / +50 dias.
+        let rk = db
+            .top_entities(&RankingFilter {
+                source: RankingSource::BaseModificacoes,
+                ano: Some(2025),
+                imposto: None,
+                papel: Some("adjudicatario".into()),
+                sede: Some("Evora".into()),
+                cae: Some("62".into()),
+                pme: Some(true),
+                only_startup: false,
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(rk.entries.len(), 1);
+        assert_eq!(rk.entries[0].nif, "500391670");
+        assert_eq!(rk.entries[0].registos, 2);
+        assert!((rk.entries[0].valor_principal - 30000.0).abs() < 1e-6);
+        assert_eq!(rk.entries[0].valor_secundario, Some(50.0));
+
+        // Pesquisa filter-only por base-mod (caminho rápido a partir de base_modificacoes)
+        let hits = db
+            .search_entities_filtered(&SearchFilter {
+                query: None,
+                sede: Some("evora".into()),
+                cae: Some("62".into()),
+                pme: Some(true),
+                only_startup: false,
+                fonte: Some(SearchSourceFilter::BaseModificacoes),
+                limit: 10,
+            })
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].nif, "500391670");
     }
 }

@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 
 /// Inicializa o esquema SQLite em 3 camadas (canónica + fontes relacionais + proveniência).
 pub fn init_schema(conn: &Connection) -> Result<()> {
@@ -24,8 +24,13 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             cae             TEXT,
             sede            TEXT,
             pme             INTEGER,
-            pais            TEXT
+            pais            TEXT,
+            sede_fold       TEXT
         );
+        CREATE INDEX IF NOT EXISTS idx_entidades_cae_nif
+            ON entidades(cae, nif) WHERE cae IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_entidades_sede_fold_nif
+            ON entidades(sede_fold, nif) WHERE sede_fold IS NOT NULL;
 
         CREATE TABLE IF NOT EXISTS entidade_nomes (
             nif             TEXT NOT NULL,
@@ -95,7 +100,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             fundo_executado         REAL,
             fundo_pago              REAL
         );
-        CREATE INDEX IF NOT EXISTS idx_pt2030_ent_nif ON pt2030_entidades(nif);
+        CREATE INDEX IF NOT EXISTS idx_pt2030_ent_nif ON pt2030_entidades(nif, fundo_aprovado, fundo_pago);
         CREATE INDEX IF NOT EXISTS idx_pt2030_ent_op  ON pt2030_entidades(codigo_operacao);
 
         -- 2.3 PT2020 + MAR2020 (AD&C)
@@ -157,7 +162,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             valor_contratado        REAL,
             valor_pago              REAL
         );
-        CREATE INDEX IF NOT EXISTS idx_prr_ent_nif  ON prr_entidades(nif);
+        CREATE INDEX IF NOT EXISTS idx_prr_ent_nif  ON prr_entidades(nif, papel_entidade, valor_contratado, valor_pago);
         CREATE INDEX IF NOT EXISTS idx_prr_ent_proj ON prr_entidades(cd_projeto);
 
         CREATE TABLE IF NOT EXISTS prr_contratualizacao (
@@ -239,6 +244,8 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             link_pecas              TEXT,
             prr_linked              INTEGER NOT NULL DEFAULT 0
         );
+        CREATE INDEX IF NOT EXISTS idx_base_contratos_ano_id_preco
+            ON base_contratos(ano, id_contrato, preco_contratual);
 
         CREATE TABLE IF NOT EXISTS base_contrato_partes (
             id                      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -249,8 +256,8 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             pme                     INTEGER,
             nuts_desc               TEXT
         );
-        CREATE INDEX IF NOT EXISTS idx_base_partes_nif_papel ON base_contrato_partes(nif, papel);
-        CREATE INDEX IF NOT EXISTS idx_base_partes_contrato  ON base_contrato_partes(id_contrato);
+        CREATE INDEX IF NOT EXISTS idx_base_partes_nif_papel ON base_contrato_partes(nif, papel, id_contrato);
+        CREATE INDEX IF NOT EXISTS idx_base_partes_contrato  ON base_contrato_partes(id_contrato, papel, nif);
 
         CREATE TABLE IF NOT EXISTS base_modificacoes (
             id                      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -305,8 +312,8 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             finalidade              TEXT,
             fundamento_legal        TEXT
         );
-        CREATE INDEX IF NOT EXISTS idx_subv_ben ON subvencoes(nif_beneficiario);
-        CREATE INDEX IF NOT EXISTS idx_subv_con ON subvencoes(nif_concedente);
+        CREATE INDEX IF NOT EXISTS idx_subv_ben ON subvencoes(nif_beneficiario, ano, valor);
+        CREATE INDEX IF NOT EXISTS idx_subv_con ON subvencoes(nif_concedente, ano, valor);
 
         -- 2.7 Benefícios Fiscais (Autoridade Tributária e Aduaneira — Art.º 15.º-A do EBF)
         CREATE TABLE IF NOT EXISTS beneficios_fiscais_tipos (
@@ -326,7 +333,8 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             valor                   REAL NOT NULL,
             retgs                   INTEGER
         );
-        CREATE INDEX IF NOT EXISTS idx_bf_nif_ano ON beneficios_fiscais(nif, ano);
+        CREATE INDEX IF NOT EXISTS idx_bf_nif_ano ON beneficios_fiscais(nif, ano, tipo_id, valor);
+        CREATE INDEX IF NOT EXISTS idx_bf_ano_nif_val ON beneficios_fiscais(ano, nif, tipo_id, valor);
         CREATE INDEX IF NOT EXISTS idx_bf_tipo    ON beneficios_fiscais(tipo_id);
 
         -- 2.8 EU Financial Transparency System (Comissão Europeia — beneficiários em Portugal)
@@ -510,8 +518,9 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
 }
 
 /// Reconstrói a tabela canónica `entidades` e o índice `entidades_fts` a partir de todas as fontes ingeridas,
-/// e marca os contratos do Portal BASE ligados ao PRR (`prr_linked = 1`).
+/// preenche `entidades.sede_fold` para filtragem/agregação indexada e marca os contratos BASE ligados ao PRR.
 pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
+    crate::query::register_sql_helpers(conn)?;
     conn.execute_batch(
         r#"
         -- Marca contratos BASE referenciados nos contratos públicos do PRR
@@ -584,6 +593,15 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
         UPDATE entidades
         SET cae = '0' || cae
         WHERE cae IS NOT NULL AND length(cae) = 4 AND cae GLOB '[0-9][0-9][0-9][0-9]';
+
+        -- Preenche `sede_fold` (minúsculas sem diacríticos) para pesquisas/agregações indexadas sem UDF em tempo de consulta
+        UPDATE entidades
+        SET sede_fold = CASE
+            WHEN sede IS NOT NULL AND trim(sede) != '' THEN nifrs_fold(trim(sede))
+            ELSE NULL
+        END;
+
+        INSERT OR REPLACE INTO meta (key, value) VALUES ('sede_fold_ready', '1');
 
         -- Escolhe nome_principal segundo prioridade da fonte (menor número = mais prioritário)
         UPDATE entidades
