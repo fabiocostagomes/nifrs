@@ -128,6 +128,14 @@
 
 ---
 
+## v0.9 — Performance Core/SQLite/HTTP & Redesign Editorial (Web UI, Relatório A4, TUI e CLI)
+
+- [x] **Performance SQLite `v9`, queries e pool/cache HTTP (PR #10):** índices compostos + `entidades.sede_fold` (100% retrocompatível com `v1`–`v8`), `PRAGMA`s de leitura/cache/mmap, consolidação `aggregate_cohort` numa única passagem, `DbPool` read-only persistente e `ResponseCache` com invalidação automática por fingerprint (`sector 62`: **3,98s → 162ms** frio / **0,6ms** cache; `region Lisboa`: **4,12s → 481ms** / **0,6ms**)
+- [x] **Redesign editorial Web UI & Relatório HTML/PDF A4 (PR #11):** layout Desktop & Mobile 390px sem quebras/overflow, Tema Claro/Escuro, Hero KPI Strip, badges nas 10 abas, micro-visualizações SVG/CSS puras 100% offline/CSP-safe (mix BASE, BPstat vs. SNF, Finanças Municipais INE Receitas vs. Despesas + impostos), paginação A4 limpa sem páginas vazias e remoção de `<tr>` residual em Markdown
+- [x] **Polimento TUI (`ratatui`) & CLI (`format.rs`):** pesquisa TUI com debounce de 120 ms + cache LRU de 64 perfis, `Scrollbar`, atalhos `g`/`G`/`PgUp`/`PgDn`/`?`/`r` (relatório HTML/PDF), micro-barras Unicode, cores ANSI conscientes de TTY/`NO_COLOR`, larguras dinâmicas para valores de mil milhões e tabela `compare` lado-a-lado para 2–4 NIFs
+
+---
+
 ## Futuro — Publicação Externa & Automação
 
 - [x] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** repositório criado com `Formula/nifrs.rb` (`brew install fabiocostagomes/tap/nifrs`) e suporte `--push-tap` em [scripts/update-packaging-sums.sh](./scripts/update-packaging-sums.sh)

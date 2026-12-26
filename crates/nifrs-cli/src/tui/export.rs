@@ -11,6 +11,15 @@ pub fn export_json(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathB
     Ok(path)
 }
 
+/// Exporta o dossiê executivo completo da entidade em HTML/PDF A4 (`nifrs-<NIF>.html`).
+pub fn export_report_html(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBuf> {
+    let path = dir.join(format!("nifrs-{}.html", profile.nif));
+    let html =
+        nifrs_core::report::render_entity_report(profile, nifrs_core::report::ReportFormat::Html);
+    fs::write(&path, html)?;
+    Ok(path)
+}
+
 /// Exporta todos os registos detalhados da entidade para um CSV UTF-8 limpo (`nifrs-<NIF>.csv`).
 pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBuf> {
     let path = dir.join(format!("nifrs-{}.csv", profile.nif));
