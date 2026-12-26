@@ -1230,7 +1230,7 @@
             <span class="viz-meta">${esc(bm.ano)}</span>
           </div>
           <div class="bench-list">${ratios.map(([lbl, sv, nv]) => {
-            const w = Math.max(0, Math.min(100, (Math.max(0, sv) / maxAbs) * 100));
+            const w = Math.max(0, Math.min(100, (Math.abs(sv) / maxAbs) * 100));
             const marker = nv != null && nv >= 0
               ? `<span class="bench-marker" style="left:${Math.min(100, (nv / maxAbs) * 100).toFixed(1)}%" title="Média nacional SNF: ${percent(nv)}"></span>`
               : "";
@@ -1331,7 +1331,8 @@
           });
         }
       }
-      const prrTot = (prr.totais_por_papel || []).reduce((s, r) => s + (r.valor_contratado || 0), 0);
+      const prrRolesTot = (prr.totais_por_papel || []).reduce((s, r) => s + (r.valor_contratado || 0), 0);
+      const prrTot = prrRolesTot > 0 ? prrRolesTot : (prr.contratualizacao || []).reduce((s, c) => s + (c.montante_contratualizado || 0), 0);
       const euTot = prrTot + (a.entidade_fundo_aprovado_total || 0) + (b.apoio_aprovado_proporcional_estimado || 0) + (fts.montante_contratado_total || 0);
       if (euTot > 0) {
         const parts = [];
@@ -1996,6 +1997,8 @@
       if (focus) tabs[index].focus();
       if (index > 0 || focus) {
         tabs[index].scrollIntoView({ behavior: focus ? "smooth" : "instant", block: "nearest", inline: "nearest" });
+      } else {
+        $("tabs").scrollLeft = 0;
       }
       const panel = $("content");
       panel.setAttribute("aria-labelledby", tabs[index].id);

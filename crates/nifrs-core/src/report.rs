@@ -587,7 +587,7 @@ fn render_markdown(p: &EntityProfile) -> String {
         out,
         "*Relatório gerado por `nifrs v{}` a partir de dados abertos oficiais (`dados.gov.pt`, AT, Comissão Europeia, GLEIF, Banco de Portugal e INE). Snapshot: `{}`. Exclui pessoas singulares por conformidade RGPD. Os indicadores objetivos de contratação pública baseiam-se exclusivamente nos registos publicados no Portal BASE e não constituem juízo de ilegalidade.*",
         crate::VERSION,
-        p.built_at.as_deref().unwrap_or("-"),
+        format_snapshot_ts(p.built_at.as_deref()),
     );
 
     out
@@ -1435,6 +1435,7 @@ fn render_html(p: &EntityProfile) -> String {
         "<section><h2><span class=\"sec-num\">{sec_num:02}</span>Resumo Executivo por Fonte</h2><table><thead><tr><th>Fonte Oficial</th><th class=\"num\">Registos</th><th class=\"num\">Montante Principal</th><th class=\"num\">Execução / Detalhe</th></tr></thead><tbody>"
     );
     sec_num += 1;
+    let summary_start = out.len();
     for r in &p.prr.totais_por_papel {
         let exec = execution_bar_html(r.valor_pago, r.valor_contratado, "Pago");
         let _ = writeln!(
@@ -1574,6 +1575,12 @@ fn render_html(p: &EntityProfile) -> String {
             fmt_int(p.beneficios_fiscais.total_registos),
             escape_html(&fmt_eur(p.beneficios_fiscais.valor_total)),
             escape_html(&years),
+        );
+    }
+    if out.len() == summary_start {
+        let _ = writeln!(
+            out,
+            "<tr><td colspan=\"4\" class=\"muted\">Sem registos nas fontes oficiais disponíveis para esta entidade.</td></tr>"
         );
     }
     let _ = writeln!(out, "</tbody></table></section>");
@@ -2184,13 +2191,35 @@ fn write_html_base_signals(out: &mut String, heading: &str, s: &BaseProcurementS
         let x1 = x0 + w1;
         let x2 = x1 + w2;
         let x3 = x2 + w3;
+        let mut segs = String::new();
+        if w1 > 0.05 {
+            let _ = write!(
+                segs,
+                r##"<rect x="{x0:.1}" y="{y:.1}" width="{w1:.1}" height="14" rx="2" fill="#d97706"/>"##
+            );
+        }
+        if w2 > 0.05 {
+            let _ = write!(
+                segs,
+                r##"<rect x="{x1:.1}" y="{y:.1}" width="{w2:.1}" height="14" fill="#2563eb"/>"##
+            );
+        }
+        if w3 > 0.05 {
+            let _ = write!(
+                segs,
+                r##"<rect x="{x2:.1}" y="{y:.1}" width="{w3:.1}" height="14" fill="#0f766e"/>"##
+            );
+        }
+        if w4 > 0.05 {
+            let _ = write!(
+                segs,
+                r##"<rect x="{x3:.1}" y="{y:.1}" width="{w4:.1}" height="14" rx="2" fill="#94a3b8"/>"##
+            );
+        }
         format!(
             r##"<text x="0" y="{yt:.1}" font-size="10.5" fill="#475569" font-family="ui-monospace,monospace" font-weight="600">{lbl}</text>
 <rect x="{x0:.1}" y="{y:.1}" width="{bar_w:.1}" height="14" rx="3" fill="#e2e8f0"/>
-<rect x="{x0:.1}" y="{y:.1}" width="{w1:.1}" height="14" rx="2" fill="#d97706"/>
-<rect x="{x1:.1}" y="{y:.1}" width="{w2:.1}" height="14" fill="#2563eb"/>
-<rect x="{x2:.1}" y="{y:.1}" width="{w3:.1}" height="14" fill="#0f766e"/>
-<rect x="{x3:.1}" y="{y:.1}" width="{w4:.1}" height="14" rx="2" fill="#94a3b8"/>"##,
+{segs}"##,
             yt = y + 10.5,
             lbl = escape_html(label),
         )
@@ -2686,7 +2715,7 @@ fn write_html_benchmark(out: &mut String, bm: &BpstatBenchmarkInfo) {
         let mut svg_rows = String::new();
         for (i, (lbl, sv, nv)) in ratios.iter().enumerate() {
             let y = (i as f64) * row_h + 6.0;
-            let fill_w = ((sv.max(0.0) / max_abs) * bar_w).clamp(0.0, bar_w);
+            let fill_w = ((sv.abs() / max_abs) * bar_w).clamp(0.0, bar_w);
             let fill_col = if *sv < 0.0 { "#dc2626" } else { "#0f766e" };
             let delta_str = match nv {
                 Some(n) => {
@@ -2879,20 +2908,32 @@ fn fmt_int(n: u64) -> String {
 }
 
 fn fmt_dec1(v: f64) -> String {
+    if !v.is_finite() {
+        return "—".to_string();
+    }
     let norm = if v.abs() < 0.05 { 0.0 } else { v };
     format!("{norm:.1}").replace('.', ",")
 }
 
 fn fmt_pct(v: f64) -> String {
+    if !v.is_finite() {
+        return "—".to_string();
+    }
     format!("{}%", fmt_dec1(v))
 }
 
 fn fmt_pct_0(v: f64) -> String {
+    if !v.is_finite() {
+        return "—".to_string();
+    }
     let norm = if v.abs() < 0.5 { 0.0 } else { v };
     format!("{norm:.0}%")
 }
 
 fn fmt_pct_signed(v: f64) -> String {
+    if !v.is_finite() {
+        return "—".to_string();
+    }
     let norm = if v.abs() < 0.05 { 0.0 } else { v };
     if norm > 0.0 {
         format!("+{}%", fmt_dec1(norm))
@@ -2902,6 +2943,9 @@ fn fmt_pct_signed(v: f64) -> String {
 }
 
 fn fmt_eur(v: f64) -> String {
+    if !v.is_finite() {
+        return "—".to_string();
+    }
     let norm = if v.abs() < 0.005 { 0.0 } else { v };
     let sign = if norm < 0.0 { "-" } else { "" };
     let abs = norm.abs();
@@ -2916,6 +2960,9 @@ fn fmt_eur(v: f64) -> String {
 }
 
 fn fmt_eur_signed(v: f64) -> String {
+    if !v.is_finite() {
+        return "—".to_string();
+    }
     if v > 0.005 {
         format!("+{}", fmt_eur(v))
     } else {
@@ -2924,6 +2971,9 @@ fn fmt_eur_signed(v: f64) -> String {
 }
 
 fn fmt_compact_eur(v: f64) -> String {
+    if !v.is_finite() {
+        return "—".to_string();
+    }
     let norm = if v.abs() < 0.005 { 0.0 } else { v };
     let sign = if norm < 0.0 { "-" } else { "" };
     let abs = norm.abs();
