@@ -367,6 +367,7 @@ pub fn ingest_gleif_golden_copy(
 
     let mut stats = IngestStats::default();
     let mut pt_leis: HashSet<LeiKey> = HashSet::with_capacity(24_000);
+    let mut excluded_rgpd_leis: HashSet<LeiKey> = HashSet::new();
     let mut foreign_map: HashMap<LeiKey, ForeignEntityMini> = HashMap::with_capacity(65_536);
     let mut rec = csv::ByteRecord::new();
 
@@ -429,12 +430,14 @@ pub fn ingest_gleif_golden_copy(
                 let resolved_nif = match ra_outcome {
                     NifParseOutcome::Accepted { nif, kind } => Some((nif, kind)),
                     NifParseOutcome::FilteredPersonal => {
+                        excluded_rgpd_leis.insert(lei_key);
                         stats.rows_filtered_rgpd += 1;
                         continue;
                     }
                     NifParseOutcome::InvalidOrNonPt => match parse_collective_nif(&raw_val_ra) {
                         NifParseOutcome::Accepted { nif, kind } => Some((nif, kind)),
                         NifParseOutcome::FilteredPersonal => {
+                            excluded_rgpd_leis.insert(lei_key);
                             stats.rows_filtered_rgpd += 1;
                             continue;
                         }
@@ -449,6 +452,7 @@ pub fn ingest_gleif_golden_copy(
                         .as_deref()
                         .is_some_and(|c| c.eq_ignore_ascii_case("SOLE_PROPRIETOR"))
                 {
+                    excluded_rgpd_leis.insert(lei_key);
                     stats.rows_filtered_rgpd += 1;
                     continue;
                 }
@@ -522,6 +526,16 @@ pub fn ingest_gleif_golden_copy(
                 pt_leis.insert(lei_key);
                 stats.rows_kept += 1;
             } else if rr_leis.contains(&lei_key) {
+                let entity_category = opt_clean_str(&rec, col_cat);
+                // Proteção RGPD: excluir também contrapartes estrangeiras ENI (SOLE_PROPRIETOR)
+                if entity_category
+                    .as_deref()
+                    .is_some_and(|c| c.eq_ignore_ascii_case("SOLE_PROPRIETOR"))
+                {
+                    excluded_rgpd_leis.insert(lei_key);
+                    stats.rows_filtered_rgpd += 1;
+                    continue;
+                }
                 let raw_name = opt_clean_str(&rec, Some(col_name)).unwrap_or_default();
                 let legal_name = redact_personal_nifs_in_text(&clean_entity_name(&raw_name));
                 let country = String::from_utf8_lossy(country_bytes).to_uppercase();
@@ -533,7 +547,7 @@ pub fn ingest_gleif_golden_copy(
                             country,
                             entity_status: opt_clean_str(&rec, col_ent_status),
                             registration_status: opt_clean_str(&rec, col_reg_status),
-                            entity_category: opt_clean_str(&rec, col_cat),
+                            entity_category,
                             legal_form_elf: opt_clean_str(&rec, col_elf),
                             legal_city: opt_clean_str(&rec, col_city)
                                 .map(|c| redact_personal_nifs_in_text(&c)),
@@ -543,12 +557,16 @@ pub fn ingest_gleif_golden_copy(
             }
         }
 
-        // Passo final em memória: grava apenas relações que envolvam LEIs PT e as respetivas
-        // contrapartes estrangeiras (~608 entidades).
+        // Passo final em memória: grava apenas relações que envolvam LEIs PT e cujos dois extremos
+        // sejam permitidos pelo filtro RGPD, bem como as respetivas contrapartes estrangeiras.
         let mut needed_foreign: HashSet<LeiKey> = HashSet::new();
         let mut kept_edges = Vec::new();
 
         for edge in raw_edges {
+            if excluded_rgpd_leis.contains(&edge.child) || excluded_rgpd_leis.contains(&edge.parent)
+            {
+                continue;
+            }
             let child_pt = pt_leis.contains(&edge.child);
             let parent_pt = pt_leis.contains(&edge.parent);
             if !child_pt && !parent_pt {
@@ -660,13 +678,17 @@ mod tests {
             // Mãe estrangeira (LU) ligada em RR -> deve ser preservada com is_pt=0
             "213800141HC4V3X8R172,\"PESTANA INTERNATIONAL HOLDINGS S.A.\",\"RUE 1\",LUXEMBOURG,LU-LU,LU,L-1000,B12345,GENERAL,8888,ACTIVE,2010-01-01T00:00:00Z,2017-01-01T00:00:00Z,2026-05-01T00:00:00Z,ISSUED\n",
             // Empresa estrangeira sem ligação a PT -> NÃO deve entrar no SQLite
-            "549300UNRELATEDDE001,\"UNRELATED GMBH\",\"STR 1\",BERLIN,DE-BE,DE,10115,HRB1,GENERAL,8888,ACTIVE,2010-01-01T00:00:00Z,2017-01-01T00:00:00Z,2026-05-01T00:00:00Z,ISSUED\n"
+            "549300UNRELATEDDE001,\"UNRELATED GMBH\",\"STR 1\",BERLIN,DE-BE,DE,10115,HRB1,GENERAL,8888,ACTIVE,2010-01-01T00:00:00Z,2017-01-01T00:00:00Z,2026-05-01T00:00:00Z,ISSUED\n",
+            // Contraparte estrangeira SOLE_PROPRIETOR ligada a PT -> deve ser excluída (entidade e relação)
+            "549300FOREIGNENI0009,\"HANS MULLER ENI\",\"STR 2\",MUNICH,DE-BY,DE,80331,HRB2,SOLE_PROPRIETOR,8888,ACTIVE,2015-01-01T00:00:00Z,2018-01-01T00:00:00Z,2026-05-01T00:00:00Z,ISSUED\n"
         );
         let rr_csv = concat!(
             "Relationship.StartNode.NodeID,Relationship.EndNode.NodeID,Relationship.RelationshipType,",
             "Relationship.RelationshipStatus,Relationship.Period.1.startDate,Relationship.Period.1.endDate,",
             "Relationship.Quantifiers.1.QuantifierAmount,Relationship.Quantifiers.1.QuantifierUnits,Registration.RegistrationStatus\n",
             "2138001DVMVYUP4PDJ22,213800141HC4V3X8R172,IS_DIRECTLY_CONSOLIDATED_BY,ACTIVE,2022-01-01T00:00:00Z,,100.0,PERCENTAGE,PUBLISHED\n",
+            "2138001DVMVYUP4PDJ22,213800PERSONALNIF002,IS_DIRECTLY_CONSOLIDATED_BY,ACTIVE,2022-01-01T00:00:00Z,,100.0,PERCENTAGE,PUBLISHED\n",
+            "2138001DVMVYUP4PDJ22,549300FOREIGNENI0009,IS_DIRECTLY_CONSOLIDATED_BY,ACTIVE,2022-01-01T00:00:00Z,,100.0,PERCENTAGE,PUBLISHED\n",
             "549300UNRELATEDDE001,213800141HC4V3X8R172,IS_DIRECTLY_CONSOLIDATED_BY,ACTIVE,2022-01-01T00:00:00Z,,100.0,PERCENTAGE,PUBLISHED\n"
         );
         let bic_csv = "LEI,BIC\n2138001DVMVYUP4PDJ22,IVISPTPLXXX\n";
@@ -684,7 +706,7 @@ mod tests {
 
         assert_eq!(stats.rows_total, 3);
         assert_eq!(stats.rows_kept, 1);
-        assert_eq!(stats.rows_filtered_rgpd, 2);
+        assert_eq!(stats.rows_filtered_rgpd, 3);
 
         // Apenas 2 entidades em gleif_entidades: a PT + a mãe LU (nunca a DE não relacionada)
         let total_gleif: i64 = conn

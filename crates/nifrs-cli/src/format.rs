@@ -778,12 +778,9 @@ fn print_gleif_group(grp: &GleifGroupInfo, max_items: usize) {
     print_nodes("Empresa-mãe direta", &grp.empresa_mae_direta);
     print_nodes("Empresa-mãe última", &grp.empresa_mae_ultima);
     if !grp.subsidiarias.is_empty() {
-        let heading = if grp.total_subsidiarias > grp.subsidiarias.len() as u64 {
-            format!(
-                "Subsidiárias ({} de {})",
-                grp.subsidiarias.len(),
-                grp.total_subsidiarias
-            )
+        let shown = grp.subsidiarias.len().min(max_items);
+        let heading = if grp.total_subsidiarias > shown as u64 {
+            format!("Subsidiárias ({shown} de {})", grp.total_subsidiarias)
         } else {
             format!("Subsidiárias ({})", grp.total_subsidiarias)
         };

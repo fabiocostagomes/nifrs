@@ -488,8 +488,19 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
              ORDER BY ac.ano DESC LIMIT 1),
             (SELECT g.legal_city FROM gleif_entidades g
              WHERE g.nif = entidades.nif AND g.is_pt = 1 AND g.legal_city IS NOT NULL AND g.legal_city != ''
-             ORDER BY CASE g.registration_status WHEN 'ISSUED' THEN 0 WHEN 'LAPSED' THEN 1 ELSE 2 END,
-                      COALESCE(g.last_update_date, '') DESC
+             ORDER BY
+                CASE g.registration_status
+                    WHEN 'ISSUED' THEN 0
+                    WHEN 'PENDING_TRANSFER' THEN 1
+                    WHEN 'LAPSED' THEN 2
+                    WHEN 'PENDING_ARCHIVAL' THEN 3
+                    WHEN 'RETIRED' THEN 4
+                    WHEN 'DUPLICATE' THEN 5
+                    WHEN 'ANNULLED' THEN 6
+                    ELSE 7
+                END,
+                CASE g.entity_status WHEN 'ACTIVE' THEN 0 ELSE 1 END,
+                COALESCE(g.last_update_date, '') DESC
              LIMIT 1),
             (SELECT f.cidade FROM eu_fts_grants f
              WHERE f.nif = entidades.nif AND f.cidade IS NOT NULL AND f.cidade != ''

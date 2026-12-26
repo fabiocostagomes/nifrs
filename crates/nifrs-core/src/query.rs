@@ -88,7 +88,7 @@ impl Database {
         let portal_base = self.load_base(&nif, limit)?;
         let subvencoes = self.load_subvencoes(&nif, limit)?;
         let beneficios_fiscais = self.load_beneficios_fiscais(&nif, limit)?;
-        let analise = self.load_analytics(&nif, 8)?;
+        let analise = self.load_analytics(&nif, 8, limit.max(20))?;
         let built_at: Option<String> = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
@@ -147,7 +147,7 @@ impl Database {
         };
 
         let top_n = top_n.clamp(1, 50);
-        let analise = self.load_analytics(&nif, top_n)?;
+        let analise = self.load_analytics(&nif, top_n, top_n.max(20))?;
         Ok(Some(EntityAnalyticsReport {
             nif,
             kind: EntityKind::from_db_str(&kind_str),
@@ -158,7 +158,12 @@ impl Database {
         }))
     }
 
-    fn load_analytics(&self, nif: &str, top_n: usize) -> Result<EntityAnalytics> {
+    fn load_analytics(
+        &self,
+        nif: &str,
+        top_n: usize,
+        max_group_children: usize,
+    ) -> Result<EntityAnalytics> {
         let fetch_n = top_n.max(3);
         let mut top_compradores_base =
             self.load_base_partners(nif, "adjudicatario", "adjudicante", fetch_n)?;
@@ -180,7 +185,7 @@ impl Database {
         top_fornecedores_base.truncate(top_n);
         let top_parceiros_consorcio = self.load_consortium_partners(nif, top_n)?;
         let top_concedentes_igf = self.load_igf_grantors(nif, top_n)?;
-        let grupo_economico = self.load_gleif_group(nif, top_n.max(20))?;
+        let grupo_economico = self.load_gleif_group(nif, max_group_children)?;
 
         Ok(EntityAnalytics {
             base_como_adjudicatario,
@@ -1431,7 +1436,8 @@ impl Database {
             |r| r.get(0),
         )?;
 
-        let mut stmt_down = self.conn.prepare(
+        // 1) Subsidiárias de consolidação (com limite independente)
+        let mut stmt_subs = self.conn.prepare(
             r#"
             SELECT r.child_lei, g.nif, COALESCE(e.nome_principal, g.legal_name, r.child_lei),
                    COALESCE(g.country, ''), g.entity_status, r.rel_type, r.ownership_pct, r.start_date
@@ -1439,18 +1445,19 @@ impl Database {
             LEFT JOIN gleif_entidades g ON g.lei = r.child_lei
             LEFT JOIN entidades e ON e.nif = g.nif
             WHERE r.parent_lei = ?1 AND r.rel_status = 'ACTIVE'
+              AND r.rel_type IN ('IS_DIRECTLY_CONSOLIDATED_BY', 'IS_ULTIMATELY_CONSOLIDATED_BY')
             ORDER BY CASE r.rel_type
                          WHEN 'IS_DIRECTLY_CONSOLIDATED_BY' THEN 0
-                         WHEN 'IS_ULTIMATELY_CONSOLIDATED_BY' THEN 1
-                         ELSE 2
+                         ELSE 1
                      END,
                      CASE WHEN g.country = 'PT' THEN 0 ELSE 1 END,
                      COALESCE(e.nome_principal, g.legal_name, r.child_lei) ASC
             LIMIT ?2
             "#,
         )?;
-        let down_rows = stmt_down
-            .query_map(params![&lei, (max_children * 2) as i64], |r| {
+        let sub_fetch_limit = max_children.saturating_mul(2).min(i64::MAX as usize) as i64;
+        let sub_rows = stmt_subs
+            .query_map(params![&lei, sub_fetch_limit], |r| {
                 let rel_type: String = r.get(5)?;
                 Ok(GleifRelationNode {
                     lei: r.get(0)?,
@@ -1468,15 +1475,51 @@ impl Database {
 
         let mut seen_sub = HashSet::new();
         let mut subsidiarias = Vec::new();
-        for node in down_rows {
-            if matches!(
-                node.rel_type.as_str(),
-                "IS_DIRECTLY_CONSOLIDATED_BY" | "IS_ULTIMATELY_CONSOLIDATED_BY"
-            ) {
-                if seen_sub.insert(node.lei.clone()) && subsidiarias.len() < max_children {
-                    subsidiarias.push(node);
+        for node in sub_rows {
+            if seen_sub.insert(node.lei.clone()) {
+                subsidiarias.push(node);
+                if subsidiarias.len() >= max_children {
+                    break;
                 }
-            } else if outras_relacoes.len() < max_children {
+            }
+        }
+
+        // 2) Outras relações a jusante (fundos geridos, subfundos, sucursais) com limite próprio
+        let mut stmt_other = self.conn.prepare(
+            r#"
+            SELECT r.child_lei, g.nif, COALESCE(e.nome_principal, g.legal_name, r.child_lei),
+                   COALESCE(g.country, ''), g.entity_status, r.rel_type, r.ownership_pct, r.start_date
+            FROM gleif_relacoes r
+            LEFT JOIN gleif_entidades g ON g.lei = r.child_lei
+            LEFT JOIN entidades e ON e.nif = g.nif
+            WHERE r.parent_lei = ?1 AND r.rel_status = 'ACTIVE'
+              AND r.rel_type NOT IN ('IS_DIRECTLY_CONSOLIDATED_BY', 'IS_ULTIMATELY_CONSOLIDATED_BY')
+            ORDER BY CASE WHEN g.country = 'PT' THEN 0 ELSE 1 END,
+                     COALESCE(e.nome_principal, g.legal_name, r.child_lei) ASC
+            LIMIT ?2
+            "#,
+        )?;
+        let other_rows = stmt_other
+            .query_map(
+                params![&lei, max_children.min(i64::MAX as usize) as i64],
+                |r| {
+                    let rel_type: String = r.get(5)?;
+                    Ok(GleifRelationNode {
+                        lei: r.get(0)?,
+                        nif: r.get(1)?,
+                        nome: r.get(2)?,
+                        pais: r.get(3)?,
+                        entity_status: r.get(4)?,
+                        rel_label_pt: gleif_rel_label_pt(&rel_type, false).to_string(),
+                        rel_type,
+                        ownership_pct: r.get(6)?,
+                        start_date: r.get(7)?,
+                    })
+                },
+            )?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for node in other_rows {
+            if outras_relacoes.len() < max_children {
                 outras_relacoes.push(node);
             }
         }
