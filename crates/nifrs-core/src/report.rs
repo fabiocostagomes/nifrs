@@ -131,6 +131,27 @@ fn render_markdown(p: &EntityProfile) -> String {
             );
         }
     }
+    if !p.prr.contratualizacao.is_empty() {
+        let total_contr: f64 = p
+            .prr
+            .contratualizacao
+            .iter()
+            .filter_map(|c| c.montante_contratualizado)
+            .sum();
+        let total_pago: f64 = p
+            .prr
+            .contratualizacao
+            .iter()
+            .filter_map(|c| c.valor_pago)
+            .sum();
+        let _ = writeln!(
+            out,
+            "| PRR (Contratualização) | {} | {} (pago: {}) |",
+            fmt_int(p.prr.contratualizacao.len() as u64),
+            fmt_eur(total_contr),
+            fmt_eur(total_pago),
+        );
+    }
     if p.pt2030.total_operacoes > 0 {
         let _ = writeln!(
             out,
@@ -194,6 +215,15 @@ fn render_markdown(p: &EntityProfile) -> String {
             fmt_eur(an.preco_base_total),
         );
     }
+    if p.portal_base.anuncios.total_anuncios > 0 {
+        let an = &p.portal_base.anuncios;
+        let _ = writeln!(
+            out,
+            "<tr><td>Portal BASE — Anúncios</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+            fmt_int(an.total_anuncios),
+            escape_html(&fmt_eur(an.preco_base_total)),
+        );
+    }
     if p.subvencoes.total_recebidas > 0 {
         let _ = writeln!(
             out,
@@ -222,6 +252,7 @@ fn render_markdown(p: &EntityProfile) -> String {
 
     // 3. Fundos Europeus & Nacionais
     if !p.prr.projetos.is_empty()
+        || !p.prr.contratualizacao.is_empty()
         || !p.pt2030.operacoes.is_empty()
         || !p.pt2020.operacoes.is_empty()
         || !p.eu_fts.registos.is_empty()
@@ -229,7 +260,7 @@ fn render_markdown(p: &EntityProfile) -> String {
         let _ = writeln!(out, "## 3. Fundos Europeus e Nacionais\n");
 
         if !p.prr.projetos.is_empty() {
-            let _ = writeln!(out, "### PRR — Recuperar Portugal\n");
+            let _ = writeln!(out, "### PRR — Recuperar Portugal (Projetos)\n");
             let _ = writeln!(
                 out,
                 "| Código | Papel | Projeto | Contratado (Entidade) | Pago (Entidade) |"
@@ -244,6 +275,29 @@ fn render_markdown(p: &EntityProfile) -> String {
                     escape_md_cell(pr.ds_projeto.as_deref().unwrap_or("-")),
                     fmt_eur(pr.entidade_valor_contratado.unwrap_or(0.0)),
                     fmt_eur(pr.entidade_valor_pago.unwrap_or(0.0)),
+                );
+            }
+            let _ = writeln!(out);
+        }
+
+        if !p.prr.contratualizacao.is_empty() {
+            let _ = writeln!(out, "### PRR — Contratualização\n");
+            let _ = writeln!(
+                out,
+                "| Código | Investimento | Contrato | Assinatura | Contratualizado | Pago | Estado |"
+            );
+            let _ = writeln!(out, "| :--- | :--- | :--- | :--- | ---: | ---: | :--- |");
+            for c in &p.prr.contratualizacao {
+                let _ = writeln!(
+                    out,
+                    "| `{}` | {} | {} | {} | {} | {} | {} |",
+                    escape_md_cell(c.cd_contrato.as_deref().unwrap_or("-")),
+                    escape_md_cell(c.cd_investimento.as_deref().unwrap_or("-")),
+                    escape_md_cell(c.ds_contrato.as_deref().unwrap_or("-")),
+                    escape_md_cell(c.dt_assinatura.as_deref().unwrap_or("-")),
+                    fmt_eur(c.montante_contratualizado.unwrap_or(0.0)),
+                    fmt_eur(c.valor_pago.unwrap_or(0.0)),
+                    escape_md_cell(c.estado.as_deref().unwrap_or("-")),
                 );
             }
             let _ = writeln!(out);
@@ -364,6 +418,28 @@ fn render_markdown(p: &EntityProfile) -> String {
                     dp,
                     dd,
                     escape_md_cell(m.fundamento.as_deref().unwrap_or("-")),
+                );
+            }
+            let _ = writeln!(out);
+        }
+        if !base.anuncios.registos.is_empty() {
+            let _ = writeln!(out, "### Anúncios Publicados (Entidade Adjudicante)\n");
+            let _ = writeln!(
+                out,
+                "| Anúncio | Data Pub. | Modelo | Preço Base | Limite Propostas | Descrição |"
+            );
+            let _ = writeln!(out, "| :--- | :--- | :--- | ---: | :--- | :--- |");
+            for an in &base.anuncios.registos {
+                let num_lbl = an.n_anuncio.as_deref().unwrap_or(&an.id_anuncio);
+                let _ = writeln!(
+                    out,
+                    "| `{}` | {} | {} | {} | {} | {} |",
+                    escape_md_cell(num_lbl),
+                    escape_md_cell(an.data_publicacao.as_deref().unwrap_or("-")),
+                    escape_md_cell(an.modelo_anuncio.as_deref().unwrap_or("-")),
+                    an.preco_base.map(fmt_eur).unwrap_or_else(|| "-".into()),
+                    escape_md_cell(an.data_limite_propostas.as_deref().unwrap_or("-")),
+                    escape_md_cell(an.descricao.as_deref().unwrap_or("-")),
                 );
             }
             let _ = writeln!(out);
@@ -984,6 +1060,27 @@ fn render_html(p: &EntityProfile) -> String {
             escape_html(&fmt_eur(r.valor_pago)),
         );
     }
+    if !p.prr.contratualizacao.is_empty() {
+        let total_contr: f64 = p
+            .prr
+            .contratualizacao
+            .iter()
+            .filter_map(|c| c.montante_contratualizado)
+            .sum();
+        let total_pago: f64 = p
+            .prr
+            .contratualizacao
+            .iter()
+            .filter_map(|c| c.valor_pago)
+            .sum();
+        let _ = writeln!(
+            out,
+            "<tr><td>PRR (Contratualização)</td><td class=\"num\">{}</td><td class=\"num\">{} <small>(pago: {})</small></td></tr>",
+            fmt_int(p.prr.contratualizacao.len() as u64),
+            escape_html(&fmt_eur(total_contr)),
+            escape_html(&fmt_eur(total_pago)),
+        );
+    }
     if p.pt2030.total_operacoes > 0 {
         let _ = writeln!(
             out,
@@ -1036,6 +1133,15 @@ fn render_html(p: &EntityProfile) -> String {
             m.delta_prazo_dias_total,
         );
     }
+    if p.portal_base.anuncios.total_anuncios > 0 {
+        let an = &p.portal_base.anuncios;
+        let _ = writeln!(
+            out,
+            "<tr><td>Portal BASE — Anúncios</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+            fmt_int(an.total_anuncios),
+            escape_html(&fmt_eur(an.preco_base_total)),
+        );
+    }
     if p.subvencoes.total_recebidas > 0 {
         let _ = writeln!(
             out,
@@ -1061,6 +1167,257 @@ fn render_html(p: &EntityProfile) -> String {
         );
     }
     let _ = writeln!(out, "</tbody></table></section>");
+
+    // Secções detalhadas de Fundos Europeus e Nacionais (paridade completa com Markdown)
+    if !p.prr.projetos.is_empty()
+        || !p.prr.contratualizacao.is_empty()
+        || !p.pt2030.operacoes.is_empty()
+        || !p.pt2020.operacoes.is_empty()
+        || !p.eu_fts.registos.is_empty()
+    {
+        let _ = writeln!(out, "<section><h2>Fundos Europeus e Nacionais</h2>");
+        if !p.prr.projetos.is_empty() {
+            let _ = writeln!(
+                out,
+                "<h3>PRR — Recuperar Portugal (Projetos)</h3><table><thead><tr><th>Código</th><th>Papel</th><th>Projeto</th><th class=\"num\">Contratado</th><th class=\"num\">Pago</th></tr></thead><tbody>"
+            );
+            for pr in &p.prr.projetos {
+                let _ = writeln!(
+                    out,
+                    "<tr><td class=\"mono\">{}</td><td>{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+                    escape_html(&pr.cd_projeto),
+                    escape_html(pr.papel_entidade.as_deref().unwrap_or("-")),
+                    escape_html(pr.ds_projeto.as_deref().unwrap_or("-")),
+                    escape_html(&fmt_eur(pr.entidade_valor_contratado.unwrap_or(0.0))),
+                    escape_html(&fmt_eur(pr.entidade_valor_pago.unwrap_or(0.0))),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        if !p.prr.contratualizacao.is_empty() {
+            let _ = writeln!(
+                out,
+                "<h3>PRR — Contratualização</h3><table><thead><tr><th>Código</th><th>Investimento</th><th>Contrato</th><th>Assinatura</th><th class=\"num\">Contratualizado</th><th class=\"num\">Pago</th><th>Estado</th></tr></thead><tbody>"
+            );
+            for c in &p.prr.contratualizacao {
+                let _ = writeln!(
+                    out,
+                    "<tr><td class=\"mono\">{}</td><td class=\"mono\">{}</td><td>{}</td><td class=\"mono\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td>{}</td></tr>",
+                    escape_html(c.cd_contrato.as_deref().unwrap_or("-")),
+                    escape_html(c.cd_investimento.as_deref().unwrap_or("-")),
+                    escape_html(c.ds_contrato.as_deref().unwrap_or("-")),
+                    escape_html(c.dt_assinatura.as_deref().unwrap_or("-")),
+                    escape_html(&fmt_eur(c.montante_contratualizado.unwrap_or(0.0))),
+                    escape_html(&fmt_eur(c.valor_pago.unwrap_or(0.0))),
+                    escape_html(c.estado.as_deref().unwrap_or("-")),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        if !p.pt2030.operacoes.is_empty() {
+            let _ = writeln!(
+                out,
+                "<h3>PT2030 — AD&amp;C</h3><table><thead><tr><th>Código</th><th>Operação</th><th>Papel</th><th class=\"num\">Fundo Aprovado</th><th>Estado</th></tr></thead><tbody>"
+            );
+            for op in &p.pt2030.operacoes {
+                let _ = writeln!(
+                    out,
+                    "<tr><td class=\"mono\">{}</td><td>{}</td><td>{}</td><td class=\"num\">{}</td><td>{}</td></tr>",
+                    escape_html(&op.codigo_operacao),
+                    escape_html(op.nome.as_deref().unwrap_or("-")),
+                    escape_html(op.papel.as_deref().unwrap_or("-")),
+                    escape_html(&fmt_eur(op.entidade_fundo_aprovado.unwrap_or(0.0))),
+                    escape_html(op.estado.as_deref().unwrap_or("-")),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        if !p.pt2020.operacoes.is_empty() {
+            let _ = writeln!(
+                out,
+                "<h3>PT2020 / MAR2020 — AD&amp;C</h3><table><thead><tr><th>Fonte</th><th>Código</th><th>Programa</th><th class=\"num\">Quota</th><th class=\"num\">Apoio Operação</th></tr></thead><tbody>"
+            );
+            for op in &p.pt2020.operacoes {
+                let _ = writeln!(
+                    out,
+                    "<tr><td>{}</td><td class=\"mono\">{}</td><td>{}</td><td class=\"num\">{:.0}%</td><td class=\"num\">{}</td></tr>",
+                    escape_html(&op.programa_fonte),
+                    escape_html(&op.codigo_operacao),
+                    escape_html(op.programa_operacional.as_deref().unwrap_or("-")),
+                    op.percentagem.unwrap_or(100.0),
+                    escape_html(&fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0))),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        if !p.eu_fts.registos.is_empty() {
+            let _ = writeln!(
+                out,
+                "<h3>Fundos UE Diretos — EU FTS (Comissão Europeia)</h3><table><thead><tr><th class=\"num\">Ano</th><th>Programa</th><th>Projeto / Assunto</th><th class=\"num\">Contratado</th><th class=\"num\">Consumido</th></tr></thead><tbody>"
+            );
+            for g in &p.eu_fts.registos {
+                let subj = g
+                    .acronimo
+                    .as_deref()
+                    .or(g.assunto.as_deref())
+                    .unwrap_or("-");
+                let _ = writeln!(
+                    out,
+                    "<tr><td class=\"num mono\">{}</td><td>{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+                    g.ano,
+                    escape_html(g.programa.as_deref().unwrap_or("-")),
+                    escape_html(subj),
+                    escape_html(&fmt_eur(
+                        g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0)
+                    )),
+                    escape_html(
+                        &g.montante_consumido
+                            .map(fmt_eur)
+                            .unwrap_or_else(|| "-".into())
+                    ),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        let _ = writeln!(out, "</section>");
+    }
+
+    // Secção detalhada Portal BASE (Contratos, Modificações e Anúncios)
+    let base = &p.portal_base;
+    if !base.como_adjudicatario.contratos.is_empty()
+        || !base.como_adjudicante.contratos.is_empty()
+        || !base.modificacoes.registos.is_empty()
+        || !base.anuncios.registos.is_empty()
+    {
+        let _ = writeln!(
+            out,
+            "<section><h2>Contratação Pública — Portal BASE (IMPIC)</h2>"
+        );
+        for (heading, items) in [
+            (
+                "Contratos como Adjudicatário (Fornecedor)",
+                &base.como_adjudicatario.contratos,
+            ),
+            (
+                "Contratos como Adjudicante (Comprador)",
+                &base.como_adjudicante.contratos,
+            ),
+        ] {
+            if items.is_empty() {
+                continue;
+            }
+            let _ = writeln!(
+                out,
+                "<h3>{}</h3><table><thead><tr><th>Contrato</th><th>Data</th><th>Procedimento</th><th class=\"num\">Preço</th><th>Objeto</th></tr></thead><tbody>",
+                heading
+            );
+            for c in items {
+                let _ = writeln!(
+                    out,
+                    "<tr><td class=\"mono\">#{}</td><td class=\"mono\">{}</td><td>{}</td><td class=\"num\">{}</td><td>{}</td></tr>",
+                    escape_html(&c.id_contrato),
+                    escape_html(c.data_celebracao.as_deref().unwrap_or("-")),
+                    escape_html(c.tipo_procedimento.as_deref().unwrap_or("-")),
+                    escape_html(&fmt_eur(c.preco_contratual.unwrap_or(0.0))),
+                    escape_html(c.objeto.as_deref().unwrap_or("-")),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        if !base.modificacoes.registos.is_empty() {
+            let _ = writeln!(
+                out,
+                "<h3>Modificações Contratuais</h3><table><thead><tr><th>Contrato</th><th>Data</th><th>Papel</th><th class=\"num\">Δ Preço</th><th class=\"num\">Δ Prazo</th><th>Fundamento</th></tr></thead><tbody>"
+            );
+            for m in &base.modificacoes.registos {
+                let dp = match (m.delta_preco, m.delta_preco_pct) {
+                    (Some(d), Some(pct)) => format!("{} ({pct:+.1}%)", fmt_eur_signed(d)),
+                    (Some(d), None) => fmt_eur_signed(d),
+                    _ => "-".into(),
+                };
+                let dd = m
+                    .delta_prazo_dias
+                    .map(|d| format!("{d:+}d"))
+                    .unwrap_or_else(|| "-".into());
+                let _ = writeln!(
+                    out,
+                    "<tr><td class=\"mono\">#{}</td><td class=\"mono\">{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td>{}</td></tr>",
+                    escape_html(&m.id_contrato),
+                    escape_html(m.data_modificacao.as_deref().unwrap_or("-")),
+                    escape_html(&m.papel),
+                    escape_html(&dp),
+                    escape_html(&dd),
+                    escape_html(m.fundamento.as_deref().unwrap_or("-")),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        if !base.anuncios.registos.is_empty() {
+            let _ = writeln!(
+                out,
+                "<h3>Anúncios Publicados (Entidade Adjudicante)</h3><table><thead><tr><th>Anúncio</th><th>Data Pub.</th><th>Modelo</th><th class=\"num\">Preço Base</th><th>Limite</th><th>Descrição</th></tr></thead><tbody>"
+            );
+            for an in &base.anuncios.registos {
+                let num_lbl = an.n_anuncio.as_deref().unwrap_or(&an.id_anuncio);
+                let _ = writeln!(
+                    out,
+                    "<tr><td class=\"mono\">{}</td><td class=\"mono\">{}</td><td>{}</td><td class=\"num\">{}</td><td class=\"mono\">{}</td><td>{}</td></tr>",
+                    escape_html(num_lbl),
+                    escape_html(an.data_publicacao.as_deref().unwrap_or("-")),
+                    escape_html(an.modelo_anuncio.as_deref().unwrap_or("-")),
+                    escape_html(&an.preco_base.map(fmt_eur).unwrap_or_else(|| "-".into())),
+                    escape_html(an.data_limite_propostas.as_deref().unwrap_or("-")),
+                    escape_html(an.descricao.as_deref().unwrap_or("-")),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        let _ = writeln!(out, "</section>");
+    }
+
+    // Secção detalhada Benefícios Fiscais AT & Subvenções IGF
+    if p.beneficios_fiscais.total_registos > 0 || !p.subvencoes.recebidas.is_empty() {
+        let _ = writeln!(
+            out,
+            "<section><h2>Benefícios Fiscais (AT) &amp; Subvenções (IGF)</h2>"
+        );
+        if !p.beneficios_fiscais.totais_por_imposto.is_empty() {
+            let _ = writeln!(
+                out,
+                "<h3>Benefícios Fiscais por Imposto (Total: {})</h3><table><thead><tr><th>Imposto</th><th class=\"num\">Registos</th><th class=\"num\">Valor Total</th></tr></thead><tbody>",
+                escape_html(&fmt_eur(p.beneficios_fiscais.valor_total)),
+            );
+            for i in &p.beneficios_fiscais.totais_por_imposto {
+                let _ = writeln!(
+                    out,
+                    "<tr><td class=\"mono\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+                    escape_html(&i.imposto),
+                    fmt_int(i.num_registos),
+                    escape_html(&fmt_eur(i.valor_total)),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        if !p.subvencoes.recebidas.is_empty() {
+            let _ = writeln!(
+                out,
+                "<h3>Subvenções &amp; Doações Recebidas (IGF)</h3><table><thead><tr><th class=\"num\">Ano</th><th>Tipo</th><th>Concedente</th><th class=\"num\">Valor</th><th>Finalidade</th></tr></thead><tbody>"
+            );
+            for s in &p.subvencoes.recebidas {
+                let _ = writeln!(
+                    out,
+                    "<tr><td class=\"num mono\">{}</td><td>{}</td><td>{}</td><td class=\"num\">{}</td><td>{}</td></tr>",
+                    s.ano,
+                    escape_html(&s.tipo),
+                    escape_html(s.contraparte_nome.as_deref().unwrap_or("-")),
+                    escape_html(&fmt_eur(s.valor.unwrap_or(0.0))),
+                    escape_html(s.finalidade.as_deref().unwrap_or("-")),
+                );
+            }
+            let _ = writeln!(out, "</tbody></table>");
+        }
+        let _ = writeln!(out, "</section>");
+    }
 
     // Finanças Municipais
     if let Some(fm) = &p.financas_municipais {
@@ -1415,7 +1772,11 @@ fn fmt_eur_signed(v: f64) -> String {
 }
 
 fn escape_md_cell(s: &str) -> String {
-    s.replace('|', "\\|").replace('\r', "").replace('\n', " ")
+    s.replace('\\', "\\\\")
+        .replace('|', "\\|")
+        .replace('`', "\\`")
+        .replace('\r', "")
+        .replace('\n', " ")
 }
 
 fn escape_html(s: &str) -> String {
@@ -1438,8 +1799,9 @@ mod tests {
     use super::*;
     use crate::nif::EntityKind;
     use crate::query::{
-        BeneficiosFiscaisSummary, DirectAwardThresholdCluster, EntityAnalytics, EuFtsSummary,
-        PortalBaseSummary, PrrSummary, Pt2020Summary, Pt2030Summary, SingleBidderStats,
+        BaseAnuncioItem, BaseAnunciosSummary, BeneficiosFiscaisSummary,
+        DirectAwardThresholdCluster, EntityAnalytics, EuFtsSummary, PortalBaseSummary,
+        PrrContratualizacaoItem, PrrSummary, Pt2020Summary, Pt2030Summary, SingleBidderStats,
         SubvencoesSummary,
     };
 
@@ -1460,9 +1822,46 @@ mod tests {
             financas_municipais: None,
             pt2030: Pt2030Summary::default(),
             pt2020: Pt2020Summary::default(),
-            prr: PrrSummary::default(),
+            prr: PrrSummary {
+                contratualizacao: vec![PrrContratualizacaoItem {
+                    cd_contrato: Some("C05-i01".into()),
+                    ds_contrato: Some("Agenda Verde PRR".into()),
+                    cd_investimento: Some("C05".into()),
+                    dt_assinatura: Some("2024-02-01".into()),
+                    montante_contratualizado: Some(500_000.0),
+                    valor_transferido: Some(300_000.0),
+                    valor_pago: Some(250_000.0),
+                    estado: Some("Em Execução".into()),
+                }],
+                ..Default::default()
+            },
             eu_fts: EuFtsSummary::default(),
-            portal_base: PortalBaseSummary::default(),
+            portal_base: PortalBaseSummary {
+                anuncios: BaseAnunciosSummary {
+                    total_anuncios: 1,
+                    preco_base_total: 120_000.0,
+                    registos: vec![BaseAnuncioItem {
+                        id_anuncio: "A1".into(),
+                        n_anuncio: Some("1234/2026".into()),
+                        ano: Some(2026),
+                        modelo_anuncio: Some("Concurso público".into()),
+                        tipo_ato: None,
+                        tipos_contrato: None,
+                        descricao: Some("Aquisição de servidores".into()),
+                        data_publicacao: Some("2026-03-01".into()),
+                        data_limite_propostas: Some("2026-03-31".into()),
+                        prazo_propostas: Some(30),
+                        preco_base: Some(120_000.0),
+                        cpv: None,
+                        acordo_quadro: None,
+                        criterio_ambiental: None,
+                        sistema_dinamico: None,
+                        url_dr: None,
+                        link_pecas: None,
+                    }],
+                },
+                ..Default::default()
+            },
             subvencoes: SubvencoesSummary::default(),
             beneficios_fiscais: BeneficiosFiscaisSummary::default(),
             analise: EntityAnalytics {
@@ -1496,6 +1895,10 @@ mod tests {
         assert!(md.contains("Indicadores Objetivos de Contratação Pública"));
         assert!(md.contains("48 000,00 €"));
         assert!(md.contains("Fornecedor X"));
+        assert!(md.contains("PRR — Contratualização"));
+        assert!(md.contains("Agenda Verde PRR"));
+        assert!(md.contains("Anúncios Publicados"));
+        assert!(md.contains("1234/2026"));
 
         let html = render_entity_report(&profile, ReportFormat::Html);
         assert!(!html.contains("<script>alert(1)</script>"));
@@ -1503,5 +1906,9 @@ mod tests {
         assert!(html.contains("@media print"));
         assert!(html.contains("Ajustes Diretos Sucessivos Acima do Limiar CCP"));
         assert!(html.contains("Concursos 1 concorrente (adjudicante)"));
+        assert!(html.contains("PRR — Contratualização"));
+        assert!(html.contains("Agenda Verde PRR"));
+        assert!(html.contains("Anúncios Publicados"));
+        assert!(html.contains("1234/2026"));
     }
 }

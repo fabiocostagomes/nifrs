@@ -3285,6 +3285,7 @@ impl Database {
         };
 
         // 4. Concentrações elevadas (>= 70% do valor num único parceiro, com >= 3 contratos).
+        // Compara a proporção bruta antes do arredondamento para evitar alertas espúrios (ex.: 69,96% -> 70,0%).
         let mut concentracoes_elevadas = Vec::new();
         for (papel, sig_opt, partners) in [
             ("adjudicatario", base_adj, top_compradores),
@@ -3292,18 +3293,21 @@ impl Database {
         ] {
             if let (Some(sig), Some(top1)) = (sig_opt, partners.first())
                 && sig.total_contratos >= 3
-                && let Some(quota) = top1.quota_valor_pct
-                && quota >= 70.0
+                && sig.valor_total > 0.005
             {
-                concentracoes_elevadas.push(ConcentrationAlert {
-                    papel_entidade: papel.to_string(),
-                    contraparte_nif: top1.nif.clone(),
-                    contraparte_nome: top1.nome.clone(),
-                    num_contratos_parceiro: top1.contagem,
-                    total_contratos_papel: sig.total_contratos,
-                    valor_parceiro: (top1.valor_total * 100.0).round() / 100.0,
-                    quota_valor_pct: quota,
-                });
+                let raw_ratio = top1.valor_total / sig.valor_total;
+                if raw_ratio >= 0.70 {
+                    let quota_display = round1((raw_ratio * 100.0).min(100.0));
+                    concentracoes_elevadas.push(ConcentrationAlert {
+                        papel_entidade: papel.to_string(),
+                        contraparte_nif: top1.nif.clone(),
+                        contraparte_nome: top1.nome.clone(),
+                        num_contratos_parceiro: top1.contagem,
+                        total_contratos_papel: sig.total_contratos,
+                        valor_parceiro: (top1.valor_total * 100.0).round() / 100.0,
+                        quota_valor_pct: quota_display,
+                    });
+                }
             }
         }
 
@@ -3695,6 +3699,21 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
 
+        let (pt2020_entidades, pt2020_quota_estimada_eur): (i64, f64) = self.conn.query_row(
+            &format!(
+                r#"
+                SELECT COUNT(DISTINCT b.nif),
+                       COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0)
+                FROM pt2020_beneficiarios b
+                LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
+                JOIN entidades e ON e.nif = b.nif
+                WHERE {where_sql}
+                "#
+            ),
+            [param_val],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
         let (eu_fts_entidades, eu_fts_contratado_eur): (i64, f64) = if self
             .table_exists("eu_fts_grants")?
         {
@@ -3747,7 +3766,7 @@ impl Database {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
 
-        // Top entidades da coorte ordenadas pelo volume económico acumulado (BASE adj + PRR BF + PT2030 + EU FTS + BF + IGF)
+        // Top entidades da coorte ordenadas pelo volume económico acumulado (BASE adj + PRR BF + PT2030 + PT2020/MAR2020 + EU FTS + BF + IGF)
         let eu_fts_cte = if self.table_exists("eu_fts_grants")? {
             "SELECT f.nif, SUM(COALESCE(f.montante_contratado, f.montante_estimado, 0.0)) AS v FROM eu_fts_grants f JOIN cohort c ON c.nif = f.nif GROUP BY f.nif"
         } else {
@@ -3774,6 +3793,14 @@ impl Database {
                 FROM pt2030_entidades p JOIN cohort c ON c.nif = p.nif
                 GROUP BY p.nif
             ),
+            pt20_t AS (
+                SELECT b.nif,
+                       SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0) AS v
+                FROM pt2020_beneficiarios b
+                LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
+                JOIN cohort c ON c.nif = b.nif
+                GROUP BY b.nif
+            ),
             fts_t AS ({eu_fts_cte}),
             bf_t AS ({bf_cte}),
             igf_t AS (
@@ -3785,6 +3812,7 @@ impl Database {
                    (COALESCE(b.tot_valor_adjudicatario, 0.0)
                     + COALESCE(prr_t.v, 0.0)
                     + COALESCE(pt30_t.v, 0.0)
+                    + COALESCE(pt20_t.v, 0.0)
                     + COALESCE(fts_t.v, 0.0)
                     + COALESCE(bf_t.v, 0.0)
                     + COALESCE(igf_t.v, 0.0)) AS score
@@ -3792,6 +3820,7 @@ impl Database {
             LEFT JOIN base_entidades_resumo b ON b.nif = c.nif
             LEFT JOIN prr_t ON prr_t.nif = c.nif
             LEFT JOIN pt30_t ON pt30_t.nif = c.nif
+            LEFT JOIN pt20_t ON pt20_t.nif = c.nif
             LEFT JOIN fts_t ON fts_t.nif = c.nif
             LEFT JOIN bf_t ON bf_t.nif = c.nif
             LEFT JOIN igf_t ON igf_t.nif = c.nif
@@ -3828,6 +3857,8 @@ impl Database {
                 prr_pago_eur,
                 pt2030_entidades: pt2030_entidades as u64,
                 pt2030_fundo_aprovado_eur,
+                pt2020_entidades: pt2020_entidades as u64,
+                pt2020_quota_estimada_eur,
                 eu_fts_entidades: eu_fts_entidades as u64,
                 eu_fts_contratado_eur,
                 bf_entidades: bf_entidades as u64,
@@ -5127,6 +5158,8 @@ pub struct CohortTotals {
     pub prr_pago_eur: f64,
     pub pt2030_entidades: u64,
     pub pt2030_fundo_aprovado_eur: f64,
+    pub pt2020_entidades: u64,
+    pub pt2020_quota_estimada_eur: f64,
     pub eu_fts_entidades: u64,
     pub eu_fts_contratado_eur: f64,
     pub bf_entidades: u64,
@@ -6092,6 +6125,45 @@ mod tests {
         assert_eq!(ind.concentracoes_elevadas.len(), 1);
         assert_eq!(ind.concentracoes_elevadas[0].contraparte_nif, "500391670");
         assert!(ind.concentracoes_elevadas[0].quota_valor_pct >= 70.0);
+
+        // Testa que 69,96% (que arredonda para 70,0%) NÃO dispara alerta de concentração (>= 70% bruto)
+        let conn2 = Connection::open_in_memory().unwrap();
+        init_schema(&conn2).unwrap();
+        register_sql_helpers(&conn2).unwrap();
+        conn2
+            .execute_batch(
+                r#"
+                INSERT INTO entidades (nif, kind, nome_principal, pais) VALUES
+                    ('500051070', 'pessoa_coletiva', 'COMPRADOR', 'Portugal'),
+                    ('500391670', 'pessoa_coletiva', 'PARCEIRO A', 'Portugal'),
+                    ('504615947', 'pessoa_coletiva', 'PARCEIRO B', 'Portugal');
+                INSERT INTO base_contratos (id_contrato, ano, tipo_procedimento, preco_contratual) VALUES
+                    ('C1', 2025, 'Consulta Prévia', 23320.0),
+                    ('C2', 2025, 'Consulta Prévia', 23320.0),
+                    ('C3', 2025, 'Consulta Prévia', 23320.0),
+                    ('C4', 2025, 'Consulta Prévia', 15020.0),
+                    ('C5', 2025, 'Consulta Prévia', 15020.0);
+                INSERT INTO base_contrato_partes (id_contrato, nif, papel) VALUES
+                    ('C1', '500051070', 'adjudicante'), ('C1', '500391670', 'adjudicatario'),
+                    ('C2', '500051070', 'adjudicante'), ('C2', '500391670', 'adjudicatario'),
+                    ('C3', '500051070', 'adjudicante'), ('C3', '500391670', 'adjudicatario'),
+                    ('C4', '500051070', 'adjudicante'), ('C4', '504615947', 'adjudicatario'),
+                    ('C5', '500051070', 'adjudicante'), ('C5', '504615947', 'adjudicatario');
+                "#,
+            )
+            .unwrap();
+        let db2 = Database {
+            conn: conn2,
+            path: ":memory:".into(),
+        };
+        let rep2 = db2.entity_analytics("500051070", 5).unwrap().unwrap();
+        assert!(
+            rep2.analise
+                .indicadores_contratacao
+                .as_ref()
+                .is_none_or(|i| i.concentracoes_elevadas.is_empty()),
+            "69.96% bruto não deve disparar alerta de concentração >= 70%"
+        );
     }
 
     #[test]
@@ -6114,6 +6186,10 @@ mod tests {
             VALUES
                 ('500391670', 'TECH ALPHA SA', 5, 5, 500000.0, 0, 0.0),
                 ('501373357', 'TECH BETA LDA', 2, 2, 120000.0, 0, 0.0);
+            INSERT INTO pt2020_operacoes (codigo_operacao, programa_fonte, apoio_aprovado)
+            VALUES ('POCI-01-TESTE', 'PT2020', 1000000.0);
+            INSERT INTO pt2020_beneficiarios (codigo_operacao, nif, percentagem, principal)
+            VALUES ('POCI-01-TESTE', '516010085', 80.0, 1);
             INSERT INTO bpstat_setor_benchmarks (
                 cae_cat_id, setor_nome, ano, num_empresas, margem_ebitda_pct, autonomia_financeira_pct
             ) VALUES
@@ -6147,7 +6223,11 @@ mod tests {
         assert_eq!(sec.totais.entidades_pme, 3);
         assert_eq!(sec.totais.entidades_startup, 1);
         assert!((sec.totais.base_adjudicatario_eur - 620_000.0).abs() < 1e-6);
-        assert_eq!(sec.top_entidades[0].nif, "500391670");
+        assert_eq!(sec.totais.pt2020_entidades, 1);
+        assert!((sec.totais.pt2020_quota_estimada_eur - 800_000.0).abs() < 1e-6);
+        // 516010085 tem 800k€ de PT2020 > 500k€ BASE de 500391670 -> deve ser #1!
+        assert_eq!(sec.top_entidades[0].nif, "516010085");
+        assert_eq!(sec.top_entidades[1].nif, "500391670");
         assert_eq!(
             sec.benchmark_setor.as_ref().map(|b| b.cae_cat_id.as_str()),
             Some("7584")

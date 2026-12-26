@@ -1006,11 +1006,13 @@ fn print_cohort_totals(t: &CohortTotals) {
         t.base_adjudicante_contratos,
     );
     println!(
-        "  Fundos:      PRR {} ({} ent.) | PT2030 {} ({} ent.) | EU FTS {} ({} ent.)",
+        "  Fundos:      PRR {} ({} ent.) | PT2030 {} ({} ent.) | PT2020 {} ({} ent.) | EU FTS {} ({} ent.)",
         fmt_eur(t.prr_contratado_eur),
         t.prr_entidades,
         fmt_eur(t.pt2030_fundo_aprovado_eur),
         t.pt2030_entidades,
+        fmt_eur(t.pt2020_quota_estimada_eur),
+        t.pt2020_entidades,
         fmt_eur(t.eu_fts_contratado_eur),
         t.eu_fts_entidades,
     );

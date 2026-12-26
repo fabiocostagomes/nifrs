@@ -1460,7 +1460,7 @@
     });
 
     function buildClientReportMarkdown(p) {
-      const lines = [`# ${p.nome_principal} (NIF ${p.nif})`, ""];
+      const lines = [`# ${p.nome_principal} (NIF ${p.nif}) — Resumo (Modo Demonstração)`, ""];
       lines.push(`- **Tipo:** ${p.kind || "-"}`);
       if (p.cae) lines.push(`- **CAE:** ${p.cae}`);
       if (p.sede) lines.push(`- **Sede:** ${p.sede}`);
@@ -1468,19 +1468,38 @@
       if (p.startup?.estatuto) lines.push(`- **Startup Portugal:** ${p.startup.estatuto}`);
       if (p.consignacao_irs) lines.push(`- **Consignação IRS/IVA:** último ano ${p.consignacao_irs.ultimo_ano}`);
       lines.push("", "## Resumo", "");
+      for (const r of (p.prr?.totais_por_papel || [])) {
+        lines.push(`- **PRR (${r.papel}):** ${eur(r.valor_contratado)} (${num(r.num_projetos)} proj. · pago ${eur(r.valor_pago)})`);
+      }
+      if (p.pt2030?.total_operacoes) lines.push(`- **PT2030:** ${eur(p.pt2030.entidade_fundo_aprovado_total)} (${num(p.pt2030.total_operacoes)} op.)`);
+      if (p.pt2020?.total_operacoes) lines.push(`- **PT2020 / MAR2020:** ${eur(p.pt2020.apoio_aprovado_proporcional_estimado)} (${num(p.pt2020.total_operacoes)} op.)`);
+      if (p.eu_fts?.total_registos) lines.push(`- **Fundos UE (EU FTS):** ${eur(p.eu_fts.montante_contratado_total)} (${num(p.eu_fts.total_registos)} reg.)`);
       if (p.portal_base?.resumo_historico) {
         const h = p.portal_base.resumo_historico;
         lines.push(`- **Portal BASE Adjudicatário:** ${eur(h.tot_valor_adjudicatario)} (${num(h.tot_adjudicatario)} contratos)`);
         lines.push(`- **Portal BASE Adjudicante:** ${eur(h.tot_valor_adjudicante)} (${num(h.tot_adjudicante)} contratos)`);
       }
-      if (p.pt2030?.total_operacoes) lines.push(`- **PT2030:** ${eur(p.pt2030.entidade_fundo_aprovado_total)} (${num(p.pt2030.total_operacoes)} op.)`);
-      if (p.eu_fts?.total_registos) lines.push(`- **Fundos UE (EU FTS):** ${eur(p.eu_fts.montante_contratado_total)} (${num(p.eu_fts.total_registos)} reg.)`);
+      if (p.subvencoes?.total_recebidas) lines.push(`- **Subvenções IGF (Recebidas):** ${eur(p.subvencoes.valor_total_recebido)} (${num(p.subvencoes.total_recebidas)} reg.)`);
       if (p.beneficios_fiscais?.total_registos) lines.push(`- **Benefícios Fiscais AT:** ${eur(p.beneficios_fiscais.valor_total)} (${num(p.beneficios_fiscais.total_registos)} reg.)`);
       if (p.financas_municipais?.ultimo) {
         const u = p.financas_municipais.ultimo;
         lines.push(`- **Finanças Municipais (${p.financas_municipais.ultimo_ano}):** Receitas ${eur(u.receitas_total_eur)} | Despesas ${eur(u.despesas_total_eur)}`);
       }
-      lines.push("", `*Gerado a partir da interface web nifrs (snapshot: ${p.built_at || "-"}).*`);
+      const ind = p.analise?.indicadores_contratacao;
+      if (ind && (ind.ajustes_diretos_acima_limiar?.length || ind.derrapagens_relevantes?.length || ind.concursos_concorrente_unico_adjudicante || ind.concursos_concorrente_unico_adjudicatario)) {
+        lines.push("", "## Indicadores Objetivos (Portal BASE)", "");
+        if (ind.concursos_concorrente_unico_adjudicante) {
+          const s = ind.concursos_concorrente_unico_adjudicante;
+          lines.push(`- **Concursos c/ 1 concorrente (adjudicante):** ${num(s.concursos_1_concorrente)}/${num(s.total_concursos_com_dados)} (${percent(s.pct_1_concorrente)})`);
+        }
+        if (ind.ajustes_diretos_acima_limiar?.length) {
+          lines.push(`- **Ajustes diretos sucessivos acima do limiar CCP:** ${num(ind.ajustes_diretos_acima_limiar.length)} par(es)`);
+        }
+        if (ind.derrapagens_relevantes?.length) {
+          lines.push(`- **Modificações c/ derrapagem relevante:** ${num(ind.derrapagens_relevantes.length)} contrato(s)`);
+        }
+      }
+      lines.push("", `*Resumo parcial gerado no modo demonstração da interface web nifrs (snapshot: ${p.built_at || "-"}). Para o dossiê integral, usa \`nifrs report ${p.nif}\` ou liga a \`nifrs serve\`.*`);
       return lines.join("\n");
     }
 
@@ -1493,7 +1512,7 @@
         return;
       }
       const md = buildClientReportMarkdown(p);
-      const htmlDoc = `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${esc(p.nome_principal)} (NIF ${esc(p.nif)})</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:28px auto;padding:0 20px;line-height:1.5;color:#111}pre{white-space:pre-wrap;font-family:inherit}button{padding:6px 12px;margin-bottom:16px}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Imprimir / Guardar PDF</button><pre>${esc(md)}</pre></body></html>`;
+      const htmlDoc = `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${esc(p.nome_principal)} (NIF ${esc(p.nif)}) — Resumo</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:28px auto;padding:0 20px;line-height:1.5;color:#111}pre{white-space:pre-wrap;font-family:inherit}button{padding:6px 12px;margin-bottom:16px}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Imprimir / Guardar PDF</button><pre>${esc(md)}</pre></body></html>`;
       const blobUrl = URL.createObjectURL(new Blob([htmlDoc], { type: "text/html;charset=utf-8" }));
       window.open(blobUrl, "_blank", "noopener,noreferrer");
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
@@ -1502,21 +1521,26 @@
     $("report-md").onclick = async () => {
       const p = state.profile;
       if (!p) return;
+      $("error").hidden = true;
       let md;
+      let filename = `nifrs-${p.nif}.md`;
       if (state.live) {
         try {
           const resp = await fetch(`${apiBase}/api/v1/entities/${encodeURIComponent(p.nif)}/report?format=md&limit=25`, { redirect: "error", credentials: "omit" });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
           md = await resp.text();
-        } catch {
-          md = buildClientReportMarkdown(p);
+        } catch (err) {
+          $("error").textContent = `Não foi possível obter o relatório completo da API local (${err.message || "erro de rede"}). Tenta novamente.`;
+          $("error").hidden = false;
+          return;
         }
       } else {
         md = buildClientReportMarkdown(p);
+        filename = `nifrs-${p.nif}-demo-resumo.md`;
       }
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
-      link.download = `nifrs-${p.nif}.md`;
+      link.download = filename;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     };
@@ -1844,6 +1868,7 @@
         ["Portal BASE (Adjudicante)", `${eur(t.base_adjudicante_eur)} (${num(t.base_adjudicante_contratos)} contr.)`],
         ["PRR (Benef. Final)", `${eur(t.prr_contratado_eur)} (${num(t.prr_entidades)} ent.)`],
         ["PT2030 (Fundo aprovado)", `${eur(t.pt2030_fundo_aprovado_eur)} (${num(t.pt2030_entidades)} ent.)`],
+        ["PT2020 / MAR2020 (Quota est.)", `${eur(t.pt2020_quota_estimada_eur)} (${num(t.pt2020_entidades)} ent.)`],
         ["Fundos UE (EU FTS)", `${eur(t.eu_fts_contratado_eur)} (${num(t.eu_fts_entidades)} ent.)`],
         ["Benefícios Fiscais (AT)", `${eur(t.bf_total_eur)} (${num(t.bf_entidades)} ent.)`],
         ["Subvenções IGF (Recebidas)", `${eur(t.igf_recebido_eur)} (${num(t.igf_entidades)} ent.)`]
@@ -1864,43 +1889,56 @@
         if (!state.live) {
           const profiles = Object.values(demo?.profiles || {});
           if (kind === "sector") {
+            const qDigits = rawQ.replace(/\D/g, "");
             const byDiv = new Map();
             for (const p of profiles) {
-              const div = (p.cae || "").slice(0, 2);
+              const cae = p.cae || "";
+              const div = cae.slice(0, 2);
               if (!div) continue;
+              if (qDigits && !cae.startsWith(qDigits)) continue;
               const cur = byDiv.get(div) || { cae_divisao: div, designacao: `CAE ${div} (demo)`, total_entidades: 0, entidades_pme: 0, base_adjudicatario_eur: 0 };
               cur.total_entidades++;
               if (p.pme) cur.entidades_pme++;
               cur.base_adjudicatario_eur += Number(p.portal_base?.resumo_historico?.tot_valor_adjudicatario || 0);
               byDiv.set(div, cur);
             }
-            const list = [...byDiv.values()].sort((a, b) => b.total_entidades - a.total_entidades);
+            const list = [...byDiv.values()]
+              .sort((a, b) => b.total_entidades - a.total_entidades)
+              .slice(0, top);
             $("agg-meta").textContent = "Modo demonstração (liga a `nifrs serve` para análise integral das 348k entidades)";
-            $("agg-body").innerHTML = table(
-              ["CAE", "Setor", "Entidades", "BASE Adjudicatário"],
-              list.map(s => [`<code>${esc(s.cae_divisao)}</code>`, esc(s.designacao), num(s.total_entidades), eur(s.base_adjudicatario_eur)]),
-              [2, 3],
-              "compact"
-            );
+            $("agg-body").innerHTML = list.length
+              ? table(
+                  ["CAE", "Setor", "Entidades", "BASE Adjudicatário"],
+                  list.map(s => [`<code>${esc(s.cae_divisao)}</code>`, esc(s.designacao), num(s.total_entidades), eur(s.base_adjudicatario_eur)]),
+                  [2, 3],
+                  "compact"
+                )
+              : empty("Nenhum setor encontrado nos perfis de demonstração para esse filtro.");
           } else {
+            const qNorm = normalize(rawQ);
             const bySede = new Map();
             for (const p of profiles) {
               if (!p.sede) continue;
               const k = normalize(p.sede);
+              if (qNorm && !k.includes(qNorm)) continue;
               const cur = bySede.get(k) || { sede: p.sede, total_entidades: 0, entidades_pme: 0, base_adjudicatario_eur: 0 };
               cur.total_entidades++;
               if (p.pme) cur.entidades_pme++;
               cur.base_adjudicatario_eur += Number(p.portal_base?.resumo_historico?.tot_valor_adjudicatario || 0);
               bySede.set(k, cur);
             }
-            const list = [...bySede.values()].sort((a, b) => b.total_entidades - a.total_entidades);
+            const list = [...bySede.values()]
+              .sort((a, b) => b.total_entidades - a.total_entidades)
+              .slice(0, top);
             $("agg-meta").textContent = "Modo demonstração (liga a `nifrs serve` para análise integral dos 308 concelhos)";
-            $("agg-body").innerHTML = table(
-              ["Concelho / Sede", "Entidades", "BASE Adjudicatário"],
-              list.map(r => [esc(r.sede), num(r.total_entidades), eur(r.base_adjudicatario_eur)]),
-              [1, 2],
-              "compact"
-            );
+            $("agg-body").innerHTML = list.length
+              ? table(
+                  ["Concelho / Sede", "Entidades", "BASE Adjudicatário"],
+                  list.map(r => [esc(r.sede), num(r.total_entidades), eur(r.base_adjudicatario_eur)]),
+                  [1, 2],
+                  "compact"
+                )
+              : empty("Nenhum concelho encontrado nos perfis de demonstração para esse filtro.");
           }
           return;
         }
