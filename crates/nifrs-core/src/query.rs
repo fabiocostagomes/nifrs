@@ -6436,13 +6436,20 @@ mod tests {
                     ('EX6', 2024, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 982.89, 0),
                     -- 2) Contrato com adjudicatário duplicado em base_contrato_partes + co-adjudicatário
                     ('DUP1', 2025, 'Concurso público', 'Aquisição de serviços', 10000.0, 0),
-                    -- 3) Frações de cêntimo:
+                    -- 3) Frações de cêntimo e sub-micro-euro:
                     --    2023: 10000.004 + 10000.004 = 20000.008 > 20000.0 (deve disparar alerta CCP)
                     --    2022: 19999.996 (< 20000.0, elegível) + 1.0 = 20000.996 > 20000.0 (deve disparar alerta CCP)
+                    --    2021: 10000.0000004 + 10000.0000004 = 20000.0000008 > 20000.0 (deve disparar alerta CCP)
+                    --    2020: 10000.0 + 10000.0 + 1e-25 > 20000.0 (resíduo sub-10^-18 deve disparar alerta CCP)
                     ('FR1', 2023, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 10000.004, 0),
                     ('FR2', 2023, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 10000.004, 0),
                     ('FR3', 2022, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 19999.996, 0),
-                    ('FR4', 2022, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 1.0, 0);
+                    ('FR4', 2022, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 1.0, 0),
+                    ('FR5', 2021, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 10000.0000004, 0),
+                    ('FR6', 2021, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 10000.0000004, 0),
+                    ('FR7', 2020, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 10000.0, 0),
+                    ('FR8', 2020, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 10000.0, 0),
+                    ('FR9', 2020, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 1e-25, 0);
 
                 INSERT INTO base_contrato_partes (id_contrato, nif, papel) VALUES
                     ('EX1', '500391670', 'adjudicatario'), ('EX1', '600000001', 'adjudicante'),
@@ -6459,7 +6466,12 @@ mod tests {
                     ('FR1', '501373357', 'adjudicatario'), ('FR1', '600000001', 'adjudicante'),
                     ('FR2', '501373357', 'adjudicatario'), ('FR2', '600000001', 'adjudicante'),
                     ('FR3', '501373357', 'adjudicatario'), ('FR3', '600000001', 'adjudicante'),
-                    ('FR4', '501373357', 'adjudicatario'), ('FR4', '600000001', 'adjudicante');
+                    ('FR4', '501373357', 'adjudicatario'), ('FR4', '600000001', 'adjudicante'),
+                    ('FR5', '501373357', 'adjudicatario'), ('FR5', '600000001', 'adjudicante'),
+                    ('FR6', '501373357', 'adjudicatario'), ('FR6', '600000001', 'adjudicante'),
+                    ('FR7', '501373357', 'adjudicatario'), ('FR7', '600000001', 'adjudicante'),
+                    ('FR8', '501373357', 'adjudicatario'), ('FR8', '600000001', 'adjudicante'),
+                    ('FR9', '501373357', 'adjudicatario'), ('FR9', '600000001', 'adjudicante');
 
                 -- 3) NIF órfão em subvencoes (valor 100 > entidade válida 50) + papel com espaços
                 INSERT INTO subvencoes (ano, tipo, nif_concedente, nif_beneficiario, valor) VALUES
@@ -6508,8 +6520,11 @@ mod tests {
             .unwrap_or(0);
         assert_eq!(ad_alerts, 0);
 
-        // Frações de cêntimo preservadas: 10000.004 + 10000.004 = 20000.008 (apresentado 20000.01)
-        // e 19999.996 (< 20000.0, elegível) + 1.0 = 20000.996 (apresentado 20001.00)
+        // Frações de cêntimo e sub-micro-euro preservadas:
+        // 2023: 10000.004 + 10000.004 = 20000.008 (apresentado 20000.01)
+        // 2022: 19999.996 (< 20000.0, elegível) + 1.0 = 20000.996 (apresentado 20001.00)
+        // 2021: 10000.0000004 + 10000.0000004 = 20000.0000008 (alerta mesmo abaixo do micro-euro)
+        // 2020: 10000.0 + 10000.0 + 1e-25 > 20000.0 (alerta preservando resíduo sub-10^-18)
         let prof_frac = db.lookup_nif("501373357", 10).unwrap().unwrap();
         let frac_alerts = &prof_frac
             .analise
@@ -6519,8 +6534,8 @@ mod tests {
             .ajustes_diretos_acima_limiar;
         assert_eq!(
             frac_alerts.len(),
-            2,
-            "ambos os clusters com frações de cêntimo devem alertar"
+            4,
+            "todos os 4 clusters com frações decimais acima do limiar devem alertar"
         );
         assert!(
             frac_alerts
@@ -6532,6 +6547,8 @@ mod tests {
                 .iter()
                 .any(|c| c.ano == 2022 && (c.valor_total - 20001.00).abs() < 1e-6)
         );
+        assert!(frac_alerts.iter().any(|c| c.ano == 2021));
+        assert!(frac_alerts.iter().any(|c| c.ano == 2020));
 
         // Ranking IGF com limit=1 e NIF órfão de maior valor deve devolver a entidade válida
         let rk_igf = db

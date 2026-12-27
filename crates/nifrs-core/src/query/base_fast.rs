@@ -117,6 +117,63 @@ fn contains_folded_pt(haystack: &str, needle_ascii_lower: &[u8]) -> bool {
         .any(|w| w == needle_ascii_lower)
 }
 
+const CCP_DECIMAL_PLACES: i32 = 18;
+const CCP_DECIMAL_SCALE: i128 = 1_000_000_000_000_000_000;
+
+/// Converte um `f64` positivo finito (`0 < v < 30_000`) na sua representação decimal mais curta
+/// exata em escala `10^18`, devolvendo `(unidades_1e18, tem_residuo_positivo_abaixo_1e_18)`.
+///
+/// Evita simultaneamente a deriva binária `f64` em somas exatas (ex.: `2364.78 + 16652.33 + 982.89
+/// == 20000.00`) e qualquer truncatura de frações de cêntimo ou sub-micro-euro (ex.: `10000.0000004`).
+fn f64_to_exact_decimal_1e18(v: f64) -> (i128, bool) {
+    use std::fmt::Write as _;
+
+    struct StackBuf {
+        buf: [u8; 40],
+        len: usize,
+    }
+    impl std::fmt::Write for StackBuf {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            let bytes = s.as_bytes();
+            let take = bytes.len().min(self.buf.len() - self.len);
+            self.buf[self.len..self.len + take].copy_from_slice(&bytes[..take]);
+            self.len += take;
+            Ok(())
+        }
+    }
+
+    let mut sb = StackBuf {
+        buf: [0u8; 40],
+        len: 0,
+    };
+    let _ = write!(&mut sb, "{v:e}");
+    let s = std::str::from_utf8(&sb.buf[..sb.len]).unwrap_or("0e0");
+    let Some((mantissa, exp_str)) = s.split_once('e') else {
+        return (0, false);
+    };
+    let exp: i32 = exp_str.parse().unwrap_or(0);
+
+    let mut total: i128 = 0;
+    let mut has_sub_unit = false;
+    let mut digit_idx: i32 = 0;
+    for b in mantissa.bytes() {
+        if !b.is_ascii_digit() {
+            continue;
+        }
+        let d = (b - b'0') as i128;
+        let power = exp - digit_idx + CCP_DECIMAL_PLACES;
+        if d != 0 {
+            if (0..=30).contains(&power) {
+                total = total.saturating_add(d * 10_i128.pow(power as u32));
+            } else if power < 0 {
+                has_sub_unit = true;
+            }
+        }
+        digit_idx += 1;
+    }
+    (total, has_sub_unit)
+}
+
 #[derive(Default)]
 struct ModContractAgg {
     num_mods: u64,
@@ -767,12 +824,12 @@ impl Database {
         struct SplitClusterAcc {
             count: u64,
             sum_eur: KahanSum,
-            sum_micro_eur: i128,
+            sum_exact_1e18: i128,
+            has_sub_unit: bool,
         }
-        // Acumulação por (papel, contraparte, ano, empreitada) em micro-euros inteiros (10^-6 EUR):
-        // elimina deriva binária f64 em somas exatas de cêntimos (ex.: 2364.78+16652.33+982.89 = 20000.00)
-        // preservando simultaneamente frações de cêntimo (ex.: 10000.004+10000.004 = 20000.008).
-        const CCP_MICRO_EUR_SCALE: f64 = 1_000_000.0;
+        // Acumulação por (papel, contraparte, ano, empreitada) em representação decimal exata 10^18:
+        // preserva integralmente toda a precisão decimal de `f64` (ex.: `10000.0000004`) sem
+        // deriva binária em somas exatas de cêntimos (ex.: `2364.78 + 16652.33 + 982.89 = 20000.00`).
         let mut split_clusters: HashMap<(u8, String, i64, bool), SplitClusterAcc> = HashMap::new();
 
         for (role_idx, (my_papel, partner_papel)) in [
@@ -856,7 +913,9 @@ impl Database {
                             .or_default();
                         entry.count += 1;
                         entry.sum_eur.add(info.preco);
-                        entry.sum_micro_eur += (info.preco * CCP_MICRO_EUR_SCALE).round() as i128;
+                        let (units, sub) = f64_to_exact_decimal_1e18(info.preco);
+                        entry.sum_exact_1e18 = entry.sum_exact_1e18.saturating_add(units);
+                        entry.has_sub_unit |= sub;
                     }
                 }
             }
@@ -904,16 +963,14 @@ impl Database {
                 .collect();
         }
 
-        // Prepara clusters de ajustes diretos acima do limiar CCP (comparação exata em micro-euros inteiros)
+        // Prepara clusters de ajustes diretos acima do limiar CCP (comparação decimal exata 10^18)
         let mut raw_clusters: Vec<(f64, u64, u8, String, i64, bool)> = split_clusters
             .into_iter()
             .filter_map(|((role_u8, pnif, ano, is_emp), acc)| {
-                let limiar_micro_eur: i128 = if is_emp {
-                    30_000_000_000
-                } else {
-                    20_000_000_000
-                };
-                if acc.count >= 2 && acc.sum_micro_eur > limiar_micro_eur {
+                let limiar_units: i128 = if is_emp { 30_000 } else { 20_000 } * CCP_DECIMAL_SCALE;
+                let exceeds = acc.sum_exact_1e18 > limiar_units
+                    || (acc.sum_exact_1e18 == limiar_units && acc.has_sub_unit);
+                if acc.count >= 2 && exceeds {
                     Some((acc.sum_eur.total(), acc.count, role_u8, pnif, ano, is_emp))
                 } else {
                     None
