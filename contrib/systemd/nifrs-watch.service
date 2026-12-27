@@ -1,0 +1,6 @@
+[Unit]
+Description=Entregar avisos locais pendentes do nifrs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env nifrs watch notify deliver

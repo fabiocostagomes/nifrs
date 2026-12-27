@@ -1,0 +1,9 @@
+[Unit]
+Description=Verificar diariamente os avisos pendentes do nifrs
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -38,4 +38,11 @@ jobs:
         run: |
           cargo build --locked --bin nifrs
           python3 -B scripts/check_update.py target/debug/nifrs target/debug/nifrs
-          python3 -B scripts/check_watch.py target/debug/nifrs
+
+      - name: Testar a sessão privada e os filtros no Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/nifrs-web" --ignore-scripts --no-audit --no-fund playwright@1.58.2
+          NODE_PATH="$RUNNER_TEMP/nifrs-web/node_modules" python3 -B scripts/check_watch.py target/debug/nifrs --web
+
+      - name: Verificar contagens e idempotência do acompanhamento
+        run: python3 -B scripts/benchmark_watch.py --binary target/debug/nifrs --runs 1 --sizes 100

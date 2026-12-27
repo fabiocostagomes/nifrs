@@ -201,6 +201,14 @@
 - [x] Disponibilizar [resumos por entidade e notificações locais opcionais](docs/acompanhamento.md).
 - [x] Consultar o histórico na Web em sessão privada de leitura e testar o isolamento face à API pública.
 
+## v0.14.1 — Entrega e recuperação de avisos
+
+- [x] [Separar a entrega dos avisos](docs/acompanhamento.md#entregar-avisos-sem-atualizar-a-base) da importação dos dados e testar a passagem de domingo para segunda-feira em UTC.
+- [x] Testar o envio aos serviços nativos de Linux, macOS e Windows.
+- [x] [Medir a sincronização e o resumo](docs/automacao.md#desempenho-do-acompanhamento) para 100, 1 000 e 10 000 entidades.
+- [x] Testar o histórico em Chrome, incluindo filtros e a abertura da ligação privada num separador já aberto.
+- [x] Interromper processos durante a escrita e a entrega, reabrir o histórico e verificar as alterações e os avisos pendentes.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.

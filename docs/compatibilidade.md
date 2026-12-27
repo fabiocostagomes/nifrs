@@ -26,3 +26,7 @@ python3 -B scripts/check_interfaces.py target/release/nifrs data/nifrs.sqlite "$
 O JSON de `changes` conserva os campos anteriores e acrescenta `kind`. Os tipos são `award`, `purchase`, `contract`, `contract_changed`, `amendment`, `indicator_added`, `indicator_changed`, `added` e `changed`. Os registos BASE antigos podem não distinguir o papel da entidade. Os novos incluem `adjudicatario` e `adjudicante` com valores 0 ou 1. Os identificadores de fonte dos indicadores públicos são `acss`, `cordis` e `ted`.
 
 `watch summary --json` devolve `days`, `total` e `groups`. Cada grupo contém `nif`, `name`, `source`, `kind` e `count`. O total independe do limite de `changes`. A consulta privada da Web é interna à aplicação e fica fora da especificação OpenAPI.
+
+## Avisos na v0.14.1
+
+`watch notify test --json` e `watch notify deliver --json` devolvem `sent` com um valor booleano. O primeiro envia um aviso de teste e o segundo só tenta entregar avisos pendentes elegíveis. Um valor falso com código de saída zero indica que nada estava pronto para entrega. Se o comando do sistema falhar, o processo termina com erro e mantém os avisos pendentes para nova tentativa. A sincronização de dados continua a sinalizar falhas de entrega em stderr sem invalidar os dados já registados.

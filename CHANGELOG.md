@@ -2,6 +2,13 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.14.1] — 2026-12-27
+
+- `nifrs watch notify deliver` entrega avisos pendentes sem abrir a base principal. O [temporizador local opcional](docs/acompanhamento.md#entregar-avisos-sem-atualizar-a-base) verifica a fila todos os dias às 09h UTC. Assim, um resumo de domingo pode ser entregue na segunda-feira, mesmo com atualizações semanais ou mensais.
+- `nifrs watch notify test` permite testar as notificações sem subscrever uma entidade. Em Windows, erros do PowerShell passam a sinalizar falhas de entrega.
+- O acompanhamento verifica numa só consulta quais as entidades que já viram a edição. A preparação do histórico local passa a ser atómica. A base principal mantém o esquema SQLite v11.
+- A ligação privada abre o histórico mesmo num separador que já tenha a interface aberta. Há testes automáticos em Chrome, de recuperação após interrupções e de desempenho com até 10 000 entidades.
+
 ## [0.14.0] — 2026-12-27
 
 O [acompanhamento de entidades](docs/acompanhamento.md) passa a incluir alertas locais e uma vista privada na Web. A base principal mantém o esquema SQLite v11.

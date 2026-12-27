@@ -32,14 +32,39 @@ As notificações começam desligadas. Escolhe um dos modos por base.
 | Comando | Quando recebes o aviso |
 |---|---|
 | `nifrs watch notify on` | Após cada sincronização com novidades pendentes |
-| `nifrs watch notify weekly` | Na primeira sincronização após o fim da semana UTC, se houver novidades de semanas concluídas |
+| `nifrs watch notify weekly` | Na primeira entrega ou sincronização após o fim da semana UTC, se houver novidades de semanas concluídas |
 | `nifrs watch notify off` | Desliga os avisos e descarta os envios pendentes |
 
-A semana começa à segunda-feira às 00h UTC. Se passarem várias semanas sem sincronizar, o próximo aviso junta os períodos completos. O resumo da CLI usa uma janela móvel de sete dias, pelo que pode abranger datas diferentes. Mudar de modo limpa os avisos pendentes e preserva o histórico.
+A semana começa à segunda-feira às 00h UTC. Se passarem várias semanas sem entregar avisos, o próximo aviso junta os períodos completos. O resumo da CLI usa uma janela móvel de sete dias, pelo que pode abranger datas diferentes. Mudar de modo limpa os avisos pendentes e preserva o histórico.
 
 O aviso mostra apenas as contagens de novidades e entidades. Usa `notify-send` em Linux, `osascript` em macOS e PowerShell em Windows. Se o comando falhar, o nifrs conserva o aviso para nova tentativa. A apresentação depende da sessão gráfica e das permissões do sistema.
 
-A seleção de um modo não instala um temporizador. A verificação ocorre ao executar `watch sync`, `watch summary`, `changes`, após `update` e ao construir uma nova edição com `build`. Podes agendar `nifrs watch sync` para verificar a base instalada sem descarregar dados.
+### Entregar avisos sem atualizar a base
+
+Usa `nifrs watch notify test` para enviar um aviso de teste ao sistema, mesmo com as notificações desligadas. O teste não altera as preferências, a lista ou a fila. A aceitação do pedido pelo sistema não garante que o aviso seja visível, por exemplo em modo de concentração.
+
+`nifrs watch notify deliver` verifica apenas o histórico local e entrega o que estiver pendente. Funciona mesmo se a base principal estiver temporariamente indisponível. Não descarrega dados, não subscreve entidades nem muda o modo de notificação. Se usares `--db`, indica o mesmo caminho que usaste para acompanhar as entidades.
+
+Ao executar `watch sync`, `watch summary`, `changes`, `update` ou ao construir uma nova edição com `build`, a sincronização continua a verificar os avisos. Se só atualizas a base ao domingo, a semana ainda está em curso nessa altura. Para receber o resumo na segunda-feira, agenda a entrega na tua sessão de utilizador.
+
+#### Linux com systemd
+
+O temporizador opcional tenta a entrega todos os dias às 09h UTC e recupera uma execução perdida quando volta a estar ativo. Na pasta do projeto, com o comando `nifrs` acessível no PATH do gestor systemd do utilizador, executa os comandos seguintes.
+
+```bash
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+install -d "$units"
+install -m 644 contrib/systemd/nifrs-watch.service contrib/systemd/nifrs-watch.timer "$units/"
+systemctl --user daemon-reload
+systemctl --user enable --now nifrs-watch.timer
+systemctl --user list-timers nifrs-watch.timer
+```
+
+Para parar as tentativas diárias, usa `systemctl --user disable --now nifrs-watch.timer`. Os temporizadores de publicação das bases são independentes. Em macOS ou Windows podes agendar o mesmo comando `nifrs watch notify deliver` na sessão do utilizador.
+
+#### Recuperar após uma interrupção
+
+Repete `nifrs watch sync` para voltar a comparar a edição instalada. A lista, as observações, as alterações e a fila são atualizadas na mesma transação. Conserva os ficheiros auxiliares SQLite junto do histórico para permitir a recuperação. Se o processo terminar depois de o sistema aceitar o aviso e antes de o nifrs confirmar a entrega no disco, o aviso pode repetir-se. A mudança continua a aparecer uma só vez no histórico.
 
 ## Histórico privado na Web
 

@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.14.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.14.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Preparar os indicadores públicos
 
@@ -91,7 +91,7 @@ A base compacta é atualizada ao domingo e a completa no primeiro domingo do mê
 
 Com `SYNC_LOCAL_DB=true`, cada execução confere o SHA-256 da base de publicação presente em disco e compara o diagnóstico de `nifrs doctor` com o manifesto. Isto também acontece quando as fontes não mudam. Procura no diário a mensagem `base verificada` com a variante, o número de entidades e o de fontes. Se a base de consulta for substituída, a cópia anterior só é descartada depois de conferir o SHA-256 da nova. A execução mensal preserva a escolha de quem usa a base compacta.
 
-Na variante selecionada, a sincronização local executa `nifrs watch sync` se existir um histórico, mesmo quando o SHA-256 da base se mantém. Assim pode entregar um [aviso semanal](acompanhamento.md#notificações-opcionais) pendente. Se usares apenas a execução mensal, a entrega pode abranger várias semanas. Uma falha do serviço gráfico não interrompe a publicação.
+Na variante selecionada, a sincronização local executa `nifrs watch sync` se existir um histórico, mesmo quando o SHA-256 da base se mantém. Assim pode entregar um [aviso semanal](acompanhamento.md#notificações-opcionais) pendente. Para evitar que uma execução semanal ou mensal atrase os avisos, podes instalar o [temporizador de entrega local](acompanhamento.md#entregar-avisos-sem-atualizar-a-base). Uma falha do serviço gráfico não interrompe a publicação.
 
 ## Comparar versões
 
@@ -118,6 +118,23 @@ Acrescenta `--full` aos dois comandos para medir a variante histórica. Confere 
 
 Na medição local de 27 de dezembro de 2026, num i5-4278U com 8 GB de RAM, a construção compacta com compressão passou de 261,2 s na v0.12.0 para 255,4 s na v0.12.1. O pico de memória residente passou de 2 220 MiB para 742 MiB. Foi uma execução por versão, com as mesmas 68 fontes em cache e 352 085 entidades. As contagens de cada fonte e o conteúdo das tabelas coincidiram, excluindo os instantes de construção e sincronização e a ordem física das linhas.
 
+### Desempenho do acompanhamento
+
+```bash
+python3 -B scripts/benchmark_watch.py --binary /caminho/para/nifrs-anterior > watch-anterior.json
+python3 -B scripts/benchmark_watch.py --binary target/release/nifrs > watch-atual.json
+```
+
+O ensaio cria bases temporárias com 100, 1 000 e 10 000 entidades fictícias e um contrato por entidade. Em cada edição altera todos os preços, sincroniza, repete a leitura sem mudar a edição e consulta o resumo completo em JSON. Verifica as contagens e o tipo de alteração. Inclui o arranque da CLI e exclui a preparação dos dados. Por omissão faz um aquecimento e cinco medições por dimensão. Ajusta `--sizes` e `--runs` para outros volumes. O tempo com dados reais pode variar conforme o número de contratos e fontes de cada entidade.
+
+Resultados locais de 27 de dezembro de 2026 num i5-4278U com 8 GB de RAM. Cada célula indica a mediana em milissegundos para a v0.14.0 e a v0.14.1, por esta ordem.
+
+| Entidades | Nova edição | Mesma edição | Resumo |
+|---:|---:|---:|---:|
+| 100 | 18,10 → 15,78 | 4,12 → 3,66 | 4,61 → 4,06 |
+| 1 000 | 136,71 → 134,22 | 7,68 → 3,95 | 11,55 → 7,53 |
+| 10 000 | 1 409,13 → 1 201,58 | 44,95 → 8,44 | 82,55 → 45,68 |
+
 ## Diagnóstico local
 
 `nifrs status` mostra a idade da base e de cada fonte. Na CLI, API e MCP, o JSON preserva os campos existentes e inclui `variant`, `schema_version`, `snapshot_age_days`, `source_age_days` e `warnings`. As idades são calculadas em dias de calendário. Uma data desconhecida fica a `null`. Há um aviso se a base compacta tiver mais de 14 dias ou a completa mais de 45. Os limites permitem uma execução semanal ou mensal em atraso.
@@ -128,7 +145,7 @@ Na medição local de 27 de dezembro de 2026, num i5-4278U com 8 GB de RAM, a co
 
 Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o executável instalado com o novo binário em sete repetições por consulta. O script simula uma atualização entre versões num servidor local descartável, incluindo erros de tamanho, SHA-256 e contagem de entidades. Valida ainda a formatação, Clippy, os testes, a integridade da base e a [compatibilidade das interfaces](compatibilidade.md). Guarda os dois relatórios em `target/benchmark-*` e termina com erro se houver regressões. Podes indicar `PREVIOUS_NIFRS`, `BENCH_DB` e `BENCH_RUNS`. Mantém as bases reais fora da CI pública.
 
-Podes passar caminhos de versões adicionais ao script. Cada executável cria uma base de teste isolada, atualizada pelo novo binário. O executável indicado por `PREVIOUS_NIFRS` serve de referência para os testes de desempenho. O teste `scripts/check_watch.py` verifica as alterações por NIF, os avisos simulados e a consulta privada em loopback. Aceita como segundo argumento um executável anterior com suporte a `watch` para ensaiar a migração. A CI usa duas bases sintéticas criadas com a compilação corrente e simula um erro temporário, uma interrupção a meio da transferência, um recurso inexistente e a falha persistente do servidor.
+Podes passar caminhos de versões adicionais ao script. Cada executável cria uma base de teste isolada, atualizada pelo novo binário. O executável indicado por `PREVIOUS_NIFRS` serve de referência para os testes de desempenho. O teste `scripts/check_watch.py` verifica as alterações por NIF, os avisos simulados e a consulta privada em loopback. Aceita como segundo argumento um executável anterior com suporte a `watch` para ensaiar a migração. A CI também executa a opção `--web` com Chrome e Playwright. Para repetir o ensaio localmente, disponibiliza o módulo Node `playwright` e o Chrome e define `NIFRS_CHECK_WEB=1` ao executar `check-release.sh`. A CI usa duas bases sintéticas criadas com a compilação corrente e simula um erro temporário, uma interrupção a meio da transferência, um recurso inexistente e a falha persistente do servidor.
 
 ```bash
 PREVIOUS_NIFRS=/caminho/0.13.1/nifrs ./scripts/check-release.sh /caminho/0.12.1/nifrs /caminho/0.11.1/nifrs

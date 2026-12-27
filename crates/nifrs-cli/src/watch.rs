@@ -24,12 +24,40 @@ pub enum Action {
     },
     /// Controla os avisos locais (por sincronização ou por semana UTC concluída)
     Notify {
-        #[arg(default_value = "status", value_parser = ["status", "off", "on", "weekly"])]
+        /// test envia um aviso de teste e deliver tenta entregar os avisos pendentes
+        #[arg(default_value = "status", value_parser = ["status", "off", "on", "weekly", "test", "deliver"])]
         mode: String,
     },
 }
 
 pub fn run(db_path: &Path, action: Action, as_json: bool) -> Result<()> {
+    if let Action::Notify { mode } = &action {
+        match mode.as_str() {
+            "test" => {
+                send_notice("Teste local de notificações do nifrs")?;
+                if as_json {
+                    println!("{}", json!({"sent":true}));
+                } else {
+                    println!("Aviso de teste enviado ao sistema.");
+                }
+                return Ok(());
+            }
+            "deliver" => {
+                let path = watch_path(db_path);
+                let sent = path.try_exists()?
+                    && WatchList::open(&path)?.deliver_pending(desktop_notice)?;
+                if as_json {
+                    println!("{}", json!({"sent":sent}));
+                } else if sent {
+                    println!("Aviso enviado ao sistema.");
+                } else {
+                    println!("Sem avisos a entregar agora.");
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
     let path = watch_path(db_path);
     if matches!(action, Action::List) && !path.exists() {
         println!(
@@ -97,7 +125,7 @@ pub fn run(db_path: &Path, action: Action, as_json: bool) -> Result<()> {
                 let description = match mode.as_str() {
                     "on" => "após cada sincronização com novidades",
                     "weekly" => {
-                        "resumo semanal na primeira sincronização após segunda-feira às 00h UTC"
+                        "resumo semanal na primeira entrega ou sincronização após segunda-feira às 00h UTC"
                     }
                     _ => "desligadas",
                 };
@@ -209,7 +237,10 @@ fn sync(list: &mut WatchList, path: &Path) -> Result<usize> {
 
 // Apenas contagens. Não passar dados das entidades a processos externos.
 fn desktop_notice(count: usize, entities: usize) -> Result<()> {
-    let message = format!("Novidades · {count}  |  Entidades · {entities}");
+    send_notice(&format!("Novidades · {count}  |  Entidades · {entities}"))
+}
+
+fn send_notice(message: &str) -> Result<()> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut cmd = Command::new("osascript");
@@ -227,10 +258,11 @@ fn desktop_notice(count: usize, entities: usize) -> Result<()> {
             "-NonInteractive",
             "-Command",
             &format!(
-                "Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop; \
-             $n = New-Object System.Windows.Forms.NotifyIcon; \
-             $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; \
-             $n.ShowBalloonTip(3000, 'nifrs', '{message}', 'Info'); Start-Sleep 3; $n.Dispose()"
+                "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Windows.Forms; \
+                 $n = New-Object System.Windows.Forms.NotifyIcon; try {{ \
+                 $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; \
+                 $n.ShowBalloonTip(3000, 'nifrs', '{message}', 'Info'); Start-Sleep 3 \
+                 }} finally {{ $n.Dispose() }}"
             ),
         ]);
         cmd
@@ -238,7 +270,7 @@ fn desktop_notice(count: usize, entities: usize) -> Result<()> {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let mut command = {
         let mut cmd = Command::new("notify-send");
-        cmd.args(["--app-name=nifrs", "nifrs", &message]);
+        cmd.args(["--app-name=nifrs", "nifrs", message]);
         cmd
     };
     let mut child = command

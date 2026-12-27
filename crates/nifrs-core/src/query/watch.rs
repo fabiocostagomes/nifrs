@@ -82,6 +82,17 @@ fn since(days: u32) -> Result<String> {
 
 pub struct WatchList(Connection);
 
+const WATCH_SCHEMA: u32 = 1;
+
+fn check_schema(db: &Database) -> Result<()> {
+    if db.schema_version()?.unwrap_or(0) < 11 {
+        return Err(NifrsError::Other(
+            "O acompanhamento requer uma base v11 ou posterior".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl WatchList {
     /// A consulta pela Web nunca cria nem migra o histórico.
     pub fn open_readonly(path: &Path) -> Result<Self> {
@@ -114,15 +125,19 @@ impl WatchList {
                 return Err(e.into());
             }
         }
-        let conn = Connection::open_with_flags(
+        let mut conn = Connection::open_with_flags(
             path,
             OpenFlags::default() | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(15))?;
-        let application: i64 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
+        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;")?;
+        // A migração e a identificação do ficheiro têm de sobreviver juntas a
+        // uma interrupção. Só a primeira abertura altera o esquema privado.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let application: i64 = tx.query_row("PRAGMA application_id", [], |r| r.get(0))?;
         if application != 0x4E465257
             && (application != 0
-                || conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
+                || tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
                     r.get::<_, bool>(0)
                 })?)
         {
@@ -130,40 +145,46 @@ impl WatchList {
                 "O ficheiro de histórico já pertence a outra aplicação".into(),
             ));
         }
-        conn.execute_batch(
-            "
-            PRAGMA application_id=0x4E465257;
-            PRAGMA foreign_keys=ON;
-            PRAGMA secure_delete=ON;
-            CREATE TABLE IF NOT EXISTS watched(
-                nif TEXT PRIMARY KEY, name TEXT NOT NULL, since TEXT NOT NULL, snapshot TEXT
-            );
-            CREATE TABLE IF NOT EXISTS observed(
-                nif TEXT NOT NULL REFERENCES watched ON DELETE CASCADE,
-                source TEXT NOT NULL, item TEXT NOT NULL, payload TEXT NOT NULL,
-                PRIMARY KEY(nif,source,item)
-            ) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS changes(
-                id INTEGER PRIMARY KEY,nif TEXT NOT NULL REFERENCES watched ON DELETE CASCADE,
-                source TEXT NOT NULL,item TEXT NOT NULL,detected_at TEXT NOT NULL,
-                snapshot TEXT,previous TEXT,current TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS changes_by_nif ON changes(nif,id);
-            CREATE INDEX IF NOT EXISTS changes_by_date ON changes(detected_at);
-            CREATE TABLE IF NOT EXISTS indicator_baselines(
-                nif TEXT PRIMARY KEY REFERENCES watched ON DELETE CASCADE
-            );
-            CREATE TABLE IF NOT EXISTS notification_settings(
-                id INTEGER PRIMARY KEY CHECK(id=1), mode TEXT NOT NULL CHECK(mode IN ('on','weekly','off'))
-            );
-            CREATE TABLE IF NOT EXISTS notification_queue(
-                change_id INTEGER PRIMARY KEY REFERENCES changes(id) ON DELETE CASCADE
-            );
-            CREATE TRIGGER IF NOT EXISTS enqueue_change AFTER INSERT ON changes
-                WHEN EXISTS(SELECT 1 FROM notification_settings WHERE mode!='off')
-                BEGIN INSERT INTO notification_queue VALUES(NEW.id); END;
-        ",
-        )?;
+        let version: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version > WATCH_SCHEMA || (application == 0 && version != 0) {
+            return Err(NifrsError::Other("Versão do histórico incompatível".into()));
+        }
+        if version == 0 {
+            tx.execute_batch(
+                "
+                PRAGMA application_id=0x4E465257;
+                CREATE TABLE IF NOT EXISTS watched(
+                    nif TEXT PRIMARY KEY, name TEXT NOT NULL, since TEXT NOT NULL, snapshot TEXT
+                );
+                CREATE TABLE IF NOT EXISTS observed(
+                    nif TEXT NOT NULL REFERENCES watched ON DELETE CASCADE,
+                    source TEXT NOT NULL, item TEXT NOT NULL, payload TEXT NOT NULL,
+                    PRIMARY KEY(nif,source,item)
+                ) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS changes(
+                    id INTEGER PRIMARY KEY,nif TEXT NOT NULL REFERENCES watched ON DELETE CASCADE,
+                    source TEXT NOT NULL,item TEXT NOT NULL,detected_at TEXT NOT NULL,
+                    snapshot TEXT,previous TEXT,current TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS changes_by_nif ON changes(nif,id);
+                CREATE INDEX IF NOT EXISTS changes_by_date ON changes(detected_at);
+                CREATE TABLE IF NOT EXISTS indicator_baselines(
+                    nif TEXT PRIMARY KEY REFERENCES watched ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS notification_settings(
+                    id INTEGER PRIMARY KEY CHECK(id=1), mode TEXT NOT NULL CHECK(mode IN ('on','weekly','off'))
+                );
+                CREATE TABLE IF NOT EXISTS notification_queue(
+                    change_id INTEGER PRIMARY KEY REFERENCES changes(id) ON DELETE CASCADE
+                );
+                CREATE TRIGGER IF NOT EXISTS enqueue_change AFTER INSERT ON changes
+                    WHEN EXISTS(SELECT 1 FROM notification_settings WHERE mode!='off')
+                    BEGIN INSERT INTO notification_queue VALUES(NEW.id); END;
+            ",
+            )?;
+            tx.pragma_update(None, "user_version", WATCH_SCHEMA)?;
+        }
+        tx.commit()?;
         Ok(Self(conn))
     }
 
@@ -197,6 +218,14 @@ impl WatchList {
         &mut self,
         send: impl FnOnce(usize, usize) -> Result<()>,
     ) -> Result<bool> {
+        self.deliver_at(Utc::now().date_naive(), send)
+    }
+
+    fn deliver_at(
+        &mut self,
+        today: chrono::NaiveDate,
+        send: impl FnOnce(usize, usize) -> Result<()>,
+    ) -> Result<bool> {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -206,7 +235,6 @@ impl WatchList {
         let cutoff = match mode.as_deref() {
             Some("on") => None,
             Some("weekly") => {
-                let today = Utc::now().date_naive();
                 let monday =
                     today - chrono::Duration::days(today.weekday().num_days_from_monday().into());
                 Some(format!("{monday}T00:00:00Z"))
@@ -225,8 +253,8 @@ impl WatchList {
         }
         send(count, entities)?;
         tx.execute(
-            "DELETE FROM notification_queue WHERE ?1 IS NULL OR change_id IN
-                    (SELECT id FROM changes WHERE detected_at<?1)",
+            "DELETE FROM notification_queue WHERE ?1 IS NULL OR
+                    (SELECT detected_at FROM changes WHERE id=change_id)<?1",
             [&cutoff],
         )?;
         tx.commit()?;
@@ -262,6 +290,7 @@ impl WatchList {
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let _read = db.read_snapshot()?;
+        check_schema(db)?;
         let name = entity_name(db, &id)?
             .ok_or_else(|| NifrsError::Other("NIF ausente da base atual".into()))?;
         let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
@@ -283,36 +312,45 @@ impl WatchList {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let _read = db.read_snapshot()?;
         let stamp = db.built_at()?;
+        let parsed = stamp
+            .as_deref()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
         let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+        // Filtrar a edição já vista numa consulta, sem uma ida ao SQLite por NIF.
+        // Uma data ausente ou ambígua obriga a comparar as observações.
+        let rows = {
+            let mut query = tx.prepare(
+                "SELECT nif,snapshot,(?2 AND b.nif IS NULL) AS needs_baseline
+                 FROM watched LEFT JOIN indicator_baselines b USING(nif)
+                 WHERE ?1 IS NULL OR snapshot IS NOT ?1 OR needs_baseline
+                 ORDER BY nif",
+            )?;
+            query
+                .query_map(
+                    params![parsed.and(stamp.as_deref()), db.caps.has_public_indicators],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, Option<String>>(1)?,
+                            r.get::<_, bool>(2)?,
+                        ))
+                    },
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
         let mut total = 0;
-        {
-            let mut query = tx.prepare("SELECT nif,snapshot FROM watched ORDER BY nif")?;
-            let rows = query
-                .query_map([], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            drop(query);
-            for (id, previous) in rows {
-                if let (Some(a), Some(b)) = (&previous, &stamp)
-                    && let (Ok(a), Ok(b)) = (
-                        chrono::DateTime::parse_from_rfc3339(a),
-                        chrono::DateTime::parse_from_rfc3339(b),
-                    )
-                    && (a > b
-                        || (a == b
-                            && (!db.caps.has_public_indicators
-                                || tx.query_row(
-                                    "SELECT EXISTS(SELECT 1 FROM indicator_baselines WHERE nif=?1)",
-                                    [&id],
-                                    |r| r.get::<_, bool>(0),
-                                )?)))
-                {
-                    continue;
-                }
-                if let Some(name) = entity_name(db, &id)? {
-                    total += observe(&tx, db, &id, &name, &now, stamp.as_deref(), true)?;
-                }
+        if !rows.is_empty() {
+            check_schema(db)?;
+        }
+        for (id, previous, needs_baseline) in rows {
+            if let (Some(a), Some(b)) = (previous.as_deref(), parsed)
+                && let Ok(a) = chrono::DateTime::parse_from_rfc3339(a)
+                && (a > b || (a == b && !needs_baseline))
+            {
+                continue;
+            }
+            if let Some(name) = entity_name(db, &id)? {
+                total += observe(&tx, db, &id, &name, &now, stamp.as_deref(), true)?;
             }
         }
         tx.commit()?;
@@ -400,11 +438,8 @@ impl WatchList {
 fn entity_name(db: &Database, id: &str) -> Result<Option<String>> {
     Ok(db
         .conn
-        .query_row(
-            "SELECT nome_principal FROM entidades WHERE nif=?1",
-            [id],
-            |r| r.get::<_, String>(0),
-        )
+        .prepare_cached("SELECT nome_principal FROM entidades WHERE nif=?1")?
+        .query_row([id], |r| r.get::<_, String>(0))
         .optional()?
         .map(|s| redact_personal_nifs_in_text(&s)))
 }
@@ -418,11 +453,6 @@ fn observe(
     stamp: Option<&str>,
     notify: bool,
 ) -> Result<usize> {
-    if db.schema_version()?.unwrap_or(0) < 11 {
-        return Err(NifrsError::Other(
-            "O acompanhamento requer uma base v11 ou posterior".into(),
-        ));
-    }
     let mut count = 0;
     let mut lookup =
         tx.prepare_cached("SELECT payload FROM observed WHERE nif=?1 AND source=?2 AND item=?3")?;
@@ -437,7 +467,10 @@ fn observe(
         &[]
     };
     let first = !indicators.is_empty()
-        && tx.execute("INSERT OR IGNORE INTO indicator_baselines VALUES(?1)", [id])? > 0;
+        && tx
+            .prepare_cached("INSERT OR IGNORE INTO indicator_baselines VALUES(?1)")?
+            .execute([id])?
+            > 0;
     for &(source, sql) in QUERIES.iter().chain(indicators) {
         let baseline = first && indicators.iter().any(|&(s, _)| s == source);
         let mut stmt = db.conn.prepare_cached(sql)?;
@@ -468,10 +501,8 @@ fn observe(
             save.execute(params![id, source, key, current])?;
         }
     }
-    tx.execute(
-        "UPDATE watched SET name=?2,snapshot=?3 WHERE nif=?1",
-        params![id, name, stamp],
-    )?;
+    tx.prepare_cached("UPDATE watched SET name=?2,snapshot=?3 WHERE nif=?1")?
+        .execute(params![id, name, stamp])?;
     Ok(count)
 }
 // A inclusão dos papéis no resumo de um contrato antigo não é uma alteração.
@@ -719,5 +750,137 @@ mod tests {
         change(&mut list, 6);
         list.remove(ID).unwrap();
         assert!(!list.deliver_pending(|_, _| panic!()).unwrap());
+    }
+
+    #[test]
+    fn weekly_delivery_respects_monday_and_year_boundary() {
+        let mut list = WatchList::open(Path::new(":memory:")).unwrap();
+        list.add(&fixture(), ID).unwrap();
+        list.set_notifications("weekly").unwrap();
+        list.0
+            .execute_batch(
+                "
+            INSERT INTO changes(nif,source,item,detected_at,current) VALUES
+            ('506811913','base','A','2027-01-03T23:59:59Z','[]'),
+            ('506811913','base','B','2027-01-04T00:00:00Z','[]');
+        ",
+            )
+            .unwrap();
+        let day = |d| chrono::NaiveDate::from_ymd_opt(2027, 1, d).unwrap();
+        let one = |n, e| {
+            assert_eq!((n, e), (1, 1));
+            Ok(())
+        };
+        assert!(!list.deliver_at(day(3), |_, _| panic!()).unwrap());
+        assert!(list.deliver_at(day(4), one).unwrap());
+        assert!(!list.deliver_at(day(5), |_, _| panic!()).unwrap());
+        assert!(list.deliver_at(day(11), one).unwrap());
+    }
+
+    #[test]
+    fn equivalent_dates_are_skipped_and_missing_dates_compared() {
+        let db = fixture();
+        let mut list = WatchList::open(Path::new(":memory:")).unwrap();
+        list.add(&db, ID).unwrap();
+        db.conn
+            .execute_batch(
+                "UPDATE meta SET value='2026-01-01T11:00:00+01:00' WHERE key='built_at';
+            UPDATE entidades SET nome_principal='B'",
+            )
+            .unwrap();
+        assert_eq!(list.sync(&db).unwrap(), 0);
+        db.conn
+            .execute("DELETE FROM meta WHERE key='built_at'", [])
+            .unwrap();
+        assert_eq!(list.sync(&db).unwrap(), 1);
+        db.conn
+            .execute("UPDATE entidades SET nome_principal='C'", [])
+            .unwrap();
+        assert_eq!(list.sync(&db).unwrap(), 1);
+    }
+
+    #[test]
+    fn interrupted_sync_and_delivery_can_be_retried() {
+        use std::process::{Command, exit};
+        const CHILD: &str = "NIFRS_WATCH_INTERRUPTION_FIXTURE";
+        let db = fixture();
+        let advance = || {
+            db.conn.execute_batch("
+            UPDATE meta SET value='2026-01-02T10:00:00Z' WHERE key='built_at';
+            UPDATE base_contratos SET preco_contratual=99;
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<500)
+            INSERT INTO base_contratos(id_contrato,ano) SELECT 'X'||i,2026 FROM n;
+            INSERT INTO base_contrato_partes(id_contrato,nif,papel)
+            SELECT id_contrato,'506811913','adjudicatario' FROM base_contratos WHERE id_contrato LIKE 'X%';
+        ").unwrap()
+        };
+        if let Some(path) = std::env::var_os(CHILD) {
+            let mut list = WatchList::open(Path::new(&path)).unwrap();
+            if std::env::var_os("NIFRS_TEST_DELIVERY").is_some() {
+                list.deliver_pending(|_, _| exit(87)).unwrap();
+            } else {
+                advance();
+                // Forçar a escrita de páginas e sair antes do COMMIT, sem Drop.
+                list.0
+                    .create_scalar_function(
+                        "stop_sync",
+                        0,
+                        rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+                        |_| -> rusqlite::Result<i64> { exit(86) },
+                    )
+                    .unwrap();
+                list.0.execute_batch("PRAGMA cache_size=2;
+                    CREATE TEMP TRIGGER stop_sync AFTER UPDATE ON watched BEGIN SELECT stop_sync(); END;").unwrap();
+                list.sync(&db).unwrap();
+            }
+            panic!("Não foi atingido o ponto de interrupção");
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "nifrs-watch-{}-{}",
+            std::process::id(),
+            Utc::now().timestamp_micros()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("watch.sqlite");
+        let interrupt = |delivery| {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args([
+                "--exact",
+                "query::watch::tests::interrupted_sync_and_delivery_can_be_retried",
+            ])
+            .env(CHILD, &path);
+            if delivery {
+                cmd.env("NIFRS_TEST_DELIVERY", "1");
+            }
+            assert_eq!(
+                cmd.status().unwrap().code(),
+                Some(if delivery { 87 } else { 86 })
+            );
+        };
+        let mut list = WatchList::open(&path).unwrap();
+        list.add(&db, ID).unwrap();
+        list.set_notifications("on").unwrap();
+        drop(list);
+        interrupt(false);
+        let mut list = WatchList::open(&path).unwrap();
+        assert_eq!(list.summary(None, 7).unwrap().total, 0);
+        assert!(!list.deliver_pending(|_, _| panic!()).unwrap());
+        advance();
+        assert_eq!(list.sync(&db).unwrap(), 501);
+        assert_eq!(list.sync(&db).unwrap(), 0);
+        drop(list);
+        interrupt(true);
+        let mut list = WatchList::open(&path).unwrap();
+        assert!(
+            list.deliver_pending(|n, e| {
+                assert_eq!((n, e), (501, 1));
+                Ok(())
+            })
+            .unwrap()
+        );
+        assert!(!list.deliver_pending(|_, _| panic!()).unwrap());
+        assert_eq!(list.summary(None, 7).unwrap().total, 501);
+        drop(list);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

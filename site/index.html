@@ -3677,6 +3677,7 @@
     };
 
     // O fragmento nunca segue no pedido HTTP. A chave fica apenas nesta página.
+    let historyRequest;
     function showHistory(token) {
       const panel = $("watch-history"), entity = $("watch-nif"), days = $("watch-days");
       const status = $("watch-status"), events = $("watch-events"), totals = $("watch-totals");
@@ -3711,10 +3712,9 @@
           ${item.previous ? `<p><b>Antes</b> · ${describe(item.previous)}</p>` : ""}
           <p><b>Agora</b> · ${describe(item.current)}</p></details>`;
       }
-      let request;
       async function refresh() {
-        request?.abort();
-        const {signal} = request = new AbortController();
+        historyRequest?.abort();
+        const {signal} = historyRequest = new AbortController();
         const params = new URLSearchParams({days:days.value});
         if (entity.value) params.set("nif", entity.value);
         status.textContent = "A consultar o histórico local…";
@@ -3755,11 +3755,15 @@
     }
 
     if (embedded) {
-      if (/^#watch=[a-f0-9]{64}$/.test(location.hash)) {
+      function openPrivateHistory() {
+        if (!/^#watch=[a-f0-9]{64}$/.test(location.hash)) return;
         const token = location.hash.slice(7);
         history.replaceState(null, "", location.pathname + location.search);
         showHistory(token);
       }
+      // Colar a ligação no separador já aberto só muda o fragmento.
+      window.addEventListener("hashchange", openPrivateHistory);
+      openPrivateHistory();
       setMode(false, demo?.status);
       connect();
     } else loadDemo();

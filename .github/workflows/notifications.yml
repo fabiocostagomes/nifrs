@@ -1,0 +1,30 @@
+name: Notificações nativas
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/nifrs-cli/src/watch.rs"
+      - ".github/workflows/notifications.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Enviar aviso de teste em ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Verificar se o sistema aceita o aviso sem histórico nem base de dados
+        run: cargo run --locked --bin nifrs -- --json watch notify test

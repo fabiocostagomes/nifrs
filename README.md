@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.14.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 e o histórico anterior continuam a funcionar. Para começar a comparar os indicadores públicos da ACSS, do CORDIS e do TED, corre `nifrs watch sync` depois de atualizar o executável. Se a base ainda não inclui esses indicadores, usa `nifrs update` ou `nifrs update --full`.
+**Atualização para a v0.14.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 e o histórico anterior continuam a funcionar. Para começar a comparar os indicadores públicos da ACSS, do CORDIS e do TED, corre `nifrs watch sync` depois de atualizar o executável. Se a base ainda não inclui esses indicadores, usa `nifrs update` ou `nifrs update --full`.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -127,7 +127,7 @@ nifrs changes --nif 506811913 --days 30 --limit 10 --json
 
 A primeira leitura guarda uma referência local. Depois, o nifrs compara as edições e distingue adjudicações como fornecedor, compras, alterações de contratos e adendas do BASE. Também acompanha os indicadores públicos da ACSS, do CORDIS e do TED e as restantes fontes descritas no [guia de acompanhamento](docs/acompanhamento.md). A data indica quando o nifrs detetou a novidade. Uma ampliação da cobertura pode trazer registos antigos.
 
-`nifrs watch summary` resume os últimos sete dias. Para receber avisos locais opcionais usa `nifrs watch notify weekly` ou `nifrs watch notify on`. Os avisos começam desligados e dependem de uma sincronização. Para consultar o histórico na Web, corre `nifrs serve --watch` e abre a ligação privada do terminal.
+`nifrs watch summary` resume os últimos sete dias. Para receber avisos locais opcionais usa `nifrs watch notify weekly` ou `nifrs watch notify on`. Os avisos começam desligados. Experimenta `nifrs watch notify test` e consulta a [entrega automática](docs/acompanhamento.md#entregar-avisos-sem-atualizar-a-base) para receber o resumo semanal mesmo quando a próxima atualização ainda demora. Para consultar o histórico na Web, corre `nifrs serve --watch` e abre a ligação privada do terminal.
 
 Cada base tem o seu próprio histórico, guardado ao lado do ficheiro principal em `nifrs.sqlite.watch.sqlite`. O histórico fica fora dos pacotes publicados. `nifrs watch remove 506811913` apaga a subscrição e o histórico dessa entidade.
 

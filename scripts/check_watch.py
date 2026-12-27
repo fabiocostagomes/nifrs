@@ -1,4 +1,5 @@
 """Verifica o acompanhamento privado com edições sintéticas e avisos simulados."""
+import argparse
 import json
 import os
 import re
@@ -17,7 +18,7 @@ from check_update import build
 NIF = "516010085"
 
 
-def check_http(cmd, expected):
+def check_http(cmd, expected, web):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def request(url, code=200, **headers):
@@ -62,11 +63,37 @@ def check_http(cmd, expected):
             assert data["changes"] == expected
             assert len(data["watched"]) == int(bool(expected))
             assert not request(url + "?nif=506811913", **auth)["changes"]
+            if web:
+                subprocess.run(["node", Path(__file__).with_name("check_watch_web.cjs")],
+                               input=json.dumps(dict(base=base, token=token, count=len(expected))),
+                               text=True, timeout=60, check=True)
         finally:
             server.terminate()
 
 
-def check(binary, root, previous):
+def check_migration(binary, root):
+    db = root / "legacy.sqlite"
+    history = Path(str(db) + ".watch.sqlite")
+    cmd = [binary, "--db", db, "--json", "watch", "list"]
+    # O índice da data falha a meio da preparação. As alterações anteriores
+    # à falha também têm de ser revertidas.
+    with closing(sqlite3.connect(history)) as conn:
+        conn.executescript("PRAGMA application_id=0x4E465257; CREATE TABLE changes(id INTEGER PRIMARY KEY,nif);")
+    assert subprocess.run(cmd, capture_output=True, timeout=15).returncode
+    with closing(sqlite3.connect(history)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert conn.execute("SELECT name FROM sqlite_schema").fetchall() == [("changes",)]
+        conn.execute("DROP TABLE changes")
+    assert json.loads(subprocess.check_output(cmd, timeout=15)) == []
+    with closing(sqlite3.connect(history)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        conn.execute("PRAGMA user_version=999")
+    before = history.read_bytes()
+    assert subprocess.run(cmd, capture_output=True, timeout=15).returncode
+    assert history.read_bytes() == before
+
+
+def check(binary, root, previous, web):
     db = build(binary, root, "Atual")
     history = Path(str(db) + ".watch.sqlite")
     cmd = [binary, "--db", db]
@@ -82,9 +109,15 @@ def check(binary, root, previous):
     def cli(*args):
         return json.loads(subprocess.check_output([*cmd, "--json", *args], env=env, timeout=15))
 
+    check_migration(binary, root)
+    if simulate:
+        assert cli("watch", "notify", "test") == {"sent": True}
+        assert "Teste local" in notices.read_text()
+        notices.unlink()
     assert cli("watch", "notify") == {"mode": "off"}
     assert cli("watch", "summary") == dict(days=7, total=0, groups=[])
-    check_http(cmd, [])
+    assert cli("watch", "notify", "deliver") == {"sent": False}
+    check_http(cmd, [], web)
     assert not history.exists()
     with closing(sqlite3.connect(db)) as conn:
         conn.executescript(f"""
@@ -125,13 +158,21 @@ def check(binary, root, previous):
         "award", "purchase", "indicator_changed", "contract_changed", "amendment"}
     assert items[1]["previous"][0]["preco"] == 5 and items[1]["current"][0]["preco"] == 99
     before = history.read_bytes()
-    check_http(cmd, items)
+    check_http(cmd, items, web)
     assert history.read_bytes() == before
     if simulate:
         assert notices.read_text() == text
         with closing(sqlite3.connect(history)) as conn:
             conn.executescript("UPDATE changes SET detected_at='2000-01-01T00:00:00Z'")
-        assert cli("watch", "sync") == {"changes": 0}
+        # Entregar o resumo com a base principal temporariamente indisponível.
+        moved = db.rename(db.with_suffix(".offline"))
+        fake.write_text("#!/bin/sh\nexit 1\n")
+        failed = subprocess.run([*cmd, "watch", "notify", "deliver"], env=env, capture_output=True, timeout=15)
+        assert failed.returncode != 0 and notices.read_text() == text
+        fake.write_text('#!/bin/sh\necho "$*" >> "$NOTICES"\n')
+        assert cli("watch", "notify", "deliver") == {"sent": True}
+        assert cli("watch", "notify", "deliver") == {"sent": False}
+        moved.rename(db)
         assert len(notices.read_text().splitlines()) == 2 and "2" in notices.read_text().splitlines()[1]
     assert cli("watch", "notify", "off")["mode"] == "off"
     assert cli("watch", "remove", NIF)["removed"] and not cli("changes", "--days", "36500")
@@ -139,5 +180,10 @@ def check(binary, root, previous):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument("previous", nargs="?")
+    parser.add_argument("--web", action="store_true", help="Executar a interface com Playwright e Chrome")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(sys.argv[1], Path(tmp), sys.argv[2] if len(sys.argv) > 2 else None)
+        check(args.binary, Path(tmp), args.previous, args.web)
