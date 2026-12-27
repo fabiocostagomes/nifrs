@@ -110,6 +110,19 @@ O comando inclui os anos disponíveis até ao ano corrente. Por omissão, o deta
 
 Para evitar reconstruções quando as fontes estão iguais, usa `--if-changed-from` com um manifesto anterior. O [guia de automação](docs/automacao.md) descreve a publicação, os alertas e a comparação de desempenho. Quem já mantém as duas publicações com systemd deve reinstalar os temporizadores com `./scripts/install-systemd-timer.sh --with-full` para retirar os anos fixos da variante completa.
 
+## Acompanhar entidades
+
+```bash
+nifrs watch add 506811913
+nifrs watch list
+nifrs changes --days 30
+nifrs changes --nif 506811913 --limit 10 --json
+```
+
+A primeira leitura guarda uma referência local. Depois, `update`, `build`, a sincronização automática e `changes` comparam as edições v11. Podes forçar a leitura da edição instalada com `nifrs watch sync`. O histórico indica quando o nifrs detetou cada novidade. Uma primeira observação pode resultar de mais anos de cobertura. A ausência de uma linha não comprova o cancelamento de um contrato.
+
+O acompanhamento inclui dados de identificação, contratos e adendas do BASE, PRR, PT2020, PT2030, fundos europeus diretos, IGF, benefícios fiscais e relações GLEIF. As linhas sem identificador único são agrupadas por chaves da fonte. O histórico fica ao lado da base em `nifrs.sqlite.watch.sqlite`. A opção `--db` seleciona um histórico independente. O ficheiro é privado e fica fora dos pacotes publicados. `nifrs watch remove 506811913` apaga a subscrição e o respetivo histórico.
+
 ## Utilização
 
 ```bash

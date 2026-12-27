@@ -2,6 +2,7 @@ mod format;
 mod mcp;
 mod serve;
 mod tui;
+mod watch;
 
 use std::fs;
 use std::io::{self, Read};
@@ -175,6 +176,23 @@ enum Commands {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+    /// Acompanha entidades entre atualizações, com histórico privado e local
+    Watch {
+        #[command(subcommand)]
+        action: watch::Action,
+    },
+    /// Compara a edição atual com a última observação e mostra as novidades
+    Changes {
+        /// Restringe a uma entidade da lista
+        #[arg(long)]
+        nif: Option<String>,
+        /// Dias desde a deteção da alteração
+        #[arg(long, default_value_t=30, value_parser=clap::value_parser!(u32).range(1..=36500))]
+        days: u32,
+        /// Número máximo de novidades a apresentar
+        #[arg(long, default_value_t=100, value_parser=clap::value_parser!(u32).range(1..=10000))]
+        limit: u32,
+    },
     /// Mostra o estado da base de dados local, licenças e proveniência das fontes
     Status,
     /// Verifica a instalação e a base local sem aceder à rede
@@ -311,6 +329,10 @@ fn main() -> ExitCode {
         }) => cmd_top(
             &db_path, &fonte, ano, imposto, papel, sede, cae, pme, startup, limit, cli.json,
         ),
+        Some(Commands::Watch { action }) => watch::run(&db_path, action, cli.json),
+        Some(Commands::Changes { nif, days, limit }) => {
+            watch::changes(&db_path, nif.as_deref(), days, limit as usize, cli.json)
+        }
         Some(Commands::Doctor { deep }) => return cmd_doctor(&db_path, deep, cli.json),
         Some(Commands::Status) => cmd_status(&db_path, cli.json),
         Some(Commands::Update { full, release_url }) => {
@@ -365,7 +387,7 @@ fn main() -> ExitCode {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json, cli.vies, cli.ine_cae)
             } else {
                 eprintln!(
-                    "Uso: nifrs <NIF> | nifrs analyze <NIF> | nifrs report <NIF> | nifrs sector [CAE] | nifrs region [CONCELHO] | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs doctor | nifrs update | nifrs build | nifrs mcp"
+                    "Uso: nifrs <NIF> | nifrs analyze <NIF> | nifrs report <NIF> | nifrs sector [CAE] | nifrs region [CONCELHO] | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs doctor | nifrs watch | nifrs changes | nifrs update | nifrs build | nifrs mcp"
                 );
                 eprintln!("Executa `nifrs --help` para ver todas as opções.");
                 Ok(())
@@ -931,6 +953,7 @@ fn cmd_status(db_path: &Path, as_json: bool) -> nifrs_core::error::Result<()> {
 
 fn cmd_update(release_url: &str, db_path: &Path, as_json: bool) -> nifrs_core::error::Result<()> {
     let res = update_from_release(release_url, db_path)?;
+    watch::after_update(db_path);
     if as_json {
         println!("{}", serde_json::to_string_pretty(&res)?);
     } else if res.updated {
@@ -970,6 +993,7 @@ fn cmd_build(
     } else {
         build_database(opts)?
     };
+    watch::after_update(&opts.output_db);
 
     if let Some(bdir) = bundle_dir {
         eprintln!(

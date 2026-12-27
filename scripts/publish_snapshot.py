@@ -208,6 +208,17 @@ def sync_local(stack, db, manifest, tag):
     if not db.is_file() or sha256(db) != manifest["sqlite_sha256"]:
         raise RuntimeError("Não foi possível verificar a base local para sincronização")
     stack.enter_context(install(db, dest, copy=True))
+    return dest
+
+
+def sync_watch(dest):
+    # Só após a instalação definitiva. Uma falha no histórico privado não
+    # deve desfazer a publicação dos dados para os restantes utilizadores.
+    if dest is not None and Path(str(dest) + ".watch.sqlite").is_file():
+        try:
+            subprocess.run([BIN, "--db", dest, "watch", "sync"], check=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            warn(f"Histórico local por atualizar ({error}). Repete com nifrs watch sync.")
 
 
 def run(tag, cache, out, bundle, work):
@@ -222,7 +233,8 @@ def run(tag, cache, out, bundle, work):
         print(f"{tag}: sem alterações nas fontes. Mantida a publicação.")
         if not enabled("DRY_RUN"):
             with ExitStack() as stack:
-                sync_local(stack, out, previous, tag)
+                dest = sync_local(stack, out, previous, tag)
+            sync_watch(dest)
         return
 
     candidate = json.loads((folder / MANIFEST).read_text())
@@ -240,7 +252,8 @@ def run(tag, cache, out, bundle, work):
             stack.enter_context(install(db, out))
             stack.enter_context(install(folder / BUNDLE, bundle / BUNDLE))
             stack.enter_context(install(folder / MANIFEST, bundle / MANIFEST))
-            sync_local(stack, out, candidate, tag)
+            dest = sync_local(stack, out, candidate, tag)
+    sync_watch(dest)
     print(f"{tag}: publicação verificada e cópias locais atualizadas.")
 
 

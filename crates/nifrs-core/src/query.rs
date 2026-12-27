@@ -1,3 +1,5 @@
+mod watch;
+pub use watch::{Change, WatchList, Watched, watch_path};
 mod health;
 pub use health::StatusReport;
 mod base_fast;
