@@ -176,6 +176,8 @@ enum Commands {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+    /// Mostra séries anuais, prazos de contratação e indicadores opcionais
+    Indicators { nif: String },
     /// Acompanha entidades entre atualizações, com histórico privado e local
     Watch {
         #[command(subcommand)]
@@ -329,6 +331,7 @@ fn main() -> ExitCode {
         }) => cmd_top(
             &db_path, &fonte, ano, imposto, papel, sede, cae, pme, startup, limit, cli.json,
         ),
+        Some(Commands::Indicators { nif }) => cmd_indicators(&db_path, &nif, cli.json),
         Some(Commands::Watch { action }) => watch::run(&db_path, action, cli.json),
         Some(Commands::Changes { nif, days, limit }) => {
             watch::changes(&db_path, nif.as_deref(), days, limit as usize, cli.json)
@@ -886,6 +889,44 @@ fn cmd_top(
         println!("{}", serde_json::to_string_pretty(&res)?);
     } else {
         format::print_ranking(&res);
+    }
+    Ok(())
+}
+
+fn cmd_indicators(path: &Path, nif: &str, as_json: bool) -> nifrs_core::error::Result<()> {
+    let report = Database::open_readonly(path)?.indicators(nif)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    println!("Portal BASE · {}", report.nif);
+    for year in report.annual {
+        println!(
+            "{}  {:<16} {:>7} contratos  {:>18}",
+            year.year,
+            year.role,
+            year.contracts,
+            format::fmt_eur(year.amount)
+        );
+    }
+    println!(
+        "Prazo até à primeira assinatura · {} anúncios · {} excluídos",
+        report.notices, report.excluded
+    );
+    for item in report.signing {
+        println!(
+            "{} · mediana de {:.1} dias · {} anúncios",
+            item.procedure, item.median_days, item.notices
+        );
+    }
+    for source in report.extra {
+        println!(
+            "{} · {} · {}\n{}",
+            source.source,
+            source.edition,
+            source.url,
+            serde_json::to_string_pretty(&source.values)?
+        );
     }
     Ok(())
 }

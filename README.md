@@ -110,6 +110,10 @@ O comando inclui os anos disponíveis até ao ano corrente. Por omissão, o deta
 
 Para evitar reconstruções quando as fontes estão iguais, usa `--if-changed-from` com um manifesto anterior. O [guia de automação](docs/automacao.md) descreve a publicação, os alertas e a comparação de desempenho. Quem já mantém as duas publicações com systemd deve reinstalar os temporizadores com `./scripts/install-systemd-timer.sh --with-full` para retirar os anos fixos da variante completa.
 
+## Indicadores por entidade
+
+Usa `nifrs indicators 506811913` para consultar a evolução anual dos contratos e os prazos entre o anúncio e a primeira assinatura. O [guia de indicadores](docs/indicadores.md) explica a cobertura e a importação local opcional de dados da DGAL, ACSS, APA, CORDIS e TED.
+
 ## Acompanhar entidades
 
 ```bash
@@ -179,7 +183,7 @@ nifrs doctor --deep --json   # Inclui PRAGMA quick_check
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as 12 ferramentas `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as 13 ferramentas `entity_indicators`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -202,6 +206,7 @@ Escuta **apenas em `127.0.0.1`** (local na tua máquina):
 - `GET /ui` — interface web minimalista 100% offline (Entidades, Rankings, Comparação e Setores & Concelhos)
 - `GET /health`
 - `GET /api/v1/status`
+- `GET /api/v1/entities/{nif}/indicators`
 - `GET /api/v1/entities/{nif}?limit=15`
 - `GET /api/v1/entities/{nif}/analytics?top=10`
 - `GET /api/v1/entities/{nif}/report?format=html|md&limit=15`

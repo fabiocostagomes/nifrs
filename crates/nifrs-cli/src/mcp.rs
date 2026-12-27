@@ -204,6 +204,11 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         }
                     },
                     {
+                        "name":"entity_indicators",
+                        "description":"Contratos por ano e papel, mediana até à primeira assinatura e indicadores locais adicionais.",
+                        "inputSchema":{"type":"object","properties":{"nif":{"type":"string"}},"required":["nif"]}
+                    },
+                    {
                         "name": "data_sources_status",
                         "description": "Devolve a proveniência, datas de atualização, licenças e contagem de registos de todas as fontes oficiais (dados.gov.pt e Autoridade Tributária) presentes na base de dados local do nifrs.",
                         "inputSchema": {
@@ -486,6 +491,14 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 .ok_or_else(|| "Parâmetro obrigatório em falta ou inválido: 'nif'".to_string())?;
             let res = nifrs_core::vies::check_pt_vat(nif).map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+        }
+        "entity_indicators" => {
+            let nif = args
+                .get("nif")
+                .and_then(Value::as_str)
+                .ok_or("Indica o NIF.")?;
+            let report = db.indicators(nif).map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
         }
         "data_sources_status" => {
             let st = db.status_report().map_err(|e| e.to_string())?;

@@ -155,6 +155,7 @@ impl Drop for PooledDb {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum CacheKey {
+    Indicators(String),
     Status,
     Entity {
         nif: String,
@@ -458,6 +459,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/health", get(health))
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
+        .route("/api/v1/entities/{nif}/indicators", get(indicators))
         .route("/api/v1/entities/{nif}/analytics", get(entity_analytics))
         .route("/api/v1/entities/{nif}/report", get(entity_report))
         .route("/api/v1/entities/{nif}/vies", get(entity_vies))
@@ -777,6 +779,19 @@ async fn lookup_entity(
     let not_found = format!("Nenhum registo encontrado para o NIF {raw_nif}");
     cached_optional_json_query(&state, cache_key, not_found, move |db| {
         db.lookup_nif(&nif, limit)
+    })
+    .await
+}
+
+async fn indicators(
+    State(state): State<AppState>,
+    AxumPath(raw): AxumPath<String>,
+) -> Result<Response, ApiError> {
+    let NifParseOutcome::Accepted { nif, .. } = parse_collective_nif(&raw) else {
+        return Err(ApiError::from(NifrsError::InvalidOrFilteredNif(raw)));
+    };
+    cached_json_query(&state, CacheKey::Indicators(nif.clone()), true, move |db| {
+        db.indicators(&nif)
     })
     .await
 }
