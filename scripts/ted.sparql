@@ -2,11 +2,11 @@ PREFIX epo: <http://data.europa.eu/a4g/ontology#>
 PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
 PREFIX cccev: <http://data.europa.eu/m8g/>
 PREFIX country: <http://publications.europa.eu/resource/authority/country/>
-SELECT DISTINCT ?nif ?contract ?country ("PRT" AS ?supplier_country) WHERE {
+SELECT DISTINCT ?graph ?nif ?contract ?country ("PRT" AS ?supplier_country) WHERE { GRAPH ?graph {
  ?supplier cccev:registeredAddress/epo:hasCountryCode country:PRT ;
            epo:hasLegalIdentifier/skos:notation ?nif .
  ?contract epo:includesTender/epo:isSubmitedBy/epo:playedBy ?supplier ;
            epo:signedByBuyer/epo:playedBy/cccev:registeredAddress/epo:hasCountryCode ?country .
  FILTER(?country != country:PRT)
-}
-LIMIT 10000
+} }
+LIMIT 10001

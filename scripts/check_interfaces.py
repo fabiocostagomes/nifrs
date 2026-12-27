@@ -1,11 +1,13 @@
 """Verifica as interfaces públicas numa base real, sem contactar serviços externos."""
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 import urllib.error
 import urllib.request
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from pathlib import Path
 
 
 @contextmanager
@@ -52,6 +54,7 @@ def check(binary, db, previous=None):
     indicators, diagnosis, sources = mcp(command, nif)
     assert indicators == report and sources == status
     assert diagnosis["ok"] and diagnosis["total_entities"] == status["total_entities"]
+    assert diagnosis.get("indicator_coverage", []) == status.get("indicator_coverage", [])
 
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with serve(command) as base:
@@ -62,6 +65,15 @@ def check(binary, db, previous=None):
         spec = get("/api/v1/openapi.json")
         assert get("/api/v1/status") == status
         assert get(entity + "/indicators") == report
+        if status.get("indicator_coverage"):
+            with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                sample, count = conn.execute(
+                    "SELECT nif,COUNT(*) FROM public_indicators GROUP BY nif ORDER BY 2 DESC,nif LIMIT 1"
+                ).fetchone()
+            cli = json.loads(subprocess.check_output([*command, "indicators", sample, "--json"]))
+            assert len(cli["extra"]) >= count
+            assert get(f"/api/v1/entities/{sample}/indicators") == cli == mcp(command, sample)[0]
+            print(f"OK · {count} fontes de indicadores para {sample}")
         assert get("/health")["status"] == "ok"
         for path in ("/api/v1/watch", "/api/v1/changes"):
             try:

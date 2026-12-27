@@ -14,6 +14,7 @@ from contextlib import ExitStack, closing, contextmanager
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+from refresh_indicators import refresh
 from snapshot_release import BUNDLE, MANIFEST, previous_manifest, publish, release, sha256
 
 BIN = "target/release/nifrs"
@@ -39,7 +40,7 @@ def check_freshness(sources, today):
             annual[family] = max(annual.get(family, 0), int(suffix))
             if not (family.startswith("base_") and int(suffix) == today.year):
                 continue
-        if name.startswith(("base_", "prr_", "pt2030_", "gleif_lei")):
+        if name in ("acss", "cordis", "ted") or name.startswith(("base_", "prr_", "pt2030_", "gleif_lei")):
             limit = 90
         elif name.startswith(("ine_", "bpstat_", "dgal_", "startup", "gleif_elf")):
             limit = 450
@@ -82,6 +83,13 @@ def check_coverage(previous, candidate):
                 warn(f"{name} perdeu registos em {field} ({before} → {after})")
                 if after * 10 < before * 9:
                     problems.append(f"{name} perdeu mais de 10% em {field}")
+    coverage = {item["source"]: item for item in candidate.get("indicator_coverage", [])}
+    for old in previous.get("indicator_coverage", []):
+        name = old["source"]
+        after = coverage.get(name, {})
+        for key in ("eligible_entities", "matched_entities"):
+            if after.get(key, 0) * 10 < old[key] * 9:
+                problems.append(f"{name} perdeu mais de 10% em {key}")
     before, after = previous["total_entities"], candidate["total_entities"]
     if after < before:
         warn(f"Menos entidades na base ({before} → {after})")
@@ -220,10 +228,15 @@ def check_replica(tag, db, manifest):
         return
     if sha256(db) != manifest["sqlite_sha256"]:
         raise RuntimeError(f"{tag}: a base {db} não corresponde à publicação")
+    check_diagnosis(tag, db, manifest)
+
+
+def check_diagnosis(tag, db, manifest):
     report = json.loads(subprocess.check_output([BIN, "--db", db, "--json", "doctor"]))
     if (not report["ok"] or report["total_entities"] != manifest["total_entities"]
             or report["schema_version"] != manifest["schema_version"]
             or report["sources"] != len(manifest["sources"])
+            or report.get("indicator_coverage", []) != manifest.get("indicator_coverage", [])
             or report["variant"] != (variant([s["fonte"] for s in manifest["sources"]]) or "custom")):
         raise RuntimeError(f"{tag}: diagnóstico local divergente do manifesto")
     print(f"{tag}: base verificada em {db} ({report['total_entities']} entidades, "
@@ -257,9 +270,19 @@ def run(tag, cache, out, bundle, work):
             sync_watch(dest)
         return
 
+    publish_candidate(tag, out, bundle, work, old, previous)
+
+
+def publish_candidate(tag, out, bundle, work, old, previous):
+    """Verificar a edição completa antes da primeira alteração aos destinos."""
+    db, folder = work / "nifrs.sqlite", work / "bundle"
+    today = dt.datetime.now(dt.timezone.utc).date()
     candidate = json.loads((folder / MANIFEST).read_text())
     check_freshness(candidate["sources"], today)
     check_coverage(previous, candidate)
+    if {r["source"] for r in candidate.get("indicator_coverage", [])} != {"acss", "cordis", "ted"}:
+        raise RuntimeError("Cobertura dos indicadores públicos incompleta")
+    check_diagnosis(tag, db, candidate)
     expected = validate(db, folder, candidate)
     notes = work / "notes.md"
     with notes.open("wb") as stream:
@@ -290,6 +313,7 @@ def main():
     # As duas variantes partilham a cache, incluindo ficheiros auxiliares.
     with (cache / ".publish.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        refresh(cache)
         with tempfile.TemporaryDirectory(dir=out.parent, prefix=".nifrs-") as work:
             run(tag, cache, out, bundle, Path(work))
 

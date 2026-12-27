@@ -14,7 +14,7 @@ use crate::http::{
     TempFileGuard, create_unique_temp_file, download_to_unique_temp, github_client,
     next_unique_temp_path, parent_dir_or_dot, sha256_file,
 };
-use crate::query::{Database, SourceSyncInfo};
+use crate::query::{Database, IndicatorCoverage, SourceSyncInfo};
 use crate::schema::SCHEMA_VERSION;
 
 const STREAM_BUF_CAP: usize = 512 * 1024;
@@ -212,6 +212,8 @@ pub struct SnapshotManifest {
     pub zst_sha256: String,
     pub total_entities: u64,
     pub sources: Vec<SourceSyncInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub indicator_coverage: Vec<IndicatorCoverage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,6 +313,7 @@ pub fn create_bundle(
     )?;
 
     let status = db.sources_status()?;
+    let indicator_coverage = db.indicator_coverage()?;
     let inputs_sha256 = db.inputs_sha256()?;
     let schema_version = db.schema_version()?.unwrap_or(SCHEMA_VERSION);
     // Agora o SHARED lock da transação de leitura está garantidamente ativo; confirma que a
@@ -385,6 +388,7 @@ pub fn create_bundle(
         zst_sha256,
         total_entities: status.total_entities,
         sources: status.sources,
+        indicator_coverage,
     };
 
     // Prepara o ficheiro temporário do manifesto antes de tocar nos destinos finais.
@@ -437,6 +441,7 @@ fn install_snapshot(
     let report = Database::open_readonly(candidate.path())?.diagnose(false)?;
     if report.schema_version != Some(manifest.schema_version)
         || report.database.total_entities != manifest.total_entities
+        || report.indicator_coverage != manifest.indicator_coverage
         || report
             .database
             .built_at

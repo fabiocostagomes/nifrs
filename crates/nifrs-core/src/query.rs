@@ -1,5 +1,5 @@
 mod indicators;
-pub use indicators::{AnnualContracts, ExtraIndicator, Indicators, SigningTime};
+pub use indicators::{AnnualContracts, ExtraIndicator, IndicatorCoverage, Indicators, SigningTime};
 mod watch;
 pub use watch::{Change, WatchList, Watched, watch_path};
 mod health;
@@ -51,6 +51,7 @@ struct SchemaCaps {
     use_sede_fold: bool,
     has_base_resumo_table: bool,
     has_igf_top: bool,
+    has_public_indicators: bool,
 }
 
 impl SchemaCaps {
@@ -144,6 +145,8 @@ impl SchemaCaps {
             use_sede_fold: has_sede_fold_col && sede_fold_ready,
             has_base_resumo_table,
             has_igf_top: tables.contains("igf_top"),
+            has_public_indicators: tables.contains("public_indicators")
+                && tables.contains("indicator_coverage"),
         })
     }
 }

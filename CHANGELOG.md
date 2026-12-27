@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.13.0] — 2026-12-27
+
+As bases compacta e completa passam a incluir [indicadores públicos](docs/indicadores.md) da ACSS, do CORDIS e do TED. O esquema SQLite v11 continua compatível. Atualiza os dados com `nifrs update` ou `nifrs update --full` para consultar as novas fontes.
+
+- `nifrs indicators 508085888` mostra os atos e requisições aceites, as participações no Horizonte Europa e as referências de contratos com compradores estrangeiros. A CLI, a interface Web, a API e o MCP distinguem a edição pública da importação local. Cada edição local tem prioridade para o mesmo NIF e fonte.
+- `nifrs status` e o manifesto apresentam o período, os NIF elegíveis, as correspondências e os registos por fonte. O diagnóstico verifica a coerência destes valores antes da instalação.
+- A publicação automática verifica os catálogos, as edições e a cobertura e inclui [créditos e transformações](docs/reutilizacao.md) nas notas. Os indicadores de pagamentos da DGAL e os registos de produtores da APA continuam disponíveis apenas por importação local.
+- O [estudo da DGAEP](docs/dgaep.md) identifica os campos úteis do SIOE e as condições por confirmar antes de os distribuir.
+
 ## [0.12.1] — 2026-12-27
 
 A versão mantém o esquema SQLite v11 e dispensa uma nova transferência dos dados.

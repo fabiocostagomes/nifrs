@@ -176,7 +176,7 @@ enum Commands {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
-    /// Mostra séries anuais, prazos de contratação e indicadores opcionais
+    /// Mostra séries anuais, prazos de contratação, ACSS, CORDIS, TED e indicadores locais
     Indicators { nif: String },
     /// Acompanha entidades entre atualizações, com histórico privado e local
     Watch {
@@ -921,14 +921,56 @@ fn cmd_indicators(path: &Path, nif: &str, as_json: bool) -> nifrs_core::error::R
     }
     for source in report.extra {
         println!(
-            "{} · {} · {}\n{}",
-            source.source,
+            "\n{} · {} · {}",
+            source.source.to_uppercase(),
             source.edition,
-            source.url,
-            serde_json::to_string_pretty(&source.values)?
+            source.url
         );
+        if let (Some(credit), Some(terms)) = (&source.attribution, source.license_url) {
+            println!("{credit}\n{terms}");
+            if let Some(records) = source.values.as_array() {
+                for row in records {
+                    print_public_indicator(&source.source, row);
+                }
+                continue;
+            }
+        } else {
+            println!("Importação local");
+        }
+        println!("{}", serde_json::to_string_pretty(&source.values)?);
     }
     Ok(())
+}
+
+fn print_public_indicator(source: &str, row: &serde_json::Value) {
+    let field = |key: &str| row[key].as_str().unwrap_or("—");
+    match source {
+        "acss" => println!(
+            "{} · {} · {} atos · {} requisições",
+            field("ano"),
+            field("area"),
+            row["atos"],
+            row["requisicoes"]
+        ),
+        "cordis" => {
+            let role = match field("papel") {
+                "coordinator" => "Coordenação",
+                "participant" => "Participante",
+                "thirdParty" => "Terceiro",
+                "associatedPartner" => "Parceiro associado",
+                other => other,
+            };
+            println!("Projeto {} · {role}", field("projeto"));
+        }
+        "ted" => println!(
+            "{} · Anúncio {} · {} · {}",
+            field("data"),
+            field("anuncio"),
+            field("pais_comprador"),
+            field("contrato")
+        ),
+        _ => println!("{row}"),
+    }
 }
 
 fn cmd_doctor(path: &Path, deep: bool, as_json: bool) -> ExitCode {
@@ -943,7 +985,7 @@ fn cmd_doctor(path: &Path, deep: bool, as_json: bool) -> ExitCode {
                     "db_path":report.database.db_path,"schema_version":report.schema_version,
                     "variant":report.variant,"total_entities":report.database.total_entities,
                     "snapshot_age_days":report.snapshot_age_days,"sources":report.database.sources.len(),
-                    "warnings":report.warnings})
+                    "indicator_coverage":report.indicator_coverage,"warnings":report.warnings})
                 );
             } else {
                 println!(

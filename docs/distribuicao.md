@@ -14,7 +14,7 @@ A [publicação no crates.io](https://doc.rust-lang.org/cargo/reference/publishi
 
 ## Atualização após a publicação dos binários
 
-`./scripts/update-packaging-sums.sh v0.12.1` obtém os hashes da versão indicada e gera a fórmula Homebrew, o PKGBUILD e os dois manifestos de Windows. Com `makepkg` disponível, atualiza também `.SRCINFO`. Confirma a correspondência dos ficheiros com o arquivo de cada plataforma. A opção `--push-tap` envia a fórmula para o repositório Homebrew.
+`./scripts/update-packaging-sums.sh v0.13.0` obtém os hashes da versão indicada e gera a fórmula Homebrew, o PKGBUILD e os dois manifestos de Windows. Com `makepkg` disponível, atualiza também `.SRCINFO`. Confirma a correspondência dos ficheiros com o arquivo de cada plataforma. A opção `--push-tap` envia a fórmula para o repositório Homebrew.
 
 ## Arch Linux
 

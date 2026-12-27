@@ -1,0 +1,19 @@
+PREFIX epo: <http://data.europa.eu/a4g/ontology#>
+SELECT DISTINCT ?g ?number ?date ?rights ?type WHERE {
+ VALUES ?g { #GRAPHS
+ }
+ GRAPH ?g {
+   VALUES ?type { epo:ResultNotice epo:ContractModificationNotice }
+   ?notice a ?type ;
+           epo:hasNoticePublicationNumber ?number ;
+           epo:hasPublicationDate ?date .
+   OPTIONAL {
+     ?record ?restriction ?rights .
+     VALUES ?restriction {
+       <http://purl.org/dc/terms/rights> <http://purl.org/dc/terms/license>
+       <http://purl.org/dc/elements/1.1/rights> <http://purl.org/dc/terms/accessRights>
+     }
+   }
+ }
+}
+LIMIT 10001

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::Serialize;
 
-use super::{Database, DatabaseStatus};
+use super::{Database, DatabaseStatus, IndicatorCoverage};
 use crate::error::{NifrsError, Result};
 use crate::schema::SCHEMA_VERSION;
 
@@ -17,6 +17,8 @@ pub struct StatusReport {
     pub snapshot_age_days: Option<i64>,
     pub source_age_days: BTreeMap<String, Option<i64>>,
     pub warnings: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub indicator_coverage: Vec<IndicatorCoverage>,
 }
 
 fn date(value: &str) -> Option<NaiveDate> {
@@ -51,9 +53,10 @@ fn freshness<'a>(
                 continue;
             }
         }
-        let limit = if ["base_", "prr_", "pt2030_", "gleif_lei"]
-            .iter()
-            .any(|k| name.starts_with(k))
+        let limit = if matches!(name, "acss" | "cordis" | "ted")
+            || ["base_", "prr_", "pt2030_", "gleif_lei"]
+                .iter()
+                .any(|k| name.starts_with(k))
         {
             90
         } else if ["ine_", "bpstat_", "dgal_", "startup", "gleif_elf"]
@@ -135,6 +138,7 @@ impl Database {
             ));
         }
         Ok(StatusReport {
+            indicator_coverage: self.indicator_coverage()?,
             database,
             schema_version,
             variant,
@@ -177,6 +181,51 @@ impl Database {
             return Err(NifrsError::Other(
                 "Rankings do Portal BASE incompletos".into(),
             ));
+        }
+        let keys = ["acss", "cordis", "ted"];
+        let expected = report
+            .database
+            .sources
+            .iter()
+            .filter(|s| keys.contains(&s.fonte.as_str()))
+            .count();
+        if self.caps.has_public_indicators || expected != 0 {
+            if expected != keys.len() || report.indicator_coverage.len() != expected {
+                return Err(NifrsError::Other(
+                    "Fontes de indicadores públicos incompletas".into(),
+                ));
+            }
+            if self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM public_indicators i
+                 LEFT JOIN entidades e USING(nif) LEFT JOIN indicator_coverage c USING(source)
+                 WHERE e.nif IS NULL OR c.source IS NULL OR json_type(i.payload) != 'array'
+                     OR json_array_length(i.payload) = 0)",
+                [],
+                |r| r.get::<_, bool>(0),
+            )? {
+                return Err(NifrsError::Other(
+                    "Indicadores públicos inválidos ou sem correspondência".into(),
+                ));
+            }
+            for coverage in &report.indicator_coverage {
+                let (matched, observations): (u64, u64) = self.conn.query_row(
+                    "SELECT count(*),coalesce(sum(json_array_length(payload)),0)
+                     FROM public_indicators WHERE source=?1",
+                    [&coverage.source],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+                if !keys.contains(&coverage.source.as_str())
+                    || matched == 0
+                    || matched != coverage.matched_entities
+                    || observations != coverage.observations
+                    || matched > coverage.eligible_entities
+                {
+                    return Err(NifrsError::Other(format!(
+                        "Cobertura incoerente em {}",
+                        coverage.source
+                    )));
+                }
+            }
         }
         if deep {
             let check: String = self

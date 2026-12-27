@@ -9,6 +9,10 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 - No MCP, lê `result.isError` e o texto de `result.content`. As ferramentas `entity_indicators`, `data_sources_status` e `database_diagnostics` devolvem JSON no texto. A última executa o diagnóstico rápido. Usa `nifrs doctor --deep` na CLI para verificar todo o SQLite.
 - A validação VIES e as duas consultas individuais ao INE contactam serviços externos. As restantes consultas funcionam offline. A lista `watch` e o seu histórico ficam reservados à CLI. Os dados importados voluntariamente para `*.indicators.sqlite` tornam-se consultáveis pela API e pelo MCP. Mantém o servidor em `127.0.0.1` se só quiseres acesso local. Os dossiês HTML e Markdown incluem apenas as séries e os prazos calculados a partir da base principal.
 
+## Indicadores desde a v0.13.0
+
+`status` pode incluir `indicator_coverage`. Cada elemento indica a fonte, o período, as entidades elegíveis e com correspondência, o número de observações e a percentagem de correspondência. A ausência do campo numa base antiga equivale a uma lista vazia. No resultado de `indicators`, os objetos de `extra` passam a indicar `origin` (`public` ou `local`). Os públicos incluem ainda `attribution` e `license_url`. Lê os [campos e limitações de cada fonte](indicadores.md) antes de combinar edições.
+
 ## Verificação
 
 `scripts/check-release.sh` verifica as rotas locais, compara o estado com o binário anterior, confronta os indicadores da CLI, da API e do MCP e compara as 12 consultas de referência. Os testes usam uma base oficial com os dados do município de Ponte de Lima e arrancam o serviço em loopback numa porta temporária. As rotas VIES e INE com acesso à rede ficam de fora. Para repetir apenas a integração, executa o comando seguinte.

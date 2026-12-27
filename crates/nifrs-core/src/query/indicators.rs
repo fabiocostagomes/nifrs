@@ -28,6 +28,21 @@ pub struct ExtraIndicator {
     pub edition: String,
     pub url: String,
     pub values: serde_json::Value,
+    pub origin: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license_url: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct IndicatorCoverage {
+    pub source: String,
+    pub period: String,
+    pub eligible_entities: u64,
+    pub matched_entities: u64,
+    pub observations: u64,
+    pub match_pct: f64,
 }
 #[derive(Debug, Serialize)]
 pub struct Indicators {
@@ -50,6 +65,9 @@ fn external(path: &str, nif: &str) -> Result<Vec<ExtraIndicator>> {
     let mut items = Vec::new();
     while let Some(row) = rows.next()? {
         items.push(ExtraIndicator {
+            origin: "local",
+            attribution: None,
+            license_url: None,
             source: row.get(0)?,
             edition: row.get(1)?,
             url: row.get(2)?,
@@ -60,9 +78,88 @@ fn external(path: &str, nif: &str) -> Result<Vec<ExtraIndicator>> {
 }
 
 impl Database {
+    pub fn indicator_coverage(&self) -> Result<Vec<IndicatorCoverage>> {
+        if !self.caps.has_public_indicators {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT c.source,c.period,c.eligible,c.matched,s.rows_kept
+            FROM indicator_coverage c JOIN fontes_sync s ON s.fonte=c.source ORDER BY c.source",
+        )?;
+        Ok(stmt
+            .query_map([], |row| {
+                let eligible_entities: u64 = row.get(2)?;
+                let matched_entities: u64 = row.get(3)?;
+                Ok(IndicatorCoverage {
+                    source: row.get(0)?,
+                    period: row.get(1)?,
+                    eligible_entities,
+                    matched_entities,
+                    observations: row.get(4)?,
+                    match_pct: (1000.0 * matched_entities as f64 / eligible_entities as f64)
+                        .round()
+                        / 10.0,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn published(&self, nif: &str) -> Result<Vec<ExtraIndicator>> {
+        if !self.caps.has_public_indicators {
+            return Ok(vec![]);
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT i.source, s.last_modified, c.period,
+            s.resource_url, s.entidade_oficial, s.license, i.payload
+            FROM public_indicators i JOIN indicator_coverage c USING(source)
+            JOIN fontes_sync s ON s.fonte=i.source WHERE i.nif=?1 ORDER BY i.source",
+        )?;
+        let mut rows = stmt.query([nif])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            let source: String = row.get(0)?;
+            let (terms, method) = match source.as_str() {
+                "acss" => (
+                    "https://creativecommons.org/licenses/by/4.0/",
+                    "Atos e requisições aceites por ano e área. O último ano pode estar incompleto.",
+                ),
+                "cordis" => (
+                    "https://eur-lex.europa.eu/eli/dec/2011/833/oj",
+                    "Participações distintas por projeto e papel em Portugal. Não indica valores recebidos.",
+                ),
+                "ted" => (
+                    "https://ted.europa.eu/en/legal-notice",
+                    "Referências de fornecedores portugueses com comprador estrangeiro. Podem repetir-se entre anúncios. Cobertura parcial.",
+                ),
+                _ => return Err(NifrsError::Other("Indicador público desconhecido".into())),
+            };
+            let (date, period, org, license): (String, String, String, String) =
+                (row.get(1)?, row.get(2)?, row.get(4)?, row.get(5)?);
+            items.push(ExtraIndicator {
+                source,
+                edition: format!("{date} · {period}"),
+                url: row.get(3)?,
+                values: serde_json::from_str(&row.get::<_, String>(6)?)?,
+                origin: "public",
+                attribution: Some(format!(
+                    "{org} · {license} · Seleção de entidades coletivas pelo nifrs. {method}"
+                )),
+                license_url: Some(terms),
+            });
+        }
+        Ok(items)
+    }
+
     pub fn indicators(&self, raw: &str) -> Result<Indicators> {
         let mut result = self.contract_indicators(raw)?;
-        result.extra = external(&self.path, &result.nif)?;
+        result.extra = self.published(&result.nif)?;
+        // Uma edição importada explicitamente mantém a prioridade para este
+        // NIF e fonte, sem misturar nem somar valores das duas edições.
+        for item in external(&self.path, &result.nif)? {
+            result.extra.retain(|p| p.source != item.source);
+            result.extra.push(item);
+        }
+        result.extra.sort_by(|a, b| a.source.cmp(&b.source));
         Ok(result)
     }
 

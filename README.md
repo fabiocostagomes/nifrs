@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.12.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Podes continuar a usar a base v11 que já tens. A nova versão acelera as consultas com muitos contratos e verifica cada nova base antes de a instalar. Confirma a tua com `nifrs doctor`. Os rankings globais da IGF usam um resumo nas bases construídas a partir da v0.12.0. Em edições anteriores ou com filtros adicionais, o nifrs calcula os totais diretamente.
+**Atualização para a v0.13.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Para receber os indicadores da ACSS, do CORDIS e do TED, corre `nifrs update` ou, se usas o histórico completo, `nifrs update --full`. As bases v11 anteriores continuam a funcionar. Confirma a cobertura com `nifrs status` e a integridade com `nifrs doctor`.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -114,7 +114,7 @@ Para evitar reconstruções quando as fontes estão iguais, usa `--if-changed-fr
 
 ## Indicadores por entidade
 
-Usa `nifrs indicators 506811913` para consultar a evolução anual dos contratos e os prazos entre o anúncio e a primeira assinatura. O [guia de indicadores](docs/indicadores.md) explica a cobertura e a importação local opcional de dados da DGAL, ACSS, APA, CORDIS e TED.
+Usa `nifrs indicators 506811913` para consultar a evolução anual dos contratos e os prazos entre o anúncio e a primeira assinatura. Experimenta `nifrs indicators 508085888` para consultar também os exames convencionados por área, as participações no Horizonte Europa e as referências do TED com compradores estrangeiros. O [guia de indicadores](docs/indicadores.md) explica a cobertura, as limitações e a prioridade das importações locais.
 
 ## Acompanhar entidades
 

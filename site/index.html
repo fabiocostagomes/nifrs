@@ -893,6 +893,11 @@
     <details class="shelf" id="library">
       <summary id="library-summary">Favoritos e recentes</summary>
       <p class="note" id="edition-note"></p>
+      <details id="indicator-coverage" hidden>
+        <summary>Cobertura dos indicadores públicos</summary>
+        <p class="note">Percentagem de NIF coletivos elegíveis em cada extrato que têm correspondência nesta base. A ausência de registos não prova que não houve atividade.</p>
+        <div id="coverage-table"></div>
+      </details>
       <h3>Favoritos</h3>
       <div class="bookmarks" id="favorites"></div>
       <div class="split"><h3>Consultas recentes</h3><button type="button" class="link-btn" id="clear-recent">Limpar histórico</button></div>
@@ -2389,6 +2394,13 @@
       $("edition-note").textContent = state.live
         ? [intNum(status.sources.length) + " fontes", status.variant, editionNews, ...warnings].filter(Boolean).join(" · ")
         : "A demonstração contém apenas entidades de exemplo.";
+      const coverage = status?.indicator_coverage || [];
+      $("indicator-coverage").hidden = !coverage.length;
+      $("coverage-table").innerHTML = coverage.length ? table(
+        ["Fonte", "Período", "NIF na base", "Correspondência", "Registos"],
+        coverage.map(c => [esc(c.source.toUpperCase()), esc(c.period),
+          intNum(c.matched_entities) + " de " + intNum(c.eligible_entities),
+          Number(c.match_pct).toLocaleString("pt-PT") + "%", intNum(c.observations)]), [2,3,4]) : "";
       for (const key of ["favorites", "recent"]) {
         $(key).innerHTML = notebook[key].map(item =>
           `<button type="button" class="bookmark" data-open-nif="${esc(item.nif)}"><b>${esc(item.name)}</b><small>${esc(item.nif)}</small></button>`
@@ -2463,6 +2475,26 @@
       for (const source of report.extra || []) {
         const v = source.values;
         html += `<h3>${esc(source.source.toUpperCase())} · ${esc(source.edition)}</h3>`;
+        if (source.origin === "public") {
+          const link = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
+          const pages = {acss:"https://transparencia.sns.gov.pt/explore/dataset/exames-convencionados-e-area-mcdt/",
+            cordis:"https://cordis.europa.eu/projects", ted:"https://data.ted.europa.eu/"};
+          html += `<p class="note">${esc(source.attribution)} ${link(pages[source.source], "Fonte")} · ${link(source.license_url, "Condições de reutilização")}</p>`;
+          if (source.source === "acss") {
+            html += table(["Ano", "Área MCDT", "Atos", "Requisições"],
+              v.map(x => [esc(x.ano), esc(x.area), intNum(x.atos), intNum(x.requisicoes)]), [2,3]);
+          } else if (source.source === "cordis") {
+            const roles = {coordinator:"Coordenação", participant:"Participante", thirdParty:"Terceiro", associatedPartner:"Parceiro associado"};
+            html += table(["Projeto", "Participação"], v.map(x =>
+              [link("https://cordis.europa.eu/project/id/" + encodeURIComponent(x.projeto), x.projeto), esc(roles[x.papel] || x.papel)]));
+          } else if (source.source === "ted") {
+            html += table(["Anúncio", "Publicação", "País do comprador", "Referência"], v.map(x => [
+              link("https://ted.europa.eu/pt/notice/-/detail/" + encodeURIComponent(x.anuncio.replace(/^0+/, "")), x.anuncio),
+              esc(date(x.data)), esc(x.pais_comprador), esc(x.contrato)]));
+          }
+          continue;
+        }
+        html += '<p class="note">Importação local</p>';
         if (source.source === "dgal") html += `<p>Prazo médio de pagamentos em ${esc(date(v.data))} · <strong>${v.prazo_medio_dias == null ? "Sem valor validado" : intNum(v.prazo_medio_dias) + " dias"}</strong></p>`;
         else if (source.source === "apa") html += `<p>Registos identificados · ${esc(v.registos.join(", "))}</p>`;
         else if (Array.isArray(v) && v.length) {

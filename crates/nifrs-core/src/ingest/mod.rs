@@ -12,6 +12,7 @@ pub mod municipios_pt;
 pub mod prr;
 pub mod pt2020;
 pub mod pt2030;
+mod public_indicators;
 mod referencias;
 pub mod startup;
 
@@ -107,6 +108,7 @@ pub struct BuildReport {
 }
 
 enum SourceJob {
+    PublicIndicators(Box<public_indicators::Edition>),
     IneSetor(ine_setores::Serie),
     Referencia(referencias::Referencia),
     Startup,
@@ -182,6 +184,10 @@ fn inputs_sha256(planned: &[PlannedFile]) -> Result<String> {
         let m = &file.meta;
         let mut extra = Vec::new();
         match &file.job {
+            SourceJob::PublicIndicators(edition) => {
+                // Incluir a transformação, mesmo quando o recurso oficial é o mesmo.
+                extra.push(("public-v1", edition.fingerprint()?));
+            }
             SourceJob::GleifGoldenCopy {
                 rr_path,
                 bic_lei_path,
@@ -225,7 +231,7 @@ fn resolve_inputs(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         fs::create_dir_all(parent)?;
     }
 
-    let planned = if opts.from_source {
+    let mut planned = if opts.from_source {
         resolve_and_download(opts)?
     } else {
         let mut files = resolve_from_local_cache(opts)?;
@@ -261,6 +267,7 @@ fn resolve_inputs(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         files
     };
 
+    public_indicators::plan(opts, &mut planned)?;
     Ok(planned)
 }
 
@@ -289,6 +296,7 @@ fn import_database(
             item.path.file_name().and_then(|n| n.to_str()).unwrap_or("")
         );
         let stats: IngestStats = match item.job {
+            SourceJob::PublicIndicators(ref edition) => edition.ingest(&mut conn, &item.meta)?,
             SourceJob::IneSetor(ref serie) => serie.ingest(&mut conn)?,
             SourceJob::Referencia(r) => r.ingest(&mut conn, &item.path)?,
             SourceJob::Startup => startup::ingest_startup(&mut conn, &item.path)?,

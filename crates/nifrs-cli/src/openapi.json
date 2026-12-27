@@ -292,6 +292,22 @@
           "snapshot_age_days": {"type": ["integer", "null"]},
           "source_age_days": {"type": "object", "additionalProperties": {"type": ["integer", "null"]}},
           "warnings": {"type": "array", "items": {"type": "string"}},
+          "indicator_coverage": {
+            "type": "array",
+            "description": "Correspondência dos NIF coletivos elegíveis em cada extrato público com as entidades da base.",
+            "items": {
+              "type": "object",
+              "required": ["source", "period", "eligible_entities", "matched_entities", "observations", "match_pct"],
+              "properties": {
+                "source": {"type": "string"},
+                "period": {"type": "string"},
+                "eligible_entities": {"type": "integer", "minimum": 1},
+                "matched_entities": {"type": "integer", "minimum": 1},
+                "observations": {"type": "integer", "minimum": 1},
+                "match_pct": {"type": "number", "minimum": 0, "maximum": 100}
+              }
+            }
+          },
           "sources": {
             "type": "array",
             "items": {
@@ -362,7 +378,15 @@
             "items": {
               "type": "object",
               "required": ["source", "edition", "url", "values"],
-              "properties": {"source": {"type": "string"}, "edition": {"type": "string"}, "url": {"type": "string"}, "values": {"type": ["object", "array"]}}
+              "properties": {
+                "source": {"type": "string"},
+                "edition": {"type": "string"},
+                "url": {"type": "string"},
+                "origin": {"type": "string", "enum": ["public", "local"]},
+                "attribution": {"type": "string"},
+                "license_url": {"type": "string", "format": "uri"},
+                "values": {"type": ["object", "array"]}
+              }
             }
           }
         }

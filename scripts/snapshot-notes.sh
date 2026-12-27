@@ -39,6 +39,22 @@ jq -er '
       (.[] | "- [\(.resource_title)](https://dados.gov.pt/pt/datasets/\(.dataset_slug)/)"),
       ""
     else empty end),
+  (if (.indicator_coverage | length) > 0 then
+    "### Indicadores públicos",
+    "",
+    "O nifrs seleciona entidades coletivas com correspondência na base. Cada percentagem compara os NIF encontrados com os NIF elegíveis no extrato, sem medir a cobertura de toda a atividade.",
+    "",
+    (. as $m | .indicator_coverage[] as $c |
+      ($m.sources[] | select(.fonte == $c.source)) as $s |
+      "- **\($c.source | ascii_upcase)** · edição \($s.last_modified) · \($c.period) · \($c.matched_entities) de \($c.eligible_entities) NIF (\($c.match_pct)%) · \($c.observations) registos."),
+    "",
+    "ACSS, I.P. · [Exames Convencionados por Área MCDT](https://transparencia.sns.gov.pt/explore/dataset/exames-convencionados-e-area-mcdt/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Atos e requisições agregados separadamente por ano e área. O último ano pode ser parcial.",
+    "",
+    "União Europeia · [CORDIS](https://cordis.europa.eu/projects) · [Decisão 2011/833/UE](https://eur-lex.europa.eu/eli/dec/2011/833/oj). Participações distintas de organizações portuguesas por projeto e papel, sem montantes.",
+    "",
+    "União Europeia · [TED Open Data](https://data.ted.europa.eu/) · [Condições de reutilização](https://ted.europa.eu/en/legal-notice). Referências de fornecedores portugueses com compradores estrangeiros em anúncios de resultados. Cobertura parcial e possíveis repetições entre anúncios.",
+    ""
+  else empty end),
   (if any(.sources[]; .fonte == "dgal_freguesias") then
     "As [freguesias](https://portalautarquico.dgal.gov.pt/pt-PT/freguesias/) provêm da Direção-Geral das Autarquias Locais (DGAL). Os [avisos legais](https://portalautarquico.dgal.gov.pt/pt-PT/avisos-legais/) exigem menção da fonte e admitem uso pessoal ou público sem fins lucrativos ou ofensivos.",
     ""

@@ -947,6 +947,17 @@ pub fn print_status(report: &StatusReport) {
         report.variant,
         age(report.snapshot_age_days)
     );
+    for coverage in &report.indicator_coverage {
+        println!(
+            "  {} · {} · {} de {} entidades elegíveis ({:.1}%) · {} registos",
+            coverage.source.to_uppercase(),
+            clean(&coverage.period),
+            fmt_int(coverage.matched_entities),
+            fmt_int(coverage.eligible_entities),
+            coverage.match_pct,
+            fmt_int(coverage.observations)
+        );
+    }
     for warning in &report.warnings {
         println!("  {} · {}", pal.yellow("Aviso"), clean(warning));
     }

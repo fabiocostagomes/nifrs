@@ -205,7 +205,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name":"entity_indicators",
-                        "description":"Contratos por ano e papel, mediana até à primeira assinatura e indicadores locais adicionais.",
+                        "description":"Contratos por ano e papel, mediana até à primeira assinatura, ACSS, CORDIS, TED e importações locais quando disponíveis.",
                         "inputSchema":{"type":"object","properties":{"nif":{"type":"string"}},"required":["nif"]}
                     },
                     {
@@ -215,7 +215,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "data_sources_status",
-                        "description": "Devolve a proveniência, datas de atualização, licenças e contagem de registos de todas as fontes oficiais (dados.gov.pt e Autoridade Tributária) presentes na base de dados local do nifrs.",
+                        "description": "Devolve a proveniência, as datas de atualização, as licenças e as contagens das fontes oficiais, incluindo a cobertura dos indicadores públicos quando disponíveis.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {}
@@ -509,7 +509,8 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             let report = db.diagnose(false).map_err(|e| e.to_string())?;
             Ok(
                 json!({"ok":true,"variant":report.variant,"schema_version":report.schema_version,
-                "total_entities":report.database.total_entities,"warnings":report.warnings})
+                "total_entities":report.database.total_entities,"indicator_coverage":report.indicator_coverage,
+                "warnings":report.warnings})
                 .to_string(),
             )
         }

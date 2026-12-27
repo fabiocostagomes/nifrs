@@ -100,7 +100,9 @@ def projects(data):
 
 def contracts(data):
     result = defaultdict(set)
-    for row in csv.DictReader(data):
+    for count, row in enumerate(csv.DictReader(data), 1):
+        if count >= 10_000:
+            raise ValueError("Resposta TED possivelmente truncada")
         country = row["country"].rsplit("/", 1)[-1]
         nif = collective(row["nif"])
         portuguese = row["nif"].startswith("PT") or row.get("supplier_country") == "PRT"

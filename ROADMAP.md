@@ -179,11 +179,18 @@
 - [x] Testar a recuperação perante erros de importação, cópias incompletas, manifestos incoerentes e pacotes truncados.
 - [x] Verificar as bases das duas variantes nos temporizadores, mesmo quando as fontes não mudam.
 
+## v0.13.0 — Indicadores públicos e qualidade dos dados
+
+- [x] Distribuir [atos e requisições da ACSS, participações no CORDIS e referências do TED](docs/indicadores.md) nas duas variantes, com atribuição e proveniência.
+- [x] Integrar a atualização no processo de publicação e verificar cada edição antes de substituir os pacotes.
+- [x] Medir e apresentar a correspondência dos NIF por fonte e detetar quebras de cobertura.
+- [x] [Estudar os dados públicos do SIOE da DGAEP](docs/dgaep.md) para classificar entidades e identificar a sua integração orgânica.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.
 - [x] [Rever as condições das cinco fontes opcionais](docs/reutilizacao.md) e identificar as condições de atribuição e as restrições de cada uma.
-- [ ] Antes de distribuir novos indicadores, confirmar a edição, a cobertura e os direitos sobre os campos concretos. Manter a DGAL e a APA em consulta local até esclarecer as restrições.
+- [ ] Confirmar as condições de reutilização e um acesso repetível ao SIOE antes de integrar a DGAEP. Manter os indicadores de pagamentos da DGAL e de produtores da APA em consulta local até esclarecer as restrições.
 - [x] [Testar instalação, execução e remoção com WinGet e Scoop](https://github.com/fabiocostagomes/nifrs/actions/runs/52103333026) em Windows x64.
 - [ ] Estabilizar os contratos de integração após testes de atualização entre várias versões antes de declarar a versão 1.0.
 

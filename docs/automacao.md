@@ -1,6 +1,19 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.12.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.13.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+
+## Preparar os indicadores públicos
+
+Os temporizadores e `scripts/publish-snapshot.sh` executam [a preparação](../scripts/refresh_indicators.py) sob o bloqueio da cache. Validam o catálogo europeu, a exportação da ACSS, o ZIP do CORDIS e a ligação dos resultados TED aos anúncios. O processo termina antes de publicar se um serviço falhar, uma edição recuar, os termos verificados mudarem ou a extração for incompleta. A última edição validada fica disponível para consulta.
+
+Para reproduzir uma construção com as três fontes fora dos temporizadores, usa a mesma pasta nos dois comandos.
+
+```bash
+python3 -B scripts/refresh_indicators.py --cache-dir cache/release
+nifrs build --from-source --cache-dir cache/release --output data/teste.sqlite --bundle-dir data/teste
+```
+
+O primeiro comando substitui `public-indicators-v1.json` de forma atómica apenas quando as edições mudam. O segundo inclui esse ficheiro se existir. Sem o primeiro comando, `--from-source` não renova estes três extratos. Uma cache antiga sem o ficheiro produz uma base sem esses indicadores. A publicação oficial exige os três. A impressão digital das entradas inclui a transformação e os metadados. As bases privadas `*.indicators.sqlite` ficam sempre de fora.
 
 ## Construir apenas quando há alterações
 
@@ -10,7 +23,7 @@ nifrs build --from-source --output data/teste.sqlite --bundle-dir data/teste \
   --if-changed-from data/teste/manifest.json --json
 ```
 
-O segundo comando verifica as fontes e pode renovar a cache. Quando o esquema e o campo `inputs_sha256` coincidem, devolve `{"unchanged":true}` e deixa os destinos intactos, mesmo que não existam. Omite a opção para recriar ficheiros em falta. A v0.12.0 atualiza a revisão das entradas para incluir os resumos IGF. Cada variante anterior exige uma primeira construção.
+O segundo comando verifica as fontes e pode renovar a cache. Quando o esquema e o campo `inputs_sha256` coincidem, devolve `{"unchanged":true}` e deixa os destinos intactos, mesmo que não existam. Omite a opção para recriar ficheiros em falta. A primeira inclusão dos indicadores na v0.13.0 exige uma construção por variante.
 
 O cálculo inclui o conteúdo das fontes e dos ficheiros auxiliares, a ordem de importação, a proveniência e as licenças. Se as regras de importação mudarem sem alteração do esquema, incrementa a revisão em `inputs_sha256` em `crates/nifrs-core/src/ingest/mod.rs`.
 
@@ -42,7 +55,7 @@ O ensaio consulta a publicação e pode atualizar a cache. Para testar toda a co
 
 ## Validações e recuperação
 
-O script confirma os tamanhos e SHA-256 da base e do pacote, executa `PRAGMA quick_check` e verifica os metadados, os resumos BASE e as contagens de entidades e do índice FTS5. Recusa uma base vazia ou recursos repetidos. Uma descida nas contagens gera aviso. A ausência de uma fonte anterior ou uma queda superior a 10% nas entidades, linhas lidas ou linhas mantidas por recurso suspende a publicação. Usa `ALLOW_COVERAGE_LOSS=true` apenas após confirmar que a redução é intencional.
+O script confirma os tamanhos e SHA-256 da base e do pacote, executa `PRAGMA quick_check` e verifica os metadados, os resumos BASE e as contagens de entidades e do índice FTS5. Recusa uma base vazia ou recursos repetidos. Uma descida nas contagens gera aviso. A ausência de uma fonte anterior ou uma queda superior a 10% nas entidades, linhas lidas ou linhas mantidas por recurso suspende a publicação. A mesma regra vale para o número de NIF elegíveis e com correspondência em cada extrato público. Usa `ALLOW_COVERAGE_LOSS=true` apenas após confirmar uma redução intencional na comparação dos manifestos. Esta opção mantém as verificações de integridade e o controlo independente da cache na preparação dos extratos.
 
 Os avisos de antiguidade são informativos. O limite é de 90 dias para o BASE corrente, PRR, PT2030 e GLEIF LEI e de 450 dias para INE, BPstat, DGAL, Startup e GLEIF ELF. Para séries anuais, verifica-se a última edição depois de 90 dias do fim do ano no BASE ou 365 dias nas restantes séries.
 
