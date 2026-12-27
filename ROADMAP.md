@@ -232,6 +232,13 @@
 - [x] Comparar entidades pela categoria CPV e pelo valor dos contratos, sem depender do CAE.
 - [x] Disponibilizar os mesmos dados na CLI, na API e no MCP e testar a rede em Chrome.
 
+## v0.16.1 — Consolidação da comparação
+
+- [x] Acelerar `market` com um índice dos campos necessários, mantendo as bases anteriores utilizáveis.
+- [x] Incluir `market` nas consultas de referência de desempenho.
+- [x] Acrescentar a concentração e a comparação aos relatórios HTML e Markdown.
+- [x] Escolher a categoria inicial pelo valor e exigir pelo menos três contratos.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.

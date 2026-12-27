@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.16.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.16.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Preparar os indicadores públicos
 
@@ -105,7 +105,7 @@ cargo build --locked --release --bin nifrs
 python3 -B scripts/benchmark.py --baseline referencia.json --output atual.json
 ```
 
-Cada uma das 14 consultas tem uma execução de aquecimento e cinco medições, incluindo o arranque da CLI. O script compara os SHA-256 da base e dos resultados JSON e devolve erro se o resultado mudar ou se a mediana aumentar mais de 25% **e** mais de 5 ms. Ajusta `--runs` e `--threshold` (percentagem) se necessário. As consultas incluem `indicators 508085888` e `indicators 506811913`. Se a lista de consultas mudou, mede de novo a referência com o mesmo script. A CI testa a lógica de comparação. As medições com dados reais são locais.
+Cada uma das 16 consultas tem uma execução de aquecimento e cinco medições, incluindo o arranque da CLI. O script compara os SHA-256 da base e dos resultados JSON e devolve erro se o resultado mudar ou se a mediana aumentar mais de 25% **e** mais de 5 ms. Ajusta `--runs` e `--threshold` (percentagem) se necessário. As consultas incluem `indicators 508085888`, `indicators 506811913`, `market 506362299` e `market 500051070 --cpv 452`. Um binário anterior à v0.16.0 não tem o comando `market`. Se a lista de consultas mudou, mede de novo a referência com o mesmo script. A CI testa a lógica de comparação. As medições com dados reais são locais.
 
 ### Tempo e memória da construção
 

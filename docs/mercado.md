@@ -31,7 +31,7 @@ O comando mostra, por ano e por papel, o peso da principal contraparte e das tr�
 
 ## Comparação com entidades semelhantes
 
-A comparação usa as categorias dos contratos (CPV), porque o CAE pode não corresponder ao que a entidade vende ao Estado. Em cada papel, o nifrs escolhe o grupo CPV com mais contratos da entidade. Para escolher outra categoria, indica entre dois e oito algarismos.
+A comparação usa as categorias dos contratos (CPV), porque o CAE pode não corresponder ao que a entidade vende ao Estado. Em cada papel, o nifrs escolhe o grupo CPV com mais valor entre os que têm pelo menos três contratos, para que um único contrato elevado não defina a categoria. Se nenhum tiver três, escolhe o de maior valor. Para escolher outra categoria, indica entre dois e oito algarismos.
 
 ```bash
 nifrs market 500051070 --cpv 452
@@ -49,4 +49,6 @@ Um contrato com vários códigos conta em cada categoria pelo valor integral. Po
 
 ## Integrações
 
-Os mesmos dados estão em `nifrs market <NIF> --json`, em `GET /api/v1/entities/{nif}/market?cpv=452` e na ferramenta MCP `entity_market`. O nifrs calcula os resultados a pedido. Na base completa, a primeira consulta das entidades com mais contratos pode demorar mais de dez segundos num disco lento. As seguintes são mais rápidas.
+Os mesmos dados estão em `nifrs market <NIF> --json`, em `GET /api/v1/entities/{nif}/market?cpv=452` e na ferramenta MCP `entity_market`. O nifrs calcula os resultados a pedido. Os relatórios HTML e Markdown incluem a concentração e a comparação na categoria inicial.
+
+As bases publicadas a partir da v0.16.1 têm um índice próprio para estas consultas. Sem esse índice, o resultado é igual, mas a primeira consulta das entidades com mais contratos na base completa pode demorar mais de dez segundos. Corre `nifrs update --full` para o receber.

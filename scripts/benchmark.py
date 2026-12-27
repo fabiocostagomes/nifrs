@@ -18,6 +18,8 @@ CASES = (
     "analyze 506362299",
     "indicators 508085888",
     "indicators 506811913",
+    "market 506362299",
+    "market 500051070 --cpv 452",
     "search --fonte startup",
     "top base",
     "top base --ano 2025",

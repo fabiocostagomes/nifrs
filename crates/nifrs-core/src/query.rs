@@ -59,6 +59,7 @@ struct SchemaCaps {
     has_base_resumo_table: bool,
     has_igf_top: bool,
     has_public_indicators: bool,
+    has_contratos_resumo: bool,
 }
 
 impl SchemaCaps {
@@ -154,6 +155,12 @@ impl SchemaCaps {
             has_igf_top: tables.contains("igf_top"),
             has_public_indicators: tables.contains("public_indicators")
                 && tables.contains("indicator_coverage"),
+            has_contratos_resumo: conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master
+                 WHERE type='index' AND name='idx_base_contratos_resumo')",
+                [],
+                |r| r.get(0),
+            )?,
         })
     }
 }

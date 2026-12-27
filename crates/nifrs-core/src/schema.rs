@@ -586,6 +586,9 @@ pub fn create_indexes(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_base_contratos_ano_id_preco
             ON base_contratos(ano, id_contrato, preco_contratual);
+        -- `market` lê só estes campos. Sem o índice, cada contrato obriga a ler uma linha larga.
+        CREATE INDEX IF NOT EXISTS idx_base_contratos_resumo
+            ON base_contratos(id_contrato, ano, preco_contratual, tipo_procedimento);
         CREATE INDEX IF NOT EXISTS idx_base_partes_nif_papel ON base_contrato_partes(nif, papel, id_contrato);
         CREATE INDEX IF NOT EXISTS idx_base_partes_contrato  ON base_contrato_partes(id_contrato, papel, nif);
         CREATE INDEX IF NOT EXISTS idx_base_resumo_rank

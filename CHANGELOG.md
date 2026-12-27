@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.16.1] — 2026-12-27
+
+Atualiza o executável e corre `nifrs update` ou `nifrs update --full` para receber o novo índice. O esquema SQLite v11 mantém-se e as bases anteriores continuam a servir.
+
+- As consultas de `nifrs market` ficam mais rápidas com as novas bases, sobretudo na primeira consulta à base completa.
+- A comparação começa pela categoria de [maior valor com pelo menos três contratos](docs/mercado.md#comparação-com-entidades-semelhantes), em vez da mais frequente. Para obter a categoria anterior, usa `--cpv`.
+- Os relatórios HTML e Markdown incluem a concentração por ano, a comparação e até dez entidades próximas.
+- Cada elemento de `categorias` passa a indicar `valor_total`. A lista inclui até oito categorias, por valor.
+
 ## [0.16.0] — 2026-12-27
 
 Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir.

@@ -256,7 +256,7 @@
       "nifPath": {"name": "nif", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9]{9}$"}},
       "limit": {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200}},
       "top": {"name": "top", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 50}},
-      "cpv": {"name": "cpv", "in": "query", "required": false, "description": "Categoria CPV. Por omissão, o grupo com mais contratos em cada papel.", "schema": {"type": "string", "pattern": "^([0-9]{2,8}|[0-9]{8}-[0-9])$"}},
+      "cpv": {"name": "cpv", "in": "query", "required": false, "description": "Categoria CPV. Por omissão, o grupo com mais valor e pelo menos três contratos em cada papel.", "schema": {"type": "string", "pattern": "^([0-9]{2,8}|[0-9]{8}-[0-9])$"}},
       "format": {"name": "format", "in": "query", "required": false, "schema": {"type": "string", "enum": ["html", "md"], "default": "md"}},
       "cae5": {"name": "cae", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9]{5}$"}},
       "revisaoPath": {"name": "revisao", "in": "path", "required": true, "schema": {"type": "integer", "enum": [3, 4]}},
@@ -436,11 +436,12 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "required": ["cpv", "descricao", "contratos"],
+                    "required": ["cpv", "descricao", "contratos", "valor_total"],
                     "properties": {
                       "cpv": {"type": "string"},
                       "descricao": {"type": "string"},
-                      "contratos": {"type": "integer"}
+                      "contratos": {"type": "integer"},
+                      "valor_total": {"type": "number"}
                     }
                   }
                 }

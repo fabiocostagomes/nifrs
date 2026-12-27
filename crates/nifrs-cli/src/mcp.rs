@@ -213,7 +213,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         "description":"Concentração anual dos contratos BASE por contraparte e comparação com entidades de valor semelhante na mesma categoria CPV.",
                         "inputSchema":{"type":"object","properties":{
                             "nif":{"type":"string"},
-                            "cpv":{"type":"string","description":"Categoria CPV com 2 a 8 algarismos (ex.: '336'). Por omissão, usa o grupo com mais contratos da entidade em cada papel."}
+                            "cpv":{"type":"string","description":"Categoria CPV com 2 a 8 algarismos (ex.: '336'). Por omissão, usa em cada papel o grupo com mais valor e pelo menos três contratos."}
                         },"required":["nif"]}
                     },
                     {

@@ -19,7 +19,7 @@ pub const MIN_PARES: usize = 5;
 const MAX_PARES: usize = 20;
 /// Uma entidade com um valor dez vezes superior ou inferior já não é semelhante.
 const RAZAO_MAXIMA: f64 = 10.0;
-const MAX_CATEGORIAS: usize = 5;
+const MAX_CATEGORIAS: usize = 8;
 const PAPEIS: [(&str, &str); 2] = [
     ("adjudicatario", "adjudicante"),
     ("adjudicante", "adjudicatario"),
@@ -60,6 +60,7 @@ pub struct CategoriaMercado {
     pub cpv: String,
     pub descricao: String,
     pub contratos: u64,
+    pub valor_total: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -99,7 +100,7 @@ pub struct Comparacao {
     /// Vazio se a amostra for insuficiente.
     pub metricas: Vec<Metrica>,
     pub semelhantes: Vec<EntidadeSemelhante>,
-    /// Outras categorias frequentes, para repetir a consulta com `cpv`.
+    /// Principais categorias da entidade, por valor, para repetir a consulta com `cpv`.
     pub categorias: Vec<CategoriaMercado>,
 }
 
@@ -226,6 +227,17 @@ impl Contratos {
 }
 
 impl Database {
+    /// Contratos com ano, preço e procedimento, pelo índice que evita as linhas largas.
+    ///
+    /// As bases anteriores à v0.16.1 não o têm e continuam a funcionar.
+    fn contratos_resumidos(&self) -> &'static str {
+        if self.caps.has_contratos_resumo {
+            "base_contratos c INDEXED BY idx_base_contratos_resumo"
+        } else {
+            "base_contratos c"
+        }
+    }
+
     /// Contratos distintos de uma entidade num papel, com as contrapartes.
     fn contratos_mercado(
         &self,
@@ -241,11 +253,12 @@ impl Database {
         };
         // CROSS JOIN fixa a ordem dos ciclos. As linhas de cada contrato ficam
         // seguidas sem uma ordenação temporária.
+        let contratos = self.contratos_resumidos();
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT p.id_contrato,coalesce(c.ano,0),coalesce(c.preco_contratual,0),
                     coalesce(c.tipo_procedimento,''),q.nif
              FROM (SELECT DISTINCT id_contrato FROM base_contrato_partes WHERE nif=?1 AND papel=?2) p
-             CROSS JOIN base_contratos c ON c.id_contrato=p.id_contrato
+             CROSS JOIN {contratos} ON c.id_contrato=p.id_contrato
              LEFT JOIN base_contrato_partes q
                ON q.id_contrato=p.id_contrato AND q.papel=?3 AND q.nif<>?1
              {filter}"
@@ -346,25 +359,40 @@ impl Database {
         })
     }
 
-    /// Categorias com mais contratos, ao nível do grupo CPV (três algarismos).
+    /// Categorias com mais valor, ao nível do grupo CPV (três algarismos).
+    ///
+    /// Ficam primeiro as que têm contratos suficientes para uma comparação, para
+    /// que um único contrato elevado não defina a atividade da entidade.
     fn categorias_mercado(&self, nif: &str, papel: &str) -> Result<Vec<CategoriaMercado>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT substr(x.codigo,1,3),COUNT(DISTINCT x.id_contrato)
-             FROM base_contrato_partes p JOIN base_contrato_cpv x USING(id_contrato)
-             WHERE p.nif=?1 AND p.papel=?2 GROUP BY 1 ORDER BY 2 DESC,1 LIMIT ?3",
-        )?;
+        let contratos = self.contratos_resumidos();
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT g.grupo,COUNT(*),SUM(coalesce(c.preco_contratual,0))
+             FROM (SELECT DISTINCT substr(x.codigo,1,3) AS grupo,p.id_contrato
+                   FROM base_contrato_partes p JOIN base_contrato_cpv x USING(id_contrato)
+                   WHERE p.nif=?1 AND p.papel=?2) g
+             CROSS JOIN {contratos} ON c.id_contrato=g.id_contrato
+             GROUP BY 1 ORDER BY COUNT(*)>=?4 DESC,3 DESC,2 DESC,1 LIMIT ?3"
+        ))?;
         let items = stmt
-            .query_map(params![nif, papel, MAX_CATEGORIAS], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?))
-            })?
+            .query_map(
+                params![nif, papel, MAX_CATEGORIAS, MIN_CONTRATOS_PAR],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, u64>(1)?,
+                        r.get::<_, f64>(2)?,
+                    ))
+                },
+            )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         items
             .into_iter()
-            .map(|(cpv, contratos)| {
+            .map(|(cpv, contratos, valor)| {
                 Ok(CategoriaMercado {
                     descricao: self.descricao_cpv(&cpv)?,
                     cpv,
                     contratos,
+                    valor_total: cents(valor),
                 })
             })
             .collect()
@@ -393,13 +421,14 @@ impl Database {
         {
             // O `+` evita percorrer toda a tabela CPV pela chave primária só para
             // obter os contratos por ordem. O índice por código lê apenas a categoria.
-            let mut stmt = self.conn.prepare_cached(
+            let contratos = self.contratos_resumidos();
+            let mut stmt = self.conn.prepare_cached(&format!(
                 "SELECT g.id_contrato,coalesce(c.preco_contratual,0),p.nif
                  FROM (SELECT DISTINCT +id_contrato AS id_contrato FROM base_contrato_cpv
                        WHERE codigo>=?1 AND codigo<?2 ORDER BY 1) g
-                 CROSS JOIN base_contratos c ON c.id_contrato=g.id_contrato
-                 CROSS JOIN base_contrato_partes p ON p.id_contrato=g.id_contrato AND p.papel=?3",
-            )?;
+                 CROSS JOIN {contratos} ON c.id_contrato=g.id_contrato
+                 CROSS JOIN base_contrato_partes p ON p.id_contrato=g.id_contrato AND p.papel=?3"
+            ))?;
             let mut rows = stmt.query(params![cpv, after(&cpv), papeis.0])?;
             let mut current = String::new();
             let mut seen = Vec::<String>::new();
@@ -520,7 +549,7 @@ impl Database {
 
     /// Concentração por ano e comparação dentro de uma categoria de contratos.
     ///
-    /// Sem `cpv`, cada papel usa o grupo em que a entidade tem mais contratos.
+    /// Sem `cpv`, cada papel usa o grupo com mais valor e pelo menos três contratos.
     pub fn market(&self, raw: &str, cpv: Option<&str>) -> Result<Mercado> {
         let NifParseOutcome::Accepted { nif, .. } = parse_collective_nif(raw) else {
             return Err(NifrsError::InvalidOrFilteredNif(
@@ -781,6 +810,64 @@ mod tests {
         assert!(db.market(EU, Some("45")).unwrap().comparacao.is_empty());
         assert!(db.market(EU, Some("abc")).is_err());
         assert!(db.market("123456789", None).is_err());
+    }
+
+    #[test]
+    fn the_default_category_has_the_most_value_among_recurring_ones() {
+        let c = base();
+        let (s, b) = ("adjudicatario", "adjudicante");
+        for n in 0..5 {
+            contrato(
+                &c,
+                &format!("a{n}"),
+                2025,
+                10.0,
+                "",
+                &["75100000-7"],
+                &[(EU, s), (OUTRAS[0], b)],
+            );
+        }
+        for n in 0..3 {
+            contrato(
+                &c,
+                &format!("b{n}"),
+                2025,
+                100.0,
+                "",
+                &["45200000-9"],
+                &[(EU, s), (OUTRAS[0], b)],
+            );
+        }
+        contrato(
+            &c,
+            "c",
+            2025,
+            9000.0,
+            "",
+            &["30200000-1"],
+            &[(EU, s), (OUTRAS[0], b)],
+        );
+        let db = Database::from_connection(c, ":memory:".into()).unwrap();
+        assert!(db.caps.has_contratos_resumo);
+        let report = db.market(EU, None).unwrap();
+        let found: Vec<_> = report.comparacao[0]
+            .categorias
+            .iter()
+            .map(|x| (x.cpv.as_str(), x.contratos, x.valor_total))
+            .collect();
+        assert_eq!(
+            found,
+            [("452", 3, 300.0), ("751", 5, 50.0), ("302", 1, 9000.0)]
+        );
+        assert_eq!(report.comparacao[0].cpv, "452");
+
+        // Uma base anterior, sem o índice, dá o mesmo resultado.
+        db.conn
+            .execute_batch("DROP INDEX idx_base_contratos_resumo")
+            .unwrap();
+        let old = Database::from_connection(db.conn, ":memory:".into()).unwrap();
+        assert!(!old.caps.has_contratos_resumo);
+        assert_eq!(old.market(EU, None).unwrap(), report);
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::error::{NifrsError, Result};
 use crate::nif::sanitize_cp1252_control_chars;
 use crate::query::{
     BaseContractItem, BaseProcurementSignals, BpstatBenchmarkInfo, Database, EntityProfile,
-    Indicators, IneFinancasMunicipaisSummary, PartnerSummary, ProcurementIndicators,
+    Indicators, IneFinancasMunicipaisSummary, Mercado, PartnerSummary, ProcurementIndicators,
 };
 
 const DM_SANS_LATIN_WOFF2: &[u8] = include_bytes!("../assets/dm-sans-latin.woff2");
@@ -81,7 +81,7 @@ impl ReportFormat {
 
 /// Gera o dossiê completo de uma entidade no formato pedido (Markdown ou HTML autónomo).
 pub fn render_entity_report(profile: &EntityProfile, format: ReportFormat) -> String {
-    render_report(profile, format, None)
+    render_report(profile, format, None, None)
 }
 
 /// Acrescenta as séries anuais do Portal BASE à ficha, quando disponíveis.
@@ -92,19 +92,25 @@ pub fn render_database_report(
     format: ReportFormat,
 ) -> String {
     let indicators = db.contract_indicators(&profile.nif).ok();
-    render_report(profile, format, indicators.as_ref())
+    let market = db.market(&profile.nif, None).ok();
+    render_report(profile, format, indicators.as_ref(), market.as_ref())
 }
 
 fn render_report(
     profile: &EntityProfile,
     format: ReportFormat,
     indicators: Option<&Indicators>,
+    market: Option<&Mercado>,
 ) -> String {
+    let blocks = market
+        .filter(|m| m.nif == profile.nif)
+        .map(market_blocks)
+        .unwrap_or_default();
     let data =
         indicators.filter(|d| d.nif == profile.nif && (!d.annual.is_empty() || d.notices > 0));
     match format {
-        ReportFormat::Markdown => render_markdown(profile, data),
-        ReportFormat::Html => render_html(profile, data),
+        ReportFormat::Markdown => render_markdown(profile, data, &blocks),
+        ReportFormat::Html => render_html(profile, data, &blocks),
     }
 }
 
@@ -112,7 +118,224 @@ fn render_report(
 // Markdown
 // =============================================================================
 
-fn render_markdown(p: &EntityProfile, indicators: Option<&Indicators>) -> String {
+/// Uma tabela do dossiê, igual em Markdown e em HTML. Os textos vêm por escapar.
+struct ReportBlock {
+    title: String,
+    /// Cada cabeçalho indica se a coluna é numérica.
+    headers: Vec<(String, bool)>,
+    rows: Vec<Vec<String>>,
+    notes: Vec<String>,
+}
+
+fn market_blocks(m: &Mercado) -> Vec<ReportBlock> {
+    let share = |v: Option<f64>| v.map_or_else(|| "—".into(), fmt_pct);
+    let mut blocks = vec![];
+    for role in &m.concentracao {
+        let (title, partner) = market_role(role.papel);
+        let mut rows: Vec<_> = role.anos.iter().collect();
+        if rows.len() > 1 {
+            rows.push(&role.periodo);
+        }
+        let mut notes = vec![];
+        if role.anos.iter().any(|y| y.parcial) {
+            notes.push("O ano assinalado com * está incompleto.".into());
+        }
+        if role.periodo.contratos_sem_contraparte > 0 {
+            notes.push(format!(
+                "Contratos sem {partner} identificado · {}. Contam para o valor total.",
+                fmt_int(role.periodo.contratos_sem_contraparte)
+            ));
+        }
+        blocks.push(ReportBlock {
+            title: format!("Concentração por ano · {title}"),
+            headers: vec![
+                ("Ano".into(), false),
+                ("Contratos".into(), true),
+                ("Valor".into(), true),
+                (format!("Peso do principal {partner}"), true),
+                ("Peso dos três principais".into(), true),
+                (format!("Principal {partner}"), false),
+            ],
+            rows: rows
+                .into_iter()
+                .map(|y| {
+                    vec![
+                        y.ano.map_or_else(
+                            || "Total".into(),
+                            |ano| format!("{ano}{}", if y.parcial { "*" } else { "" }),
+                        ),
+                        fmt_int(y.contratos),
+                        fmt_eur(y.valor_total),
+                        share(y.top1_pct),
+                        share(y.top3_pct),
+                        y.principal
+                            .as_ref()
+                            .map_or_else(|| "—".into(), |p| format!("{} · {}", p.nome, p.nif)),
+                    ]
+                })
+                .collect(),
+            notes,
+        });
+    }
+    for c in &m.comparacao {
+        let (title, partner) = market_role(c.papel);
+        let mut notes = vec![format!(
+            "Posição {} entre {} entidades nesta categoria, por valor · {} · {}.",
+            fmt_int(c.posicao),
+            fmt_int(c.entidades),
+            match c.contratos {
+                1 => "1 contrato".into(),
+                n => format!("{} contratos", fmt_int(n)),
+            },
+            fmt_eur(c.valor_total)
+        )];
+        if c.metricas.is_empty() {
+            notes.push("Não há entidades semelhantes suficientes para calcular medianas.".into());
+        } else {
+            notes.push(format!(
+                "Medianas de {} entidades com um valor próximo na mesma categoria. A semelhança não significa que concorram entre si.",
+                c.semelhantes.len()
+            ));
+        }
+        let show = |name: &str, v: Option<f64>| match v {
+            None => "—".into(),
+            Some(v) if name == "valor_medio" => fmt_eur(v),
+            Some(v) if name.ends_with("_pct") => fmt_pct(v),
+            Some(v) if v.fract() == 0.0 => fmt_int(v as u64),
+            Some(v) => fmt_dec1(v),
+        };
+        blocks.push(ReportBlock {
+            title: format!("Comparação · {title} · CPV {} {}", c.cpv, c.descricao),
+            headers: ["Indicador", "Esta entidade", "Mediana", "Metade central"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, h)| (h.into(), i > 0))
+                .collect(),
+            rows: c
+                .metricas
+                .iter()
+                .map(|x| {
+                    vec![
+                        match x.nome {
+                            "contratos" => "Contratos".into(),
+                            "valor_medio" => "Valor médio por contrato".into(),
+                            "contrapartes" if c.papel == "adjudicante" => "Fornecedores".into(),
+                            "contrapartes" => "Compradores".into(),
+                            "top1_pct" => format!("Peso do principal {partner}"),
+                            _ => "Ajustes diretos".into(),
+                        },
+                        show(x.nome, x.valor),
+                        show(x.nome, x.mediana),
+                        match (x.q1, x.q3) {
+                            (Some(_), Some(_)) => {
+                                format!("{} a {}", show(x.nome, x.q1), show(x.nome, x.q3))
+                            }
+                            _ => "—".into(),
+                        },
+                    ]
+                })
+                .collect(),
+            notes,
+        });
+        if !c.semelhantes.is_empty() {
+            blocks.push(ReportBlock {
+                title: format!("Entidades mais próximas · CPV {}", c.cpv),
+                headers: vec![
+                    ("Entidade".into(), false),
+                    ("Contratos".into(), true),
+                    ("Valor".into(), true),
+                    (format!("Peso do principal {partner}"), true),
+                ],
+                rows: c
+                    .semelhantes
+                    .iter()
+                    .take(10)
+                    .map(|x| {
+                        vec![
+                            format!("{} · {}", x.nome, x.nif),
+                            fmt_int(x.contratos),
+                            fmt_eur(x.valor_total),
+                            share(x.top1_pct),
+                        ]
+                    })
+                    .collect(),
+                notes: vec![],
+            });
+        }
+    }
+    blocks
+}
+
+fn market_role(papel: &str) -> (&'static str, &'static str) {
+    if papel == "adjudicante" {
+        ("como comprador", "fornecedor")
+    } else {
+        ("como fornecedor", "comprador")
+    }
+}
+
+fn write_md_blocks(out: &mut String, blocks: &[ReportBlock]) {
+    for block in blocks {
+        let _ = writeln!(out, "### {}\n", escape_md_cell(&block.title));
+        if !block.rows.is_empty() {
+            for (name, _) in &block.headers {
+                let _ = write!(out, "| {} ", escape_md_cell(name));
+            }
+            out.push_str("|\n");
+            for (_, number) in &block.headers {
+                out.push_str(if *number { "| ---: " } else { "| --- " });
+            }
+            out.push_str("|\n");
+            for row in &block.rows {
+                for cell in row {
+                    let _ = write!(out, "| {} ", escape_md_cell(cell));
+                }
+                out.push_str("|\n");
+            }
+            out.push('\n');
+        }
+        for note in &block.notes {
+            let _ = writeln!(out, "{}\n", escape_md_cell(note));
+        }
+    }
+}
+
+fn write_html_blocks(out: &mut String, blocks: &[ReportBlock]) {
+    for block in blocks {
+        let _ = writeln!(out, "<h3>{}</h3>", escape_html(&block.title));
+        if !block.rows.is_empty() {
+            let class = |i: usize| {
+                if block.headers[i].1 {
+                    r#" class="num""#
+                } else {
+                    ""
+                }
+            };
+            out.push_str("<table><thead><tr>");
+            for (i, (name, _)) in block.headers.iter().enumerate() {
+                let _ = write!(out, "<th{}>{}</th>", class(i), escape_html(name));
+            }
+            out.push_str("</tr></thead><tbody>");
+            for row in &block.rows {
+                out.push_str("<tr>");
+                for (i, cell) in row.iter().enumerate() {
+                    let _ = write!(out, "<td{}>{}</td>", class(i), escape_html(cell));
+                }
+                out.push_str("</tr>");
+            }
+            out.push_str("</tbody></table>");
+        }
+        for note in &block.notes {
+            let _ = writeln!(out, "<p>{}</p>", escape_html(note));
+        }
+    }
+}
+
+fn render_markdown(
+    p: &EntityProfile,
+    indicators: Option<&Indicators>,
+    market: &[ReportBlock],
+) -> String {
     let mut out = String::with_capacity(8192);
     let clean_name = sanitize_cp1252_control_chars(&p.nome_principal);
     let _ = writeln!(out, "# {clean_name} (`NIF {}`)\n", p.nif);
@@ -612,6 +835,15 @@ fn render_markdown(p: &EntityProfile, indicators: Option<&Indicators>) -> String
         }
     }
 
+    if !market.is_empty() {
+        let _ = writeln!(
+            out,
+            "## {sec_num}. Concentração e comparação — Portal BASE\n"
+        );
+        sec_num += 1;
+        write_md_blocks(&mut out, market);
+    }
+
     // Análise, Indicadores Objetivos, Rede, GLEIF L2 & Benchmark BdP
     if !p.analise.is_empty() {
         let a = &p.analise;
@@ -1049,7 +1281,11 @@ fn write_md_financas_municipais(out: &mut String, sec_num: u32, fm: &IneFinancas
 // HTML / PDF A4 (Editorial Executive Dossier · 100% CSP-safe Inline SVG)
 // =============================================================================
 
-fn render_html(p: &EntityProfile, indicators: Option<&Indicators>) -> String {
+fn render_html(
+    p: &EntityProfile,
+    indicators: Option<&Indicators>,
+    market: &[ReportBlock],
+) -> String {
     let mut out = String::with_capacity(110_000);
     let title = format!("{} (NIF {}) — Dossiê nifrs", p.nome_principal, p.nif);
     let snapshot_date = p
@@ -2062,6 +2298,16 @@ fn render_html(p: &EntityProfile, indicators: Option<&Indicators>) -> String {
                 out.push_str("</tbody></table>");
             }
         }
+        out.push_str("</section>");
+    }
+
+    if !market.is_empty() {
+        let _ = writeln!(
+            out,
+            r#"<section><h2><span class="sec-num">{sec_num:02}</span>Concentração e comparação — Portal BASE</h2>"#
+        );
+        sec_num += 1;
+        write_html_blocks(&mut out, market);
         out.push_str("</section>");
     }
 
@@ -3294,6 +3540,89 @@ mod tests {
     };
 
     #[test]
+    fn market_blocks_are_escaped_and_keep_their_columns() {
+        use crate::query::{
+            Comparacao, Concentracao, ConcentracaoPapel, EntidadeSemelhante, Metrica,
+            ParceiroPrincipal,
+        };
+        let name = "A <b>|</b> B".to_string();
+        let year = |ano, parcial| Concentracao {
+            ano,
+            parcial,
+            contratos: 1200,
+            valor_total: 5000.0,
+            contrapartes: 2,
+            contratos_sem_contraparte: 1,
+            top1_pct: Some(60.0),
+            top3_pct: None,
+            principal: Some(ParceiroPrincipal {
+                nif: "500100144".into(),
+                nome: name.clone(),
+                quota_valor_pct: 60.0,
+            }),
+        };
+        let blocks = market_blocks(&Mercado {
+            nif: "506811913".into(),
+            nome: name.clone(),
+            ano_inicio: Some(2025),
+            ano_fim: Some(2026),
+            concentracao: vec![ConcentracaoPapel {
+                papel: "adjudicante",
+                periodo: year(None, false),
+                anos: vec![year(Some(2025), false), year(Some(2026), true)],
+            }],
+            comparacao: vec![Comparacao {
+                papel: "adjudicante",
+                cpv: "452".into(),
+                descricao: name.clone(),
+                contratos: 3,
+                valor_total: 300.0,
+                quota_valor_pct: Some(1.0),
+                posicao: 2,
+                entidades: 9,
+                contratos_sem_contraparte: 0,
+                metricas: vec![Metrica {
+                    nome: "valor_medio",
+                    valor: Some(100.0),
+                    q1: Some(50.0),
+                    mediana: Some(75.0),
+                    q3: Some(90.0),
+                }],
+                semelhantes: vec![EntidadeSemelhante {
+                    nif: "500391670".into(),
+                    nome: name,
+                    contratos: 3,
+                    valor_total: 290.0,
+                    valor_medio: 96.67,
+                    contrapartes: 1,
+                    contratos_sem_contraparte: 0,
+                    top1_pct: Some(100.0),
+                    ajustes_diretos_pct: 0.0,
+                }],
+                categorias: vec![],
+            }],
+        });
+        assert_eq!(blocks.len(), 3);
+        assert!(
+            blocks
+                .iter()
+                .all(|b| b.rows.iter().all(|r| r.len() == b.headers.len()))
+        );
+        let (mut md, mut html) = (String::new(), String::new());
+        write_md_blocks(&mut md, &blocks);
+        write_html_blocks(&mut html, &blocks);
+        assert!(
+            md.contains("| 2026* | 1 200 | 5 000,00 € | 60,0% | — |"),
+            "{md}"
+        );
+        assert!(md.contains("| Total | 1 200 |"));
+        assert!(md.contains("Valor médio por contrato | 100,00 € | 75,00 € | 50,00 € a 90,00 €"));
+        assert!(html.contains(r#"<th class="num">Peso do principal fornecedor</th>"#));
+        assert!(!html.contains("<b>") && html.contains("A &lt;b&gt;"));
+        assert!(!md.contains("<b>|"));
+    }
+
+    #[test]
     fn renders_markdown_and_xss_safe_html_with_procurement_indicators_and_charts() {
         let profile = EntityProfile {
             contexto: None,
@@ -3532,10 +3861,10 @@ mod tests {
             }],
             extra: vec![],
         };
-        let expanded = render_report(&profile, ReportFormat::Markdown, Some(&data));
+        let expanded = render_report(&profile, ReportFormat::Markdown, Some(&data), None);
         assert!(expanded.contains(r"A \| <B> | 2 | 12,5"));
         assert!(expanded.contains("2025 | adjudicante | 2 | 130,50 €"));
-        let expanded = render_report(&profile, ReportFormat::Html, Some(&data));
+        let expanded = render_report(&profile, ReportFormat::Html, Some(&data), None);
         assert!(expanded.contains("A | &lt;B&gt;"));
         assert!(expanded.contains("12,5</td>"));
 

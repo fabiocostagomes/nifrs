@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.16.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 instalada continua a servir. Se ainda não a atualizaste desde a v0.15.1, corre `nifrs update` ou `nifrs update --full` para receber os nomes corrigidos.
+**Atualização para a v0.16.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Depois corre `nifrs update` ou `nifrs update --full` para acelerar as comparações. A base v11 instalada continua a servir.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -219,7 +219,7 @@ nifrs serve --host 127.0.0.1 --port 8080
 
 Por omissão, o serviço escuta em `127.0.0.1`. O [guia de compatibilidade](docs/compatibilidade.md) descreve as respostas, o acesso à rede e as opções de privacidade.
 
-Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas no navegador. Podes limpar as consultas recentes e remover cada favorito. A demonstração usa uma lista independente. O resumo mostra a evolução da cobertura entre edições. Abre «Relações, concentração e comparação» numa ficha para explorar a rede de parceiros, os contratos anuais e os prazos de assinatura. Os relatórios HTML e Markdown incluem as séries e os prazos do Portal BASE.
+Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas no navegador. Podes limpar as consultas recentes e remover cada favorito. A demonstração usa uma lista independente. O resumo mostra a evolução da cobertura entre edições. Abre «Relações, concentração e comparação» numa ficha para explorar a rede de parceiros, os contratos anuais e os prazos de assinatura. Os relatórios HTML e Markdown incluem as séries, os prazos, a concentração e a comparação do Portal BASE.
 
 - `GET /ui` — interface web minimalista 100% offline (Entidades, Rankings, Comparação e Setores & Concelhos)
 - `GET /health`

@@ -192,7 +192,7 @@ enum Commands {
     Market {
         /// NIF português de 9 dígitos
         nif: String,
-        /// Categoria CPV com 2 a 8 algarismos (predefinido: a que tem mais contratos)
+        /// Categoria CPV com 2 a 8 algarismos (predefinido: a de maior valor com pelo menos três contratos)
         #[arg(long)]
         cpv: Option<String>,
     },
