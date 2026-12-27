@@ -30,13 +30,16 @@ SHA_LINUX_X64="$(get_sum x86_64-unknown-linux-gnu)"
 SHA_LINUX_ARM="$(get_sum aarch64-unknown-linux-gnu)"
 SHA_MAC_ARM="$(get_sum aarch64-apple-darwin)"
 SHA_MAC_X64="$(get_sum x86_64-apple-darwin)"
+SHA_WINDOWS="$(awk -v f="nifrs-${TAG}-x86_64-pc-windows-msvc.zip" '$2 == f { print $1 }' "$TMP_SUMS")"
 
-for v in "$SHA_LINUX_X64" "$SHA_LINUX_ARM" "$SHA_MAC_ARM" "$SHA_MAC_X64"; do
-  if [ "${#v}" -ne 64 ]; then
+for v in "$SHA_LINUX_X64" "$SHA_LINUX_ARM" "$SHA_MAC_ARM" "$SHA_MAC_X64" "$SHA_WINDOWS"; do
+  if [[ ! "$v" =~ ^[0-9a-f]{64}$ ]]; then
     echo "Erro: SHA-256 em falta ou inválido em SHA256SUMS.txt da release $TAG" >&2
     exit 1
   fi
 done
+
+python3 -B "$ROOT_DIR/scripts/windows_manifests.py" "$TAG" "$SHA_WINDOWS" "$ROOT_DIR/contrib/windows"
 
 cat > "$ROOT_DIR/contrib/aur/PKGBUILD" <<EOF
 # Maintainer: Fábio Gomes <fabiogomes127@gmail.com>
@@ -112,7 +115,7 @@ class Nifrs < Formula
 end
 EOF
 
-echo "Atualizados contrib/aur/PKGBUILD e contrib/homebrew/nifrs.rb para ${TAG} com SHA-256 verificados."
+echo "Atualizados os pacotes para AUR, Homebrew, WinGet e Scoop para ${TAG} com SHA-256 verificados."
 
 if command -v makepkg >/dev/null 2>&1; then
   (cd "$ROOT_DIR/contrib/aur" && makepkg --printsrcinfo > .SRCINFO)
