@@ -75,7 +75,7 @@ def check(binary, db, previous=None):
             assert get(f"/api/v1/entities/{sample}/indicators") == cli == mcp(command, sample)[0]
             print(f"OK · {count} fontes de indicadores para {sample}")
         assert get("/health")["status"] == "ok"
-        for path in ("/api/v1/watch", "/api/v1/changes"):
+        for path in ("/api/v1/watch", "/api/v1/changes", "/local/watch"):
             try:
                 get(path)
             except urllib.error.HTTPError as error:

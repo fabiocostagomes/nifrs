@@ -808,6 +808,12 @@
     .shelf button { text-align:left }
     .shelf .note { margin-block:8px; overflow-wrap:anywhere }
     .shelf td { overflow-wrap:anywhere }
+    #watch-history .filters-grid { margin:16px 0 0; padding-bottom:12px; align-items:center }
+    #watch-history .field:first-child { flex:1 1 270px; min-width:0 }
+    #watch-refresh { align-self:end; min-height:34px }
+    #watch-events { max-height:50vh; overflow:auto; overflow-wrap:anywhere }
+    #watch-events details { border-top:1px solid var(--line); padding:12px 0 }
+    #watch-events p { margin:8px 0 2px; color:var(--secondary) }
     #favorite { width:34px; font-size:19px; line-height:1; padding:0 }
     #favorite[aria-pressed=true] { color:var(--warn) }
     .bookmarks { display:flex; gap:7px; flex-wrap:wrap }
@@ -904,6 +910,26 @@
       <div class="bookmarks" id="recent"></div>
       <p class="note">Estas listas ficam guardadas neste navegador.</p>
       <p class="note" id="storage-notice" role="status" hidden>O navegador não permitiu guardar estas alterações.</p>
+    </details>
+
+    <details class="shelf" id="watch-history" hidden>
+      <summary>Histórico de alterações · sessão privada</summary>
+      <p class="note">As datas indicam quando o nifrs detetou cada alteração. Usa <code>nifrs watch sync</code> para comparar a base atual e depois atualiza esta lista.</p>
+      <div class="filters-grid">
+        <div class="field"><label for="watch-nif">Entidade</label>
+          <select id="watch-nif"><option value="">Todas as entidades</option></select>
+        </div>
+        <div class="field"><label for="watch-days">Período</label>
+          <select id="watch-days">
+            <option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option><option value="365">Últimos 365 dias</option>
+          </select>
+        </div>
+        <button type="button" class="link-btn" id="watch-refresh">Atualizar lista</button>
+      </div>
+      <div id="watch-totals"></div>
+      <p class="note" role="status" id="watch-status"></p>
+      <div id="watch-events"></div>
     </details>
 
     <div class="workspace" id="workspace">
@@ -3650,7 +3676,90 @@
       }
     };
 
+    // O fragmento nunca segue no pedido HTTP. A chave fica apenas nesta página.
+    function showHistory(token) {
+      const panel = $("watch-history"), entity = $("watch-nif"), days = $("watch-days");
+      const status = $("watch-status"), events = $("watch-events"), totals = $("watch-totals");
+      const labels = {
+        award: "Nova adjudicação como fornecedor", purchase: "Novo contrato como comprador",
+        contract: "Novo contrato", contract_changed: "Contrato alterado", amendment: "Modificação contratual",
+        indicator_added: "Novo indicador", indicator_changed: "Indicador alterado",
+        added: "Primeira observação", changed: "Registo alterado"
+      };
+      const fields = {
+        preco: "Preço", preco_final: "Preço final", adjudicatario: "Fornecedor", adjudicante: "Comprador",
+        requisicoes: "Requisições", pais_comprador: "País do comprador", publicacao: "Publicação",
+        inicio: "Início", cae: "CAE", pme: "PME", bic: "BIC"
+      };
+      function describe(records) {
+        return records.map(row => Object.entries(row).filter(([,v]) => v != null).map(([k,v]) => {
+          const key = fields[k] || k.replaceAll("_", " ");
+          const value = ["adjudicante","adjudicatario"].includes(k) ? (v ? "Sim" : "Não")
+            : ["preco","preco_final"].includes(k) ? eur(v) : v;
+          return esc(key[0].toUpperCase() + key.slice(1)) + " · " + esc(value);
+        }).join(" &nbsp; / &nbsp; ")).join("<br>");
+      }
+      function eventCard(item, names) {
+        let key = item.key;
+        if (key.startsWith("[")) {
+          try { key = JSON.parse(key).filter(Boolean).join(" · "); } catch { /* chave de texto */ }
+        }
+        const source = item.source === "base_modificacoes" ? "BASE" : item.source.replaceAll("_", " ").toUpperCase();
+        const detected = new Date(item.detected_at).toLocaleString("pt-PT", {dateStyle:"short", timeStyle:"short"});
+        return `<details><summary>${tag(source)} ${esc(labels[item.kind])} · ${esc(names.get(item.nif))} · ${esc(detected)}</summary>
+          <p>${join([item.nif, key === item.nif ? "" : key])}</p>
+          ${item.previous ? `<p><b>Antes</b> · ${describe(item.previous)}</p>` : ""}
+          <p><b>Agora</b> · ${describe(item.current)}</p></details>`;
+      }
+      let request;
+      async function refresh() {
+        request?.abort();
+        const {signal} = request = new AbortController();
+        const params = new URLSearchParams({days:days.value});
+        if (entity.value) params.set("nif", entity.value);
+        status.textContent = "A consultar o histórico local…";
+        events.replaceChildren();
+        totals.replaceChildren();
+        try {
+          const r = await fetch("/local/watch?" + params, {
+            headers: {Authorization: "Bearer " + token}, mode:"same-origin", redirect:"error", cache:"no-store", signal
+          });
+          if (!r.ok) throw new Error();
+          const {watched,summary,changes} = await r.json();
+          if (signal.aborted) return;
+          const names = new Map(watched.map(w => [w.nif, w.name]));
+          entity.replaceChildren(new Option("Todas as entidades", ""),
+            ...watched.map(w => new Option(w.name + " · " + w.nif, w.nif)));
+          if (params.has("nif") && !names.has(params.get("nif"))) return refresh();
+          entity.value = params.get("nif") || "";
+          const count = (...kinds) => intNum(summary.groups.reduce((n,g) => n + (kinds.includes(g.kind) ? g.count : 0), 0));
+          totals.innerHTML = kpiGrid([
+            {label:"Novidades", value:intNum(summary.total)},
+            {label:"Adjudicações", value:count("award")},
+            {label:"Alterações contratuais", value:count("contract_changed","amendment")},
+            {label:"Indicadores", value:count("indicator_added","indicator_changed")}
+          ]);
+          status.textContent = !watched.length ? "Para começar, usa nifrs watch add <NIF> no terminal."
+            : !changes.length ? "Sem novidades neste período."
+            : changes.length < summary.total ? `A mostrar as ${changes.length} alterações mais recentes. Consulta as restantes com nifrs changes.`
+            : "Abre uma alteração para consultar os valores.";
+          events.innerHTML = changes.map(item => eventCard(item, names)).join("");
+        } catch {
+          if (!signal.aborted) status.textContent = "Histórico indisponível. Volta a abrir a ligação privada indicada por nifrs serve --watch.";
+        }
+      }
+      entity.onchange = days.onchange = $("watch-refresh").onclick = refresh;
+      panel.hidden = false;
+      panel.open = true;
+      refresh();
+    }
+
     if (embedded) {
+      if (/^#watch=[a-f0-9]{64}$/.test(location.hash)) {
+        const token = location.hash.slice(7);
+        history.replaceState(null, "", location.pathname + location.search);
+        showHistory(token);
+      }
       setMode(false, demo?.status);
       connect();
     } else loadDemo();

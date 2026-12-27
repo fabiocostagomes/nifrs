@@ -122,6 +122,17 @@ class SnapshotTests(unittest.TestCase):
                     after = dest.read_bytes() if dest.exists() else None
                     replace = names == incoming or (names is None and tag == "data-latest")
                     self.assertEqual(after, db.read_bytes() if replace else before)
+                    if replace:
+                        # Uma semana sem nova edição também pode ter avisos por entregar.
+                        with ExitStack() as stack:
+                            same = sync.sync_local(stack, db, manifest, tag)
+                        self.assertEqual(same, dest)
+                        with patch.object(sync.subprocess, "run") as run:
+                            sync.sync_watch(same)
+                            run.assert_not_called()
+                            Path(str(dest) + ".watch.sqlite").touch()
+                            sync.sync_watch(same)
+                            run.assert_called_once_with([sync.BIN, "--db", dest, "watch", "sync"], check=True)
 
     def test_partial_copy_restores_selected_database(self):
         names = ["base_contratos_2024", "at_beneficios_fiscais_2019", "eu_fts_2019"]

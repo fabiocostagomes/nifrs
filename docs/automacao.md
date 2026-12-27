@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.13.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.14.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Preparar os indicadores públicos
 
@@ -91,6 +91,8 @@ A base compacta é atualizada ao domingo e a completa no primeiro domingo do mê
 
 Com `SYNC_LOCAL_DB=true`, cada execução confere o SHA-256 da base de publicação presente em disco e compara o diagnóstico de `nifrs doctor` com o manifesto. Isto também acontece quando as fontes não mudam. Procura no diário a mensagem `base verificada` com a variante, o número de entidades e o de fontes. Se a base de consulta for substituída, a cópia anterior só é descartada depois de conferir o SHA-256 da nova. A execução mensal preserva a escolha de quem usa a base compacta.
 
+Na variante selecionada, a sincronização local executa `nifrs watch sync` se existir um histórico, mesmo quando o SHA-256 da base se mantém. Assim pode entregar um [aviso semanal](acompanhamento.md#notificações-opcionais) pendente. Se usares apenas a execução mensal, a entrega pode abranger várias semanas. Uma falha do serviço gráfico não interrompe a publicação.
+
 ## Comparar versões
 
 Guarda o executável anterior e usa a mesma base e a mesma máquina nas duas medições. O valor por omissão de `--db` é `data/nifrs.sqlite`.
@@ -126,8 +128,8 @@ Na medição local de 27 de dezembro de 2026, num i5-4278U com 8 GB de RAM, a co
 
 Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o executável instalado com o novo binário em sete repetições por consulta. O script simula uma atualização entre versões num servidor local descartável, incluindo erros de tamanho, SHA-256 e contagem de entidades. Valida ainda a formatação, Clippy, os testes, a integridade da base e a [compatibilidade das interfaces](compatibilidade.md). Guarda os dois relatórios em `target/benchmark-*` e termina com erro se houver regressões. Podes indicar `PREVIOUS_NIFRS`, `BENCH_DB` e `BENCH_RUNS`. Mantém as bases reais fora da CI pública.
 
-Podes passar caminhos de versões adicionais ao script. Cada executável cria uma base de teste isolada, atualizada pelo novo binário. O executável indicado por `PREVIOUS_NIFRS` serve de referência para os testes de desempenho. A CI usa duas bases sintéticas criadas com a compilação corrente e simula um erro temporário, uma interrupção a meio da transferência, um recurso inexistente e a falha persistente do servidor.
+Podes passar caminhos de versões adicionais ao script. Cada executável cria uma base de teste isolada, atualizada pelo novo binário. O executável indicado por `PREVIOUS_NIFRS` serve de referência para os testes de desempenho. O teste `scripts/check_watch.py` verifica as alterações por NIF, os avisos simulados e a consulta privada em loopback. Aceita como segundo argumento um executável anterior com suporte a `watch` para ensaiar a migração. A CI usa duas bases sintéticas criadas com a compilação corrente e simula um erro temporário, uma interrupção a meio da transferência, um recurso inexistente e a falha persistente do servidor.
 
 ```bash
-PREVIOUS_NIFRS=/caminho/0.13.0/nifrs ./scripts/check-release.sh /caminho/0.12.1/nifrs /caminho/0.11.1/nifrs
+PREVIOUS_NIFRS=/caminho/0.13.1/nifrs ./scripts/check-release.sh /caminho/0.12.1/nifrs /caminho/0.11.1/nifrs
 ```

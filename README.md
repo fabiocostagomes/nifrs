@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.13.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Podes continuar a usar a base da v0.13.0. Se ainda não tens os indicadores da ACSS, do CORDIS e do TED, corre `nifrs update` ou, para o histórico completo, `nifrs update --full`. Em caso de interrupção da transferência, o nifrs faz até três tentativas e mantém a base anterior até validar a nova. Confirma a cobertura com `nifrs status` e a integridade com `nifrs doctor`.
+**Atualização para a v0.14.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 e o histórico anterior continuam a funcionar. Para começar a comparar os indicadores públicos da ACSS, do CORDIS e do TED, corre `nifrs watch sync` depois de atualizar o executável. Se a base ainda não inclui esses indicadores, usa `nifrs update` ou `nifrs update --full`.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -121,13 +121,15 @@ Usa `nifrs indicators 506811913` para consultar a evolução anual dos contratos
 ```bash
 nifrs watch add 506811913
 nifrs watch list
-nifrs changes --days 30
-nifrs changes --nif 506811913 --limit 10 --json
+nifrs watch summary
+nifrs changes --nif 506811913 --days 30 --limit 10 --json
 ```
 
-A primeira leitura guarda uma referência local. Depois, `update`, `build`, a sincronização automática e `changes` comparam as edições v11. Podes forçar a leitura da edição instalada com `nifrs watch sync`. O histórico indica quando o nifrs detetou cada novidade. Uma primeira observação pode resultar de mais anos de cobertura. A ausência de uma linha não comprova o cancelamento de um contrato.
+A primeira leitura guarda uma referência local. Depois, o nifrs compara as edições e distingue adjudicações como fornecedor, compras, alterações de contratos e adendas do BASE. Também acompanha os indicadores públicos da ACSS, do CORDIS e do TED e as restantes fontes descritas no [guia de acompanhamento](docs/acompanhamento.md). A data indica quando o nifrs detetou a novidade. Uma ampliação da cobertura pode trazer registos antigos.
 
-O acompanhamento inclui dados de identificação, contratos e adendas do BASE, PRR, PT2020, PT2030, fundos europeus diretos, IGF, benefícios fiscais e relações GLEIF. As linhas sem identificador único são agrupadas por chaves da fonte. O histórico fica ao lado da base em `nifrs.sqlite.watch.sqlite`. A opção `--db` seleciona um histórico independente. O ficheiro é privado e fica fora dos pacotes publicados. `nifrs watch remove 506811913` apaga a subscrição e o respetivo histórico.
+`nifrs watch summary` resume os últimos sete dias. Para receber avisos locais opcionais usa `nifrs watch notify weekly` ou `nifrs watch notify on`. Os avisos começam desligados e dependem de uma sincronização. Para consultar o histórico na Web, corre `nifrs serve --watch` e abre a ligação privada do terminal.
+
+Cada base tem o seu próprio histórico, guardado ao lado do ficheiro principal em `nifrs.sqlite.watch.sqlite`. O histórico fica fora dos pacotes publicados. `nifrs watch remove 506811913` apaga a subscrição e o histórico dessa entidade.
 
 ## Utilização
 

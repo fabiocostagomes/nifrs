@@ -194,6 +194,13 @@
 - [x] Testar a atualização a partir das versões 0.10.0, 0.11.0, 0.11.1, 0.12.0, 0.12.1 e 0.13.0.
 - [x] Simular a passagem de 2026 para 2027 e a chegada separada dos novos ficheiros nas duas variantes.
 
+## v0.14.0 — Alertas e histórico local
+
+- [x] Distinguir adjudicações, compras, alterações de contratos e modificações publicadas no BASE.
+- [x] Comparar os indicadores públicos da ACSS, do CORDIS e do TED sem avisos retroativos na migração.
+- [x] Disponibilizar [resumos por entidade e notificações locais opcionais](docs/acompanhamento.md).
+- [x] Consultar o histórico na Web em sessão privada de leitura e testar o isolamento face à API pública.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.

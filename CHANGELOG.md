@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.14.0] — 2026-12-27
+
+O [acompanhamento de entidades](docs/acompanhamento.md) passa a incluir alertas locais e uma vista privada na Web. A base principal mantém o esquema SQLite v11.
+
+- `nifrs changes` distingue novas adjudicações como fornecedor, compras, alterações de contratos e modificações publicadas no BASE. O JSON inclui o campo `kind`.
+- O histórico compara os indicadores públicos da ACSS, do CORDIS e do TED. A primeira leitura guarda a referência sem emitir alertas retroativos.
+- `nifrs watch summary` agrupa as novidades dos últimos sete dias por entidade, fonte e tipo. `nifrs watch notify on` e `weekly` ativam avisos locais por sincronização ou por semana concluída. Por omissão estão desligados.
+- `nifrs serve --watch` disponibiliza uma ligação privada de sessão para consultar o histórico por entidade e período. A API pública e o MCP continuam sem acesso ao histórico.
+
 ## [0.13.1] — 2026-12-27
 
 A versão mantém o esquema SQLite v11. Quem já usa os dados da v0.13.0 só precisa de atualizar o executável.

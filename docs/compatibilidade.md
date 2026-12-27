@@ -7,7 +7,7 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 - Uma evolução compatível pode acrescentar campos e novas rotas. A remoção de campos obrigatórios e as mudanças de tipo ou significado exigem uma nova versão da API ou um período de migração documentado. Antes da versão 1.0 do programa, este compromisso abrange os campos documentados na especificação. As tabelas SQLite internas podem mudar.
 - Usa `--json` na CLI. Os textos, o HTML e a disposição do terminal podem mudar. Os erros de argumentos HTTP podem vir em texto simples e os erros da aplicação incluem `error` em JSON.
 - No MCP, lê `result.isError` e o texto de `result.content`. As ferramentas `entity_indicators`, `data_sources_status` e `database_diagnostics` devolvem JSON no texto. A última executa o diagnóstico rápido. Usa `nifrs doctor --deep` na CLI para verificar todo o SQLite.
-- A validação VIES e as duas consultas individuais ao INE contactam serviços externos. As restantes consultas funcionam offline. A lista `watch` e o seu histórico ficam reservados à CLI. Os dados importados voluntariamente para `*.indicators.sqlite` tornam-se consultáveis pela API e pelo MCP. Mantém o servidor em `127.0.0.1` se só quiseres acesso local. Os dossiês HTML e Markdown incluem apenas as séries e os prazos calculados a partir da base principal.
+- A validação VIES e as duas consultas individuais ao INE contactam serviços externos. As restantes consultas funcionam offline. A lista `watch` e o seu histórico estão disponíveis na CLI e, mediante opção explícita, na [sessão local de leitura](acompanhamento.md#histórico-privado-na-web) de `serve --watch`. A API pública e o MCP continuam sem acesso. Os dados importados voluntariamente para `*.indicators.sqlite` tornam-se consultáveis pela API e pelo MCP. Mantém o servidor em `127.0.0.1` se só quiseres acesso local. Os dossiês HTML e Markdown incluem apenas as séries e os prazos calculados a partir da base principal.
 
 ## Indicadores desde a v0.13.0
 
@@ -20,3 +20,9 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 ```bash
 python3 -B scripts/check_interfaces.py target/release/nifrs data/nifrs.sqlite "$(command -v nifrs)"
 ```
+
+## Acompanhamento na v0.14.0
+
+O JSON de `changes` conserva os campos anteriores e acrescenta `kind`. Os tipos são `award`, `purchase`, `contract`, `contract_changed`, `amendment`, `indicator_added`, `indicator_changed`, `added` e `changed`. Os registos BASE antigos podem não distinguir o papel da entidade. Os novos incluem `adjudicatario` e `adjudicante` com valores 0 ou 1. Os identificadores de fonte dos indicadores públicos são `acss`, `cordis` e `ted`.
+
+`watch summary --json` devolve `days`, `total` e `groups`. Cada grupo contém `nif`, `name`, `source`, `kind` e `count`. O total independe do limite de `changes`. A consulta privada da Web é interna à aplicação e fica fora da especificação OpenAPI.

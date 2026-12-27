@@ -21,7 +21,9 @@ const WEB_FONT_LATIN_EXT: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/site/dm-sans-latin-ext.woff2"));
 use nifrs_core::error::NifrsError;
 use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
-use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
+use nifrs_core::query::{
+    Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter, WatchList, watch_path,
+};
 use nifrs_core::report::{ReportFormat, render_database_report};
 use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
 use serde::{Deserialize, Serialize};
@@ -478,8 +480,76 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .with_state(state)
 }
 
+#[derive(Clone)]
+struct PrivateHistory {
+    authorization: String,
+    authority: String,
+    path: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct HistoryQuery {
+    nif: Option<String>,
+    days: Option<u32>,
+}
+
+async fn watch_history(
+    State(session): State<PrivateHistory>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<HistoryQuery>,
+) -> Response {
+    if headers
+        .get(header::AUTHORIZATION)
+        .is_none_or(|v| v != session.authorization.as_str())
+        || headers
+            .get(header::HOST)
+            .is_none_or(|v| v != session.authority.as_str())
+        || headers
+            .get(header::ORIGIN)
+            .is_some_and(|v| v != format!("http://{}", session.authority).as_str())
+        || headers
+            .get("sec-fetch-site")
+            .is_some_and(|v| v != "same-origin")
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let days = query.days.unwrap_or(7);
+    if !(1..=36500).contains(&days) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let result = tokio::task::spawn_blocking(move || {
+        let list = if session.path.try_exists()? {
+            WatchList::open_readonly(&session.path)?
+        } else {
+            WatchList::open(Path::new(":memory:"))?
+        };
+        list.history(query.nif.as_deref(), days, 200)
+    })
+    .await;
+    match result {
+        Ok(Ok(data)) => (
+            [
+                (header::CACHE_CONTROL, "no-store"),
+                (
+                    header::HeaderName::from_static("cross-origin-resource-policy"),
+                    "same-origin",
+                ),
+            ],
+            Json(data),
+        )
+            .into_response(),
+        Ok(Err(NifrsError::InvalidOrFilteredNif(_))) => StatusCode::BAD_REQUEST.into_response(),
+        _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
 /// Arranca o servidor HTTP local / self-hosted (`axum`) sobre a base de dados SQLite.
-pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Result<()> {
+pub fn run_serve(
+    db_path: &Path,
+    host: &str,
+    port: u16,
+    with_watch: bool,
+) -> nifrs_core::error::Result<()> {
     // Valida imediatamente que a base de dados existe e abre corretamente antes de escutar
     let status = Database::open_readonly(db_path)?.sources_status()?;
 
@@ -487,6 +557,11 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
         .parse()
         .map_err(|e| NifrsError::Other(format!("Endereço inválido '{host}:{port}': {e}")))?;
 
+    if with_watch && !addr.ip().is_loopback() {
+        return Err(NifrsError::Other(
+            "serve --watch requer um endereço de loopback".into(),
+        ));
+    }
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -496,6 +571,27 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(addr).await?;
         let addr = listener.local_addr()?;
+        // Rota separada, sem a política CORS permissiva nem a cache da API pública.
+        let router = if with_watch {
+            let mut bytes = [0u8; 32];
+            getrandom::fill(&mut bytes).map_err(|e| std::io::Error::other(e.to_string()))?;
+            let token = hex::encode(bytes);
+            let session = PrivateHistory {
+                authorization: format!("Bearer {token}"),
+                authority: addr.to_string(),
+                path: watch_path(db_path),
+            };
+            eprintln!(
+                "Histórico privado · não partilhes esta ligação · http://{addr}/ui#watch={token}"
+            );
+            router.merge(
+                Router::new()
+                    .route("/local/watch", get(watch_history))
+                    .with_state(session),
+            )
+        } else {
+            router
+        };
         eprintln!(
             "nifrs v{} API a escutar em http://{} ({} entidades, {} fontes)",
             nifrs_core::VERSION,
@@ -538,7 +634,14 @@ async fn shutdown_signal() {
 }
 
 async fn web_ui() -> impl IntoResponse {
-    ([(header::CACHE_CONTROL, "no-cache")], Html(WEB_UI_HTML))
+    (
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_FRAME_OPTIONS, "DENY"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        Html(WEB_UI_HTML),
+    )
 }
 
 async fn web_demo_js() -> impl IntoResponse {

@@ -1,5 +1,5 @@
-use chrono::{SecondsFormat, Utc};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use chrono::{Datelike, SecondsFormat, Utc};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -34,6 +34,7 @@ pub struct Watched {
 }
 #[derive(Debug, Serialize)]
 pub struct Change {
+    pub kind: String,
     pub nif: String,
     pub source: String,
     pub key: String,
@@ -43,9 +44,57 @@ pub struct Change {
     pub current: Value,
 }
 
+#[derive(Debug, Serialize)]
+pub struct ChangeGroup {
+    pub nif: String,
+    pub name: String,
+    pub source: String,
+    pub kind: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WatchSummary {
+    pub days: u32,
+    pub total: usize,
+    pub groups: Vec<ChangeGroup>,
+}
+
+// Os registos anteriores à v0.14 não distinguem os dois papéis no BASE.
+const KIND: &str = "CASE
+    WHEN source='base' AND json_extract(current,'$[0].adjudicatario')=1
+        AND (previous IS NULL OR json_extract(previous,'$[0].adjudicatario')=0) THEN 'award'
+    WHEN source='base' AND previous IS NOT NULL THEN 'contract_changed'
+    WHEN source='base' AND json_extract(current,'$[0].adjudicante')=1 THEN 'purchase'
+    WHEN source='base' THEN 'contract'
+    WHEN source='base_modificacoes' THEN 'amendment'
+    WHEN source IN ('acss','cordis','ted') AND previous IS NULL THEN 'indicator_added'
+    WHEN source IN ('acss','cordis','ted') THEN 'indicator_changed'
+    WHEN previous IS NULL THEN 'added' ELSE 'changed' END";
+
+fn since(days: u32) -> Result<String> {
+    if !(1..=36500).contains(&days) {
+        return Err(NifrsError::Other("Usa 1 a 36500 dias".into()));
+    }
+    Ok((Utc::now() - chrono::Duration::days(days.into()))
+        .to_rfc3339_opts(SecondsFormat::Secs, true))
+}
+
 pub struct WatchList(Connection);
 
 impl WatchList {
+    /// A consulta pela Web nunca cria nem migra o histórico.
+    pub fn open_readonly(path: &Path) -> Result<Self> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        if conn.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != 0x4E465257 {
+            return Err(NifrsError::Other("Ficheiro de histórico inválido".into()));
+        }
+        Ok(Self(conn))
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         if path.is_symlink() {
             return Err(NifrsError::Other(
@@ -65,7 +114,10 @@ impl WatchList {
                 return Err(e.into());
             }
         }
-        let conn = Connection::open(path)?;
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::default() | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
         conn.busy_timeout(std::time::Duration::from_secs(15))?;
         let application: i64 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
         if application != 0x4E465257
@@ -97,9 +149,88 @@ impl WatchList {
                 snapshot TEXT,previous TEXT,current TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS changes_by_nif ON changes(nif,id);
+            CREATE INDEX IF NOT EXISTS changes_by_date ON changes(detected_at);
+            CREATE TABLE IF NOT EXISTS indicator_baselines(
+                nif TEXT PRIMARY KEY REFERENCES watched ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS notification_settings(
+                id INTEGER PRIMARY KEY CHECK(id=1), mode TEXT NOT NULL CHECK(mode IN ('on','weekly','off'))
+            );
+            CREATE TABLE IF NOT EXISTS notification_queue(
+                change_id INTEGER PRIMARY KEY REFERENCES changes(id) ON DELETE CASCADE
+            );
+            CREATE TRIGGER IF NOT EXISTS enqueue_change AFTER INSERT ON changes
+                WHEN EXISTS(SELECT 1 FROM notification_settings WHERE mode!='off')
+                BEGIN INSERT INTO notification_queue VALUES(NEW.id); END;
         ",
         )?;
         Ok(Self(conn))
+    }
+
+    pub fn notification_mode(&self) -> Result<String> {
+        Ok(self.0.query_row(
+            "SELECT COALESCE((SELECT mode FROM notification_settings),'off')",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn set_notifications(&mut self, mode: &str) -> Result<()> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
+            "INSERT INTO notification_settings VALUES(1,?1)
+                 ON CONFLICT(id) DO UPDATE SET mode=excluded.mode WHERE mode!=excluded.mode",
+            [mode],
+        )? > 0
+        {
+            tx.execute("DELETE FROM notification_queue", [])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// O aviso semanal abrange apenas semanas UTC completas. Uma falha do
+    /// ambiente gráfico deixa o lote disponível para a próxima sincronização.
+    pub fn deliver_pending(
+        &mut self,
+        send: impl FnOnce(usize, usize) -> Result<()>,
+    ) -> Result<bool> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mode: Option<String> = tx
+            .query_row("SELECT mode FROM notification_settings", [], |r| r.get(0))
+            .optional()?;
+        let cutoff = match mode.as_deref() {
+            Some("on") => None,
+            Some("weekly") => {
+                let today = Utc::now().date_naive();
+                let monday =
+                    today - chrono::Duration::days(today.weekday().num_days_from_monday().into());
+                Some(format!("{monday}T00:00:00Z"))
+            }
+            _ => return Ok(false),
+        };
+        let (count, entities) = tx.query_row(
+            "SELECT count(*),count(DISTINCT nif)
+            FROM notification_queue JOIN changes ON id=change_id
+            WHERE ?1 IS NULL OR detected_at<?1",
+            [&cutoff],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if count == 0 {
+            return Ok(false);
+        }
+        send(count, entities)?;
+        tx.execute(
+            "DELETE FROM notification_queue WHERE ?1 IS NULL OR change_id IN
+                    (SELECT id FROM changes WHERE detected_at<?1)",
+            [&cutoff],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn list(&self) -> Result<Vec<Watched>> {
@@ -168,7 +299,14 @@ impl WatchList {
                         chrono::DateTime::parse_from_rfc3339(a),
                         chrono::DateTime::parse_from_rfc3339(b),
                     )
-                    && a >= b
+                    && (a > b
+                        || (a == b
+                            && (!db.caps.has_public_indicators
+                                || tx.query_row(
+                                    "SELECT EXISTS(SELECT 1 FROM indicator_baselines WHERE nif=?1)",
+                                    [&id],
+                                    |r| r.get::<_, bool>(0),
+                                )?)))
                 {
                     continue;
                 }
@@ -181,23 +319,67 @@ impl WatchList {
         Ok(total)
     }
 
-    pub fn changes(&self, raw: Option<&str>, days: u32, limit: usize) -> Result<Vec<Change>> {
+    pub fn summary(&self, raw: Option<&str>, days: u32) -> Result<WatchSummary> {
+        self.summary_since(raw, days, &since(days)?)
+    }
+
+    fn summary_since(&self, raw: Option<&str>, days: u32, cutoff: &str) -> Result<WatchSummary> {
         let id = raw.map(normalize).transpose()?;
-        if !(1..=36500).contains(&days) || !(1..=10000).contains(&limit) {
-            return Err(NifrsError::Other(
-                "Usa 1 a 36500 dias e um limite entre 1 e 10000".into(),
-            ));
+        let mut query = self.0.prepare(&format!(
+            "SELECT nif,name,source,{KIND} AS kind,count(*)
+             FROM changes JOIN watched USING(nif)
+             WHERE (?1 IS NULL OR nif=?1) AND detected_at>=?2
+             GROUP BY nif,source,kind ORDER BY nif,source,kind"
+        ))?;
+        let groups = query
+            .query_map(params![id, cutoff], |r| {
+                Ok(ChangeGroup {
+                    nif: r.get(0)?,
+                    name: r.get(1)?,
+                    source: r.get(2)?,
+                    kind: r.get(3)?,
+                    count: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(WatchSummary {
+            days,
+            total: groups.iter().map(|g| g.count).sum(),
+            groups,
+        })
+    }
+
+    /// Lista, totais e detalhe usam a mesma transação e o mesmo instante de corte.
+    pub fn history(&self, raw: Option<&str>, days: u32, limit: usize) -> Result<Value> {
+        let cutoff = since(days)?;
+        let tx = self.0.unchecked_transaction()?;
+        let history = serde_json::json!({
+            "watched":self.list()?,
+            "summary":self.summary_since(raw,days,&cutoff)?,
+            "changes":self.changes_since(raw,&cutoff,limit)?,
+        });
+        tx.commit()?;
+        Ok(history)
+    }
+
+    pub fn changes(&self, raw: Option<&str>, days: u32, limit: usize) -> Result<Vec<Change>> {
+        self.changes_since(raw, &since(days)?, limit)
+    }
+
+    fn changes_since(&self, raw: Option<&str>, cutoff: &str, limit: usize) -> Result<Vec<Change>> {
+        let id = raw.map(normalize).transpose()?;
+        if !(1..=10000).contains(&limit) {
+            return Err(NifrsError::Other("Usa um limite entre 1 e 10000".into()));
         }
-        let cutoff = (Utc::now() - chrono::Duration::days(days.into()))
-            .to_rfc3339_opts(SecondsFormat::Secs, true);
-        let mut query = self.0.prepare(
-            "SELECT nif,source,item,detected_at,snapshot,previous,current FROM changes
-           WHERE (?1 IS NULL OR nif=?1) AND detected_at>=?2 ORDER BY id DESC LIMIT ?3",
-        )?;
+        let mut query = self.0.prepare(&format!(
+            "SELECT nif,source,item,detected_at,snapshot,previous,current,{KIND} FROM changes
+           WHERE (?1 IS NULL OR nif=?1) AND detected_at>=?2 ORDER BY id DESC LIMIT ?3"
+        ))?;
         let mut rows = query.query(params![id, cutoff, limit])?;
         let mut out = Vec::new();
         while let Some(r) = rows.next()? {
             out.push(Change {
+                kind: r.get(7)?,
                 nif: r.get(0)?,
                 source: r.get(1)?,
                 key: r.get(2)?,
@@ -249,7 +431,15 @@ fn observe(
         "INSERT INTO changes(nif,source,item,detected_at,snapshot,previous,current)
         VALUES(?1,?2,?3,?4,?5,?6,?7)",
     )?;
-    for &(source, sql) in QUERIES {
+    let indicators = if db.caps.has_public_indicators {
+        INDICATORS
+    } else {
+        &[]
+    };
+    let first = !indicators.is_empty()
+        && tx.execute("INSERT OR IGNORE INTO indicator_baselines VALUES(?1)", [id])? > 0;
+    for &(source, sql) in QUERIES.iter().chain(indicators) {
+        let baseline = first && indicators.iter().any(|&(s, _)| s == source);
         let mut stmt = db.conn.prepare_cached(sql)?;
         let mut rows = stmt.query([id])?;
         let mut grouped = BTreeMap::<String, Vec<String>>::new();
@@ -271,7 +461,7 @@ fn observe(
             if previous.as_deref() == Some(&current) {
                 continue;
             }
-            if notify {
+            if notify && !baseline && !only_new_roles(source, previous.as_deref(), &current)? {
                 event.execute(params![id, source, key, now, stamp, previous, current])?;
                 count += 1;
             }
@@ -284,13 +474,53 @@ fn observe(
     )?;
     Ok(count)
 }
+// A inclusão dos papéis no resumo de um contrato antigo não é uma alteração.
+fn only_new_roles(source: &str, previous: Option<&str>, current: &str) -> Result<bool> {
+    let Some(previous) = previous else {
+        return Ok(false);
+    };
+    if source != "base" || previous.contains("\"adjudicatario\":") {
+        return Ok(false);
+    }
+    let mut value: Value = serde_json::from_str(current)?;
+    if let Some(fields) = value[0].as_object_mut() {
+        fields.remove("adjudicatario");
+        fields.remove("adjudicante");
+    }
+    Ok(value == serde_json::from_str::<Value>(previous)?)
+}
+
+const INDICATORS: &[(&str, &str)] = &[
+    (
+        "acss",
+        "SELECT json_array(j.value->>'ano',j.value->>'area'),
+        json_object('atos',j.value->>'atos','requisicoes',j.value->>'requisicoes')
+        FROM public_indicators i,json_each(i.payload) j WHERE i.nif=?1 AND i.source='acss'",
+    ),
+    (
+        "cordis",
+        "SELECT j.value->>'projeto',json_object('papel',j.value->>'papel')
+        FROM public_indicators i,json_each(i.payload) j WHERE i.nif=?1 AND i.source='cordis'",
+    ),
+    (
+        "ted",
+        "SELECT json_array(j.value->>'anuncio',j.value->>'contrato'),
+        json_object('data',j.value->>'data','pais_comprador',j.value->>'pais_comprador')
+        FROM public_indicators i,json_each(i.payload) j WHERE i.nif=?1 AND i.source='ted'",
+    ),
+];
+
 // Cada consulta produz uma chave estável da fonte e um resumo JSON. Nenhum
 // identificador local de linha é comparável entre duas importações.
 const QUERIES: &[(&str, &str)] = &[
     ("entidade", "SELECT nif,json_object('nome',nome_principal,'cae',cae,'sede',sede,'pme',pme)
         FROM entidades WHERE nif=?1"),
     ("base", "SELECT c.id_contrato,json_object('ano',c.ano,'estado',c.estado,'preco',c.preco_contratual,
-        'assinatura',c.data_celebracao,'fim',c.data_fecho,'preco_final',c.preco_total_efetivo)
+        'assinatura',c.data_celebracao,'fim',c.data_fecho,'preco_final',c.preco_total_efetivo,
+        'adjudicatario',EXISTS(SELECT 1 FROM base_contrato_partes p WHERE p.id_contrato=c.id_contrato
+            AND p.nif=?1 AND p.papel='adjudicatario'),
+        'adjudicante',EXISTS(SELECT 1 FROM base_contrato_partes p WHERE p.id_contrato=c.id_contrato
+            AND p.nif=?1 AND p.papel='adjudicante'))
         FROM base_contratos c WHERE c.id_contrato IN
         (SELECT id_contrato FROM base_contrato_partes WHERE nif=?1)"),
     ("base_modificacoes", "SELECT json_array(id_contrato,data_modificacao,tipo_ato),
@@ -358,6 +588,8 @@ mod tests {
         assert_eq!(items[1].previous.as_ref().unwrap()[0]["preco"], 10.0);
         assert_eq!(items[1].current[0]["preco"], 99.0);
         assert_eq!(items[0].source, "base_modificacoes");
+        assert_eq!(items[0].kind, "amendment");
+        assert_eq!(items[1].kind, "contract_changed");
         assert!(items[0].previous.is_none());
         db.conn
             .execute_batch(
@@ -396,5 +628,96 @@ mod tests {
         assert!(list.sync(&db).is_err());
         assert_eq!(list.list().unwrap()[0].name, "A");
         assert!(list.changes(None, 30, 100).unwrap().is_empty());
+    }
+    #[test]
+    fn upgrading_preserves_contracts_and_baselines_indicators_even_on_same_edition() {
+        let mut db = fixture();
+        let mut list = WatchList::open(Path::new(":memory:")).unwrap();
+        list.add(&db, ID).unwrap();
+        list.0
+            .execute_batch(
+                "UPDATE observed SET payload=json_remove(payload,
+            '$[0].adjudicatario','$[0].adjudicante') WHERE source='base'",
+            )
+            .unwrap();
+        db.conn.execute_batch(r#"
+            CREATE TABLE public_indicators(nif,source,payload);
+            INSERT INTO public_indicators VALUES
+            ('506811913','acss','[{"ano":"2025","area":"Teste","atos":5,"requisicoes":3}]'),
+            ('506811913','cordis','[{"projeto":"101004829","papel":"participant"},{"projeto":"101004829","papel":"coordinator"}]'),
+            ('506811913','ted','[{"anuncio":"00129163-2025","data":"2025-02-26","pais_comprador":"ITA","contrato":"CON-0001"}]');
+        "#).unwrap();
+        db.caps.has_public_indicators = true;
+        assert_eq!(list.sync(&db).unwrap(), 0);
+        db.conn.execute_batch(r#"
+            UPDATE meta SET value='2026-01-03T10:00:00Z' WHERE key='built_at';
+            UPDATE public_indicators SET payload=json_set(payload,'$[0].atos',7) WHERE source='acss';
+            UPDATE public_indicators SET payload=json_array(payload->1,payload->0) WHERE source='cordis';
+            UPDATE public_indicators SET payload=json_set(payload,'$[0].contrato','CON-0002') WHERE source='ted';
+            INSERT INTO base_contrato_partes(id_contrato,nif,papel) VALUES ('C1','506811913','adjudicatario');
+        "#).unwrap();
+        assert_eq!(list.sync(&db).unwrap(), 3);
+        let history = list.history(Some(ID), 7, 1).unwrap();
+        assert_eq!(history["summary"]["total"], 3);
+        assert_eq!(history["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(list.summary(Some("516010085"), 7).unwrap().total, 0);
+        let changes = list.changes(None, 7, 10).unwrap();
+        assert_eq!(changes[0].kind, "indicator_added");
+        assert_eq!(changes[1].kind, "indicator_changed");
+        assert_eq!(changes[1].previous.as_ref().unwrap()[0]["atos"], 5);
+        assert_eq!(changes[2].kind, "award");
+        db.conn
+            .execute_batch(
+                "UPDATE meta SET value='2026-01-04T10:00:00Z' WHERE key='built_at';
+            DELETE FROM public_indicators;",
+            )
+            .unwrap();
+        assert_eq!(list.sync(&db).unwrap(), 0);
+        assert!(list.summary(None, 0).is_err());
+    }
+
+    #[test]
+    fn pending_notifications_retry_group_and_respect_opt_out_and_removal() {
+        let db = fixture();
+        let mut list = WatchList::open(Path::new(":memory:")).unwrap();
+        list.add(&db, ID).unwrap();
+        assert_eq!(list.notification_mode().unwrap(), "off");
+        let change = |list: &mut WatchList, day| {
+            db.conn
+                .execute_batch(&format!(
+                    "UPDATE meta SET value='2026-01-0{day}T10:00:00Z' WHERE key='built_at';
+                 UPDATE base_contratos SET preco_contratual={day};"
+                ))
+                .unwrap();
+            assert_eq!(list.sync(&db).unwrap(), 1);
+        };
+        change(&mut list, 2);
+        list.set_notifications("weekly").unwrap();
+        change(&mut list, 3);
+        change(&mut list, 4);
+        assert!(!list.deliver_pending(|_, _| panic!()).unwrap());
+        list.0
+            .execute_batch("UPDATE changes SET detected_at='2000-01-01T00:00:00Z'")
+            .unwrap();
+        change(&mut list, 5);
+        assert!(
+            list.deliver_pending(|_, _| Err(NifrsError::Other("sem serviço".into())))
+                .is_err()
+        );
+        assert!(
+            list.deliver_pending(|n, e| {
+                assert_eq!((n, e), (2, 1));
+                Ok(())
+            })
+            .unwrap()
+        );
+        assert!(!list.deliver_pending(|_, _| panic!()).unwrap());
+        assert_eq!(list.summary(None, 7).unwrap().total, 1);
+        list.set_notifications("off").unwrap();
+        list.set_notifications("on").unwrap();
+        assert!(!list.deliver_pending(|_, _| panic!()).unwrap());
+        change(&mut list, 6);
+        list.remove(ID).unwrap();
+        assert!(!list.deliver_pending(|_, _| panic!()).unwrap());
     }
 }

@@ -275,6 +275,9 @@ enum Commands {
         /// Porta TCP de escuta (predefinido: 8080)
         #[arg(long, default_value_t = 8080)]
         port: u16,
+        /// Mostra o histórico privado na Web com uma ligação de sessão (apenas loopback)
+        #[arg(long)]
+        watch: bool,
     },
 }
 
@@ -384,7 +387,9 @@ fn main() -> ExitCode {
         }
         Some(Commands::Mcp) => mcp::run_mcp_stdio(&db_path),
         Some(Commands::Tui { query }) => tui::run_tui(&db_path, query),
-        Some(Commands::Serve { host, port }) => serve::run_serve(&db_path, &host, port),
+        Some(Commands::Serve { host, port, watch }) => {
+            serve::run_serve(&db_path, &host, port, watch)
+        }
         None => {
             if let Some(nif) = cli.nif_shortcut {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json, cli.vies, cli.ine_cae)

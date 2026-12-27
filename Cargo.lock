@@ -1396,11 +1396,13 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nifrs-cli"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "axum",
  "clap",
  "crossterm",
+ "getrandom 0.4.4",
+ "hex",
  "nifrs-core",
  "ratatui",
  "rusqlite",
@@ -1414,7 +1416,7 @@ dependencies = [
 
 [[package]]
 name = "nifrs-core"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "calamine",
  "chrono",

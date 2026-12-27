@@ -225,8 +225,8 @@ def sync_local(stack, db, manifest, tag, transaction=None):
         if sha256(dest) == manifest["sqlite_sha256"]:
             if transaction and install_dir(dest, transaction).is_dir():
                 stack.enter_context(install(db, dest, transaction=transaction, already_installed=True))
-                return dest
-            return
+            # Mesmo sem nova edição, pode haver um resumo semanal pendente.
+            return dest
     elif tag != "data-latest":
         return
     if not db.is_file() or sha256(db) != manifest["sqlite_sha256"]:
