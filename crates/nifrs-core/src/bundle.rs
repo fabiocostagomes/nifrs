@@ -200,6 +200,8 @@ pub const MANIFEST_FILENAME: &str = "manifest.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotManifest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs_sha256: Option<String>,
     pub schema_version: u32,
     pub nifrs_version: String,
     pub built_at: String,
@@ -309,6 +311,7 @@ pub fn create_bundle(
     )?;
 
     let status = db.sources_status()?;
+    let inputs_sha256 = db.inputs_sha256()?;
     let schema_version = db.schema_version()?.unwrap_or(SCHEMA_VERSION);
     // Agora o SHARED lock da transação de leitura está garantidamente ativo; confirma que a
     // geração do ficheiro continua idêntica à do descritor `raw_src_file` antes de comprimir.
@@ -371,6 +374,7 @@ pub fn create_bundle(
     drop(db);
 
     let manifest = SnapshotManifest {
+        inputs_sha256,
         schema_version,
         nifrs_version: env!("CARGO_PKG_VERSION").to_string(),
         built_at: status.built_at.unwrap_or_else(|| Utc::now().to_rfc3339()),

@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand};
 use nifrs_core::bundle::{
     DEFAULT_RELEASE_BASE_URL, FULL_RELEASE_BASE_URL, create_bundle, update_from_release,
 };
-use nifrs_core::ingest::{BuildOptions, build_database};
+use nifrs_core::ingest::{BuildOptions, build_database, build_if_changed};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
 use nifrs_core::report::{ReportFormat, render_entity_report};
@@ -179,7 +179,7 @@ enum Commands {
     Status,
     /// Descarrega o snapshot pré-compilado mais recente a partir das GitHub Releases
     Update {
-        /// Descarrega a variante completa com todo o histórico do Portal BASE (2012–2026)
+        /// Descarrega a variante completa com todo o histórico do Portal BASE desde 2012
         #[arg(long)]
         full: bool,
         /// URL base da Release contendo manifest.json e nifrs.sqlite.zst
@@ -197,21 +197,27 @@ enum Commands {
         /// Caminho de saída do ficheiro SQLite (predefinido: --db)
         #[arg(long)]
         output: Option<PathBuf>,
-        /// Anos de contratos detalhados do Portal BASE separados por vírgula (ex.: 2024,2025,2026)
-        #[arg(long, value_delimiter = ',', default_values_t = vec![2024, 2025, 2026])]
-        base_years: Vec<u16>,
-        /// Anos de subvenções/doações da IGF separados por vírgula
-        #[arg(long, value_delimiter = ',', default_values_t = vec![2020, 2021, 2022, 2023, 2024, 2025])]
-        igf_years: Vec<u16>,
-        /// Anos de Benefícios Fiscais da AT separados por vírgula (suporta 2015–2025; predefinido: 2019–2025)
-        #[arg(long, value_delimiter = ',', default_values_t = vec![2019, 2020, 2021, 2022, 2023, 2024, 2025])]
-        bf_years: Vec<u16>,
-        /// Anos do EU Financial Transparency System (FTS) separados por vírgula (suporta 2007–2025; predefinido: 2019–2025)
-        #[arg(long, value_delimiter = ',', default_values_t = vec![2019, 2020, 2021, 2022, 2023, 2024, 2025])]
-        eu_fts_years: Vec<u16>,
-        /// Anos da listagem AT de Consignação IRS/IVA separados por vírgula (suporta 2015–2025; predefinido: 2015–2025)
-        #[arg(long, value_delimiter = ',', default_values_t = vec![2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025])]
-        consignacao_years: Vec<u16>,
+        /// Inclui BASE desde 2012, benefícios fiscais desde 2015 e EU FTS desde 2007
+        #[arg(long)]
+        full: bool,
+        /// Compara as entradas com este manifesto e só gera ficheiros se houver alterações
+        #[arg(long)]
+        if_changed_from: Option<PathBuf>,
+        /// Anos do Portal BASE separados por vírgula (por omissão desde 2024)
+        #[arg(long, value_delimiter = ',')]
+        base_years: Option<Vec<u16>>,
+        /// Anos da IGF separados por vírgula (por omissão desde 2020)
+        #[arg(long, value_delimiter = ',')]
+        igf_years: Option<Vec<u16>>,
+        /// Anos de benefícios fiscais separados por vírgula (por omissão desde 2019)
+        #[arg(long, value_delimiter = ',')]
+        bf_years: Option<Vec<u16>>,
+        /// Anos do EU FTS separados por vírgula (por omissão desde 2019)
+        #[arg(long, value_delimiter = ',')]
+        eu_fts_years: Option<Vec<u16>>,
+        /// Anos da consignação IRS/IVA separados por vírgula (por omissão desde 2015)
+        #[arg(long, value_delimiter = ',')]
+        consignacao_years: Option<Vec<u16>>,
         /// Omite o dataset GLEIF Golden Copy (LEI Level 1 + Level 2) durante a construção
         #[arg(long)]
         skip_gleif: bool,
@@ -311,6 +317,8 @@ fn main() -> ExitCode {
             cmd_update(&url, &db_path, cli.json)
         }
         Some(Commands::Build {
+            full,
+            if_changed_from,
             from_source,
             cache_dir,
             output,
@@ -325,22 +333,22 @@ fn main() -> ExitCode {
             only_explicit_licenses,
             bundle_dir,
         }) => {
-            let out_db = output.unwrap_or(db_path);
+            let defaults = BuildOptions::for_snapshot(full);
             let opts = BuildOptions {
-                output_db: out_db.clone(),
+                output_db: output.unwrap_or(db_path),
                 cache_dir: cache_dir.unwrap_or_else(default_cache_dir),
                 from_source,
-                base_years,
-                igf_years,
-                bf_years,
-                eu_fts_years,
-                consignacao_years,
+                base_years: base_years.unwrap_or(defaults.base_years),
+                igf_years: igf_years.unwrap_or(defaults.igf_years),
+                bf_years: bf_years.unwrap_or(defaults.bf_years),
+                eu_fts_years: eu_fts_years.unwrap_or(defaults.eu_fts_years),
+                consignacao_years: consignacao_years.unwrap_or(defaults.consignacao_years),
                 include_gleif: !skip_gleif,
                 include_bpstat: !skip_bpstat,
                 include_ine_municipais: !skip_ine_municipais,
                 only_explicit_licenses,
             };
-            cmd_build(&opts, bundle_dir, cli.json)
+            cmd_build(&opts, bundle_dir, if_changed_from, cli.json)
         }
         Some(Commands::Mcp) => mcp::run_mcp_stdio(&db_path),
         Some(Commands::Tui { query }) => tui::run_tui(&db_path, query),
@@ -888,9 +896,23 @@ fn cmd_update(release_url: &str, db_path: &Path, as_json: bool) -> nifrs_core::e
 fn cmd_build(
     opts: &BuildOptions,
     bundle_dir: Option<PathBuf>,
+    if_changed_from: Option<PathBuf>,
     as_json: bool,
 ) -> nifrs_core::error::Result<()> {
-    let report = build_database(opts)?;
+    let report = if let Some(path) = if_changed_from {
+        let previous = serde_json::from_slice(&fs::read(path)?)?;
+        let Some(report) = build_if_changed(opts, &previous)? else {
+            if as_json {
+                println!("{}", serde_json::json!({"unchanged": true}));
+            } else {
+                println!("Sem alterações nas fontes. Mantidos os ficheiros existentes.");
+            }
+            return Ok(());
+        };
+        report
+    } else {
+        build_database(opts)?
+    };
 
     if let Some(bdir) = bundle_dir {
         eprintln!(

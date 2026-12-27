@@ -1356,6 +1356,17 @@ impl Database {
         Ok(raw.and_then(|s| s.trim().parse::<u32>().ok()))
     }
 
+    pub(crate) fn inputs_sha256(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'inputs_sha256'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn sources_status(&self) -> Result<DatabaseStatus> {
         let db_size_bytes = fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
         let built_at = self.built_at()?;

@@ -17,6 +17,7 @@
 *.parquet
 
 # Ambiente e SO
+__pycache__/
 .env
 .env.*
 .DS_Store

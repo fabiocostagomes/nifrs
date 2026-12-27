@@ -30,3 +30,6 @@ jobs:
 
       - name: Testes unitários
         run: cargo test --workspace
+
+      - name: Validar automação dos snapshots e comparação de desempenho
+        run: PYTHONPATH=scripts python3 -B -m unittest discover -s scripts/tests -v

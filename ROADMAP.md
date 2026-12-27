@@ -60,7 +60,7 @@
 
 ### Automação (GitHub Actions)
 - [x] Workflow de CI (`cargo fmt --check`, `cargo clippy`, `cargo test`)
-- [x] Workflow agendado incremental: verifica alterações, constrói snapshot e atualiza a Release `data-latest` apenas quando o SHA-256 muda
+- [x] Atualização incremental com temporizadores locais ou execução manual num runner próprio. A publicação compara as entradas com o manifesto anterior antes de construir a base.
 
 ---
 
@@ -150,6 +150,15 @@
 - [x] Rankings BASE por ano e por papel pré-calculados no esquema v11, com leitura das bases anteriores.
 - [x] Compressão gzip e partilha de consultas simultâneas na API HTTP. A interface de terminal só redesenha o ecrã quando há alterações.
 - [x] Criação de índices após a importação e compressão Zstandard em paralelo com o cálculo do SHA-256.
+
+---
+
+## v0.11.1 — Atualização e validação dos dados
+
+- [x] Descoberta dos anos disponíveis para BASE, IGF, benefícios fiscais, EU FTS e consignação, com seleção manual opcional.
+- [x] Comparação das entradas com o manifesto anterior antes de importar e comprimir.
+- [x] Alertas de antiguidade e perda de cobertura, validação da base e reposição dos anexos anteriores em caso de falha.
+- [x] [Comparação reproduzível de 12 consultas](docs/automacao.md#comparar-versões) na mesma base SQLite.
 
 ---
 

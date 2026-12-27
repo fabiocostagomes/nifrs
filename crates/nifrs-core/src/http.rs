@@ -167,6 +167,9 @@ impl DadosGovClient {
                 .and_then(|r| r.error_for_status())
             {
                 Ok(resp) => return Ok(resp.json::<T>()?),
+                Err(e) if e.status().is_some_and(|s| matches!(s.as_u16(), 404 | 410)) => {
+                    return Err(NifrsError::ResourceNotFound(url.to_owned()));
+                }
                 Err(e) => {
                     last_err = Some(e);
                     let wait = Duration::from_secs(2u64.saturating_pow(attempt as u32).min(16));

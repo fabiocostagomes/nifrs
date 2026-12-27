@@ -6,7 +6,10 @@ use reqwest::{blocking::Client, tls::Version};
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 
-use super::{BuildOptions, IngestStats, PlannedFile, ResolvedResource, SourceJob};
+use super::{
+    BuildOptions, IngestStats, PlannedFile, ResolvedResource, SourceJob, cache_validator_path,
+    is_cache_valid, write_cache_validator,
+};
 use crate::{
     error::{NifrsError, Result},
     http::{download_with_client, sha256_file},
@@ -115,18 +118,36 @@ pub(super) fn plan(opts: &BuildOptions, out: &mut Vec<PlannedFile>) -> Result<()
             if idx > 0 {
                 std::thread::sleep(Duration::from_secs(1));
             }
-            let pending = path.with_extension("pending");
-            match download_with_client(client, &url, &pending).and_then(|_| read(&pending, code)) {
-                Ok(next) if serie.as_ref() != Some(&next) => {
-                    fs::rename(&pending, &path)?;
-                    serie = Some(next);
-                }
-                Ok(_) => {
-                    let _ = fs::remove_file(pending);
-                }
-                Err(e) => {
-                    let _ = fs::remove_file(pending);
-                    eprintln!("==> Aviso [INE {code}] {e}. A usar a cache se disponível.");
+            // O JSON do INE contém uma data de extração que muda a cada pedido.
+            // Reutilizar apenas séries válidas com a mesma edição no catálogo.
+            let modified = client
+                .get(format!("{}/{slug}/", crate::catalog::DADOS_GOV_API_BASE))
+                .send()
+                .and_then(|r| r.error_for_status())
+                .and_then(|r| r.json::<crate::catalog::ApiDataset>())
+                .ok()
+                .and_then(|d| d.last_modified);
+            let validator = cache_validator_path(&path);
+            if serie.is_none()
+                || !is_cache_valid(&path, &validator, None, modified.as_deref(), None)
+            {
+                let pending = path.with_extension("pending");
+                match download_with_client(client, &url, &pending)
+                    .and_then(|_| read(&pending, code))
+                {
+                    Ok(next) => {
+                        if serie.as_ref() != Some(&next) {
+                            fs::rename(&pending, &path)?;
+                            serie = Some(next);
+                        } else {
+                            let _ = fs::remove_file(pending);
+                        }
+                        write_cache_validator(&validator, modified.as_deref(), None);
+                    }
+                    Err(e) => {
+                        let _ = fs::remove_file(pending);
+                        eprintln!("==> Aviso [INE {code}] {e}. A usar a cache se disponível.");
+                    }
                 }
             }
         }

@@ -10,19 +10,18 @@ on:
       base_years:
         description: "Anos do Portal BASE a incluir no detalhe (separados por vírgula)"
         required: false
-        default: "2024,2025,2026"
+      igf_years:
+        description: "Anos da IGF (vazio para deteção automática)"
+        required: false
       bf_years:
         description: "Anos de Benefícios Fiscais da AT a incluir (separados por vírgula)"
         required: false
-        default: "2019,2020,2021,2022,2023,2024,2025"
       eu_fts_years:
         description: "Anos de Fundos UE (EU FTS) a incluir (separados por vírgula)"
         required: false
-        default: "2019,2020,2021,2022,2023,2024,2025"
       consignacao_years:
         description: "Anos de Consignação IRS/IVA (AT) a incluir (separados por vírgula)"
         required: false
-        default: "2015,2016,2017,2018,2019,2020,2021,2022,2023,2024,2025"
       only_explicit_licenses:
         description: "Excluir datasets marcados como notspecified na API"
         required: false
@@ -47,9 +46,10 @@ jobs:
       - name: Compilar e publicar snapshot
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_YEARS: ${{ inputs.base_years || '2024,2025,2026' }}
-          BF_YEARS: ${{ inputs.bf_years || '2019,2020,2021,2022,2023,2024,2025' }}
-          EU_FTS_YEARS: ${{ inputs.eu_fts_years || '2019,2020,2021,2022,2023,2024,2025' }}
-          CONSIGNACAO_YEARS: ${{ inputs.consignacao_years || '2015,2016,2017,2018,2019,2020,2021,2022,2023,2024,2025' }}
+          BASE_YEARS: ${{ inputs.base_years }}
+          IGF_YEARS: ${{ inputs.igf_years }}
+          BF_YEARS: ${{ inputs.bf_years }}
+          EU_FTS_YEARS: ${{ inputs.eu_fts_years }}
+          CONSIGNACAO_YEARS: ${{ inputs.consignacao_years }}
           ONLY_EXPLICIT: ${{ inputs.only_explicit_licenses || false }}
         run: ./scripts/publish-snapshot.sh

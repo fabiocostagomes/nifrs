@@ -18,9 +18,10 @@ pub mod startup;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::Utc;
+use chrono::{Datelike, Utc};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::catalog::{
     BPSTAT_D169_INDICATORS_URL, BPSTAT_D169_RUBRICAS_URL, BPSTAT_DOMAIN_169_META_URL,
@@ -44,15 +45,11 @@ pub struct BuildOptions {
     /// Se `true`, consulta a API do `dados.gov.pt` e descarrega ficheiros em falta/atualizados.
     /// Se `false`, usa apenas os ficheiros já presentes em `cache_dir` (modo offline/local).
     pub from_source: bool,
-    /// Anos do Portal BASE a incluir no detalhe de contratos (default MVP: 2024..=2026).
+    /// Anos candidatos. Cada família só inclui recursos encontrados no catálogo ou na cache.
     pub base_years: Vec<u16>,
-    /// Anos de Subvenções & Doações da IGF a incluir (default: 2020..=2025).
     pub igf_years: Vec<u16>,
-    /// Anos de Benefícios Fiscais da AT a incluir (default: 2019..=2025; suporta também 2015..=2018).
     pub bf_years: Vec<u16>,
-    /// Anos do EU Financial Transparency System (FTS) a incluir (default: 2019..=2025; suporta 2007..=2025).
     pub eu_fts_years: Vec<u16>,
-    /// Anos da lista AT de Consignação IRS/IVA a incluir (default: 2015..=2025).
     pub consignacao_years: Vec<u16>,
     /// Se `true`, inclui o dataset GLEIF Golden Copy (LEI Level 1 + Level 2 relações societárias).
     pub include_gleif: bool,
@@ -66,15 +63,27 @@ pub struct BuildOptions {
 
 impl Default for BuildOptions {
     fn default() -> Self {
+        Self::for_snapshot(false)
+    }
+}
+
+impl BuildOptions {
+    /// Mantém o histórico já publicado. Um ano candidato ainda sem ficheiros não
+    /// desloca o primeiro ano da base compacta.
+    pub fn for_snapshot(full: bool) -> Self {
+        Self::through_year(full, Utc::now().year() as u16)
+    }
+
+    fn through_year(full: bool, year: u16) -> Self {
         Self {
             output_db: crate::paths::default_db_path(),
             cache_dir: crate::paths::default_cache_dir(),
             from_source: true,
-            base_years: vec![2024, 2025, 2026],
-            igf_years: vec![2020, 2021, 2022, 2023, 2024, 2025],
-            bf_years: vec![2019, 2020, 2021, 2022, 2023, 2024, 2025],
-            eu_fts_years: vec![2019, 2020, 2021, 2022, 2023, 2024, 2025],
-            consignacao_years: (2015..=2025).collect(),
+            base_years: ((if full { 2012 } else { 2024 })..=year).collect(),
+            igf_years: (2020..=year).collect(),
+            bf_years: ((if full { 2015 } else { 2019 })..=year).collect(),
+            eu_fts_years: ((if full { 2007 } else { 2019 })..=year).collect(),
+            consignacao_years: (2015..=year).collect(),
             include_gleif: true,
             include_bpstat: true,
             include_ine_municipais: true,
@@ -140,6 +149,75 @@ struct PlannedFile {
 
 /// Constrói de raiz uma base de dados SQLite limpa e indexada a partir das fontes oficiais.
 pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
+    let planned = resolve_inputs(opts)?;
+    import_database(opts, &planned, &inputs_sha256(&planned)?)
+}
+
+/// Evita a importação, VACUUM e compressão quando o manifesto anterior descreve
+/// as mesmas entradas. Um manifesto antigo sem assinatura requer uma construção.
+pub fn build_if_changed(
+    opts: &BuildOptions,
+    previous: &crate::bundle::SnapshotManifest,
+) -> Result<Option<BuildReport>> {
+    let planned = resolve_inputs(opts)?;
+    let hash = inputs_sha256(&planned)?;
+    if previous.schema_version == crate::schema::SCHEMA_VERSION
+        && previous.inputs_sha256.as_deref() == Some(&hash)
+    {
+        return Ok(None);
+    }
+    import_database(opts, &planned, &hash).map(Some)
+}
+
+// Incrementar a revisão quando mudarem as regras de importação sem mudar o esquema.
+// A ordem de ingestão pode alterar o resultado. Datas da execução e caminhos locais
+// não fazem parte do conteúdo. A proveniência e as licenças fazem.
+fn inputs_sha256(planned: &[PlannedFile]) -> Result<String> {
+    let mut hash = Sha256::new();
+    hash.update(b"nifrs-inputs-v1");
+    hash.update(crate::schema::SCHEMA_VERSION.to_be_bytes());
+    for file in planned {
+        let m = &file.meta;
+        let mut extra = Vec::new();
+        match &file.job {
+            SourceJob::GleifGoldenCopy {
+                rr_path,
+                bic_lei_path,
+            } => {
+                for (key, path) in [("rr", rr_path), ("bic", bic_lei_path)] {
+                    if let Some(path) = path {
+                        extra.push((key, sha256_file(path)?));
+                    }
+                }
+            }
+            SourceJob::BpstatDomain169 {
+                rubricas_path: Some(path),
+            } => {
+                extra.push(("rubricas", sha256_file(path)?));
+            }
+            SourceJob::IneFinancasMunicipais { series_paths } => {
+                for (code, path) in series_paths {
+                    extra.push((code.as_str(), sha256_file(path)?));
+                }
+            }
+            _ => {}
+        }
+        hash.update(serde_json::to_vec(&(
+            &m.fonte_key,
+            &file.sha256,
+            &m.license,
+            &m.entidade_oficial,
+            &m.dataset_slug,
+            &m.resource_title,
+            &m.resource_url,
+            &m.last_modified,
+            extra,
+        ))?);
+    }
+    Ok(hex::encode(hash.finalize()))
+}
+
+fn resolve_inputs(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
     fs::create_dir_all(&opts.cache_dir)?;
     if let Some(parent) = opts.output_db.parent() {
         fs::create_dir_all(parent)?;
@@ -181,6 +259,14 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
         files
     };
 
+    Ok(planned)
+}
+
+fn import_database(
+    opts: &BuildOptions,
+    planned: &[PlannedFile],
+    input_hash: &str,
+) -> Result<BuildReport> {
     // Constrói num ficheiro temporário e substitui atomicamente no fim
     let tmp_db = opts.output_db.with_extension("sqlite.build.tmp");
     let _ = fs::remove_file(&tmp_db);
@@ -196,7 +282,7 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
     let mut total_orphans = 0u64;
     let mut sources_ingested = 0usize;
 
-    for item in &planned {
+    for item in planned {
         eprintln!(
             "==> Ingerindo [{}] ({})...",
             item.meta.fonte_key,
@@ -293,6 +379,10 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
     eprintln!("==> A criar índices secundários SQLite em lote...");
     create_indexes(&conn)?;
 
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key,value) VALUES ('inputs_sha256', ?1)",
+        [input_hash],
+    )?;
     let built_at = Utc::now().to_rfc3339();
     conn.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES ('built_at', ?1)",
@@ -511,7 +601,7 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         build_resolved("base_entidades", "IMPIC", &ds, r, "base_entidades.json"),
     )?;
 
-    let ds_base = fetch_dataset(&client, slugs::BASE_CONTRATOS)?;
+    let ds_base = fetch_dataset(&client, slugs::BASE_CONTRATOS_ID)?;
     for year in dedup_years(&opts.base_years) {
         let pat = format!("contratos{year}");
         if let Ok(r) = pick_resource(&ds_base, Some("zip"), Some(&pat)) {
@@ -529,7 +619,7 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
     }
 
     // 5b. Portal BASE — Modificações Contratuais (IMPIC)
-    let ds_mod = fetch_dataset(&client, slugs::BASE_MODIFICACOES)?;
+    let ds_mod = fetch_dataset(&client, slugs::BASE_MODIFICACOES_ID)?;
     for year in dedup_years(&opts.base_years) {
         let pat = format!("modcontrats{year}");
         if let Ok(r) = pick_resource(&ds_mod, Some("json"), Some(&pat)) {
@@ -547,7 +637,7 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
     }
 
     // 5c. Portal BASE — Anúncios (IMPIC)
-    let ds_an = fetch_dataset(&client, slugs::BASE_ANUNCIOS)?;
+    let ds_an = fetch_dataset(&client, slugs::BASE_ANUNCIOS_ID)?;
     for year in dedup_years(&opts.base_years) {
         let pat = format!("anuncios{year}");
         if let Ok(r) = pick_resource(&ds_an, Some("json"), Some(&pat)) {
@@ -567,30 +657,34 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
     // 6. Subvenções & Doações IGF
     for year in dedup_years(&opts.igf_years) {
         let slug = slugs::igf_subvencoes(year);
-        if let Ok(ds) = fetch_dataset(&client, &slug) {
-            if let Ok(r) = pick_resource(&ds, Some("ods"), Some("subv")) {
-                push_res(
-                    SourceJob::IgfSubvencoes(year),
-                    build_resolved(
-                        &format!("igf_subvencoes_{year}"),
-                        "IGF - Autoridade de Auditoria",
-                        &ds,
-                        r,
-                        &format!("subv_{year}.ods"),
-                    ),
-                )?;
-            }
-            if let Ok(r) = pick_resource(&ds, Some("ods"), Some("doacoes")) {
-                push_res(
-                    SourceJob::IgfDoacoes(year),
-                    build_resolved(
-                        &format!("igf_doacoes_{year}"),
-                        "IGF - Autoridade de Auditoria",
-                        &ds,
-                        r,
-                        &format!("doacoes_{year}.ods"),
-                    ),
-                )?;
+        match fetch_dataset(&client, &slug) {
+            Err(crate::error::NifrsError::ResourceNotFound(_)) => continue,
+            Err(e) => eprintln!("==> Aviso [IGF {year}] {e}"),
+            Ok(ds) => {
+                if let Ok(r) = pick_resource(&ds, Some("ods"), Some("subv")) {
+                    push_res(
+                        SourceJob::IgfSubvencoes(year),
+                        build_resolved(
+                            &format!("igf_subvencoes_{year}"),
+                            "IGF - Autoridade de Auditoria",
+                            &ds,
+                            r,
+                            &format!("subv_{year}.ods"),
+                        ),
+                    )?;
+                }
+                if let Ok(r) = pick_resource(&ds, Some("ods"), Some("doacoes")) {
+                    push_res(
+                        SourceJob::IgfDoacoes(year),
+                        build_resolved(
+                            &format!("igf_doacoes_{year}"),
+                            "IGF - Autoridade de Auditoria",
+                            &ds,
+                            r,
+                            &format!("doacoes_{year}.ods"),
+                        ),
+                    )?;
+                }
             }
         }
     }
@@ -1781,6 +1875,117 @@ fn is_cache_valid(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rollover_keeps_published_years_and_only_imports_available_files() {
+        let dir = std::env::temp_dir().join(format!("nifrs-years-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut opts = BuildOptions::through_year(false, 2027);
+        opts.from_source = false;
+        opts.cache_dir = dir.clone();
+        assert_eq!(opts.base_years, [2024, 2025, 2026, 2027]);
+        let full = BuildOptions::through_year(true, 2027);
+        assert_eq!(full.base_years, (2012..=2027).collect::<Vec<_>>());
+        assert_eq!(full.eu_fts_years[0], 2007);
+        assert_eq!(full.bf_years[0], 2015);
+        for file in [
+            "base_contratos2012.zip",
+            "base_contratos2026.zip",
+            "base_contratos2027.zip",
+            "base_contratos2028.zip",
+            "subv_2027.ods",
+            "at_bf_2027.xlsx",
+            "eu_fts_2027.csv",
+            "at_consignacao_2027.xlsx",
+        ] {
+            fs::write(dir.join(file), b"test").unwrap();
+        }
+        let files = resolve_from_local_cache(&opts).unwrap();
+        assert_eq!(files.len(), 6);
+        assert_eq!(files[0].meta.fonte_key, "base_contratos_2026");
+        assert_eq!(files[1].meta.fonte_key, "base_contratos_2027");
+        opts.base_years = vec![2012];
+        let files = resolve_from_local_cache(&opts).unwrap();
+        assert_eq!(files[0].meta.fonte_key, "base_contratos_2012");
+        assert_eq!(files.len(), 5);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unchanged_manifest_skips_database_and_detects_revisions() {
+        let root = std::env::temp_dir().join(format!("nifrs-inputs-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let opts = BuildOptions {
+            cache_dir: root.clone(),
+            output_db: root.join("db.sqlite"),
+            from_source: false,
+            ..Default::default()
+        };
+        let path = root.join("startup.json");
+        fs::write(
+            &path,
+            br#"[{"titularNipc":"516010085","titularFirma":"A"}]"#,
+        )
+        .unwrap();
+        build_database(&opts).unwrap();
+        let (_, _, mut manifest) =
+            crate::bundle::create_bundle(&opts.output_db, &root.join("bundle")).unwrap();
+        assert!(manifest.inputs_sha256.is_some());
+        // No destino do publicador ainda não há nenhum SQLite.
+        fs::remove_file(&opts.output_db).unwrap();
+        assert!(build_if_changed(&opts, &manifest).unwrap().is_none());
+        assert!(!opts.output_db.exists());
+        manifest.schema_version -= 1;
+        assert!(build_if_changed(&opts, &manifest).unwrap().is_some());
+        manifest.schema_version += 1;
+        fs::write(
+            &path,
+            br#"[{"titularNipc":"516010085","titularFirma":"B"}]"#,
+        )
+        .unwrap();
+        assert!(build_if_changed(&opts, &manifest).unwrap().is_some());
+        manifest.inputs_sha256 = None;
+        assert!(build_if_changed(&opts, &manifest).unwrap().is_some());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn fingerprint_includes_auxiliary_inputs_and_license() {
+        let dir = std::env::temp_dir().join(format!("nifrs-aux-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let opts = BuildOptions {
+            cache_dir: dir.clone(),
+            from_source: false,
+            ..Default::default()
+        };
+        for file in [
+            "gleif_lei2.csv.zip",
+            "gleif_rr.csv.zip",
+            "gleif_bic_lei.csv.zip",
+            "bpstat_d169_indicators.json",
+            "bpstat_d169_rubricas.json",
+            "ine_financas_0013908.json",
+            "ine_financas_0013909.json",
+        ] {
+            fs::write(dir.join(file), b"A").unwrap();
+        }
+        let mut files = resolve_from_local_cache(&opts).unwrap();
+        let mut before = inputs_sha256(&files).unwrap();
+        for file in [
+            "gleif_rr.csv.zip",
+            "gleif_bic_lei.csv.zip",
+            "bpstat_d169_rubricas.json",
+            "ine_financas_0013909.json",
+        ] {
+            fs::write(dir.join(file), b"B").unwrap();
+            let after = inputs_sha256(&files).unwrap();
+            assert_ne!(before, after, "{file}");
+            before = after;
+        }
+        files[0].meta.license = "test".into();
+        assert_ne!(before, inputs_sha256(&files).unwrap());
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn dedup_years_preserves_order_and_removes_duplicates() {

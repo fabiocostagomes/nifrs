@@ -1,0 +1,228 @@
+"""Constrói e valida o snapshot num diretório temporário antes da publicação."""
+
+import datetime as dt
+import fcntl
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from contextlib import ExitStack, closing, contextmanager
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+
+from snapshot_release import BUNDLE, MANIFEST, previous_manifest, publish, release, sha256
+
+BIN = "target/release/nifrs"
+YEARS = ("BASE", "IGF", "BF", "EU_FTS", "CONSIGNACAO")
+
+
+def enabled(key):
+    return os.getenv(key, "false").lower() == "true"
+
+
+def warn(message):
+    prefix = "::warning::" if os.getenv("GITHUB_ACTIONS") else "Aviso: "
+    print(prefix + message, file=sys.stderr, flush=True)
+
+
+def check_freshness(sources, today):
+    # Não classificar todo o arquivo histórico como desatualizado.
+    annual = {}
+    for source in sources:
+        name = source["fonte"]
+        family, _, suffix = name.rpartition("_")
+        if suffix.isdigit() and len(suffix) == 4:
+            annual[family] = max(annual.get(family, 0), int(suffix))
+            if not (family.startswith("base_") and int(suffix) == today.year):
+                continue
+        if name.startswith(("base_", "prr_", "pt2030_", "gleif_lei")):
+            limit = 90
+        elif name.startswith(("ine_", "bpstat_", "dgal_", "startup", "gleif_elf")):
+            limit = 450
+        else:
+            continue
+        stamp = source.get("last_modified") or ""
+        try:
+            updated = dt.date.fromisoformat(stamp[:10])
+        except ValueError:
+            try:
+                updated = parsedate_to_datetime(stamp).date()
+            except (TypeError, ValueError):
+                warn(f"{name} sem data de atualização válida")
+                continue
+        age = (today - updated).days
+        if age > limit:
+            warn(f"{name} sem atualização há {age} dias (última edição {updated})")
+    for family, year in annual.items():
+        # Dar tempo para o primeiro ficheiro anual aparecer no catálogo.
+        grace = 90 if family.startswith("base_") else 365
+        if (today - dt.date(year, 12, 31)).days > grace:
+            warn(f"{family} sem edição posterior a {year}")
+
+
+def check_coverage(previous, candidate):
+    current = {s["fonte"]: s for s in candidate["sources"]}
+    if not current or len(current) != len(candidate["sources"]) or not candidate["total_entities"]:
+        raise RuntimeError("Base vazia ou recursos duplicados")
+    if not previous:
+        return
+    problems = []
+    for old in previous["sources"]:
+        name = old["fonte"]
+        if name not in current:
+            problems.append(f"Recurso em falta: {name}")
+            continue
+        for field in ("rows_total", "rows_kept"):
+            before, after = old[field], current[name][field]
+            if after < before:
+                warn(f"{name} perdeu registos em {field} ({before} → {after})")
+                if after * 10 < before * 9:
+                    problems.append(f"{name} perdeu mais de 10% em {field}")
+    before, after = previous["total_entities"], candidate["total_entities"]
+    if after < before:
+        warn(f"Menos entidades na base ({before} → {after})")
+        if after * 10 < before * 9:
+            problems.append("Perda superior a 10% das entidades")
+    if problems:
+        for problem in problems:
+            warn(problem)
+        if not enabled("ALLOW_COVERAGE_LOSS"):
+            raise RuntimeError("Publicação suspensa por perda de cobertura")
+
+
+def validate(db, folder, candidate):
+    if candidate["bundle_file"] != BUNDLE:
+        raise RuntimeError("Nome do pacote inesperado")
+    for kind, path in (("sqlite", db), ("zst", folder / BUNDLE)):
+        if (path.stat().st_size != candidate[kind + "_size_bytes"]
+                or sha256(path) != candidate[kind + "_sha256"]):
+            raise RuntimeError(f"Tamanho ou SHA-256 incorreto em {path}")
+    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        meta = dict(conn.execute("SELECT key,value FROM meta"))
+        if (conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]
+                or int(meta["schema_version"]) != candidate["schema_version"]
+                or meta["inputs_sha256"] != candidate["inputs_sha256"]
+                or meta["base_resumo_ready"] != "1"):
+            raise RuntimeError("Integridade ou metadados SQLite inválidos")
+        for table in ("entidades", "entidades_fts"):
+            count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            if count != candidate["total_entities"]:
+                raise RuntimeError(f"Contagem inválida em {table}")
+    return {MANIFEST: sha256(folder / MANIFEST), BUNDLE: candidate["zst_sha256"]}
+
+
+def build_args(tag, cache, db, folder, baseline):
+    args = [BIN, "build", "--from-source", "--json", "--cache-dir", cache,
+            "--output", db, "--bundle-dir", folder]
+    if tag == "data-full":
+        args.append("--full")
+    for key in YEARS:
+        value = os.getenv(key + "_YEARS")
+        if value:
+            args.extend(["--" + key.lower().replace("_", "-") + "-years", value])
+    if enabled("ONLY_EXPLICIT"):
+        args.append("--only-explicit-licenses")
+    if baseline.is_file() and not enabled("FORCE_UPLOAD"):
+        args.extend(["--if-changed-from", baseline])
+    return args
+
+
+@contextmanager
+def install(source, dest, copy=False):
+    """Trocar um ficheiro local, mantendo o anterior até ao fim da operação."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=".nifrs-install-"))
+    previous, pending = tmp / "previous", tmp / "pending"
+    keep_backup = False
+    try:
+        if dest.exists():
+            os.link(dest, previous)
+        if copy or source.stat().st_dev != tmp.stat().st_dev:
+            shutil.copyfile(source, pending)
+        else:
+            os.link(source, pending)
+        pending.replace(dest)
+        try:
+            yield
+        except BaseException:
+            if previous.exists():
+                keep_backup = True
+                previous.replace(dest)
+                keep_backup = False
+            else:
+                dest.unlink(missing_ok=True)
+            raise
+    finally:
+        if keep_backup:
+            warn(f"Falha na reposição de {dest}. Cópia preservada em {previous}")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def sync_local(stack, db, manifest):
+    if not enabled("SYNC_LOCAL_DB"):
+        return
+    home = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
+    dest = home / "nifrs/nifrs.sqlite"
+    if dest.is_file() and sha256(dest) == manifest["sqlite_sha256"]:
+        return
+    if not db.is_file() or sha256(db) != manifest["sqlite_sha256"]:
+        raise RuntimeError("Não foi possível verificar a base local para sincronização")
+    stack.enter_context(install(db, dest, copy=True))
+
+
+def run(tag, cache, out, bundle, work):
+    old = release(tag, allow_missing=True)
+    baseline = work / "previous.json"
+    previous = previous_manifest(tag, old, baseline)
+    db, folder = work / "nifrs.sqlite", work / "bundle"
+    report = json.loads(subprocess.check_output(build_args(tag, cache, db, folder, baseline)))
+    today = dt.datetime.now(dt.timezone.utc).date()
+    if report.get("unchanged"):
+        check_freshness(previous["sources"], today)
+        print(f"{tag}: sem alterações nas fontes. Mantida a publicação.")
+        if not enabled("DRY_RUN"):
+            with ExitStack() as stack:
+                sync_local(stack, out, previous)
+        return
+
+    candidate = json.loads((folder / MANIFEST).read_text())
+    check_freshness(candidate["sources"], today)
+    check_coverage(previous, candidate)
+    expected = validate(db, folder, candidate)
+    notes = work / "notes.md"
+    with notes.open("wb") as stream:
+        subprocess.run(["scripts/snapshot-notes.sh", folder / MANIFEST, tag], stdout=stream, check=True)
+    if enabled("DRY_RUN"):
+        print(f"{tag}: validação concluída, sem publicar ou instalar.")
+        return
+    with ExitStack() as stack:
+        with publish(tag, old, folder, notes, expected):
+            stack.enter_context(install(db, out))
+            stack.enter_context(install(folder / BUNDLE, bundle / BUNDLE))
+            stack.enter_context(install(folder / MANIFEST, bundle / MANIFEST))
+            sync_local(stack, out, candidate)
+    print(f"{tag}: publicação verificada e cópias locais atualizadas.")
+
+
+def main():
+    tag = os.getenv("RELEASE_TAG") or "data-latest"
+    suffix = "-full" if tag == "data-full" else ""
+    cache = Path(os.getenv("CACHE_DIR") or "cache/release")
+    out = Path(os.getenv("OUT_DB") or f"data/nifrs{suffix}.sqlite")
+    bundle = Path(os.getenv("BUNDLE_DIR") or f"data/bundle{suffix}")
+    cache.mkdir(parents=True, exist_ok=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("SQLITE_TMPDIR", str(out.parent.resolve()))
+    # As duas variantes partilham a cache, incluindo ficheiros auxiliares.
+    with (cache / ".publish.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with tempfile.TemporaryDirectory(dir=out.parent, prefix=".nifrs-") as work:
+            run(tag, cache, out, bundle, Path(work))
+
+
+if __name__ == "__main__":
+    main()

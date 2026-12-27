@@ -158,6 +158,11 @@ pub mod slugs {
         "contratos-publicos-portal-base-impic-modificacoes-contratuais-de-2012-a-2026";
     pub const BASE_ANUNCIOS: &str = "contratos-publicos-portal-base-impic-anuncios-de-2012-a-2026";
 
+    // Os slugs do IMPIC incluem o último ano e podem mudar. A API também aceita o ID.
+    pub const BASE_CONTRATOS_ID: &str = "66d72d488ca4b7cb2de28712";
+    pub const BASE_MODIFICACOES_ID: &str = "668d65dbcb1b953e80198435";
+    pub const BASE_ANUNCIOS_ID: &str = "66d72fbc58cd7a63dae28712";
+
     pub fn igf_subvencoes(year: u16) -> String {
         format!("listas-de-subvencoes-e-beneficios-publicos-e-de-doacoes-ano-{year}")
     }
@@ -171,10 +176,10 @@ pub mod slugs {
 pub const AT_BF_DOCUMENTS_BASE: &str = "https://info.portaldasfinancas.gov.pt/pt/dgci/divulgacao/Area_Beneficios_Fiscais/Listas_de_contribuintes_com_beneficios_fiscais/Documents";
 
 /// Devolve `(url_oficial, nome_ficheiro_local)` para o ficheiro `.xlsx` de benefícios fiscais da AT.
-/// Suporta `2019..=2025` (padrão uniforme `BF_1_<ANO>...`) bem como `2015..=2018` (padrões históricos oficiais).
+/// Suporta os anos desde 2019 (padrão uniforme `BF_1_<ANO>...`) bem como `2015..=2018` (padrões históricos oficiais).
 pub fn at_bf_url_and_filename(year: u16) -> Option<(String, String)> {
     let remote_name = match year {
-        2019..=2030 => format!("BF_1_{year}_beneficiarios_por_tipo_de_imposto_e_beneficio.xlsx"),
+        2019..=9999 => format!("BF_1_{year}_beneficiarios_por_tipo_de_imposto_e_beneficio.xlsx"),
         2018 => "BF_2018_lista_beneficiarios_por_tipo_de_imposto_e_beneficio.xlsx".to_string(),
         2017 => "BF_2017_lista_beneficiarios_por_tipo_de_imposto_e_beneficio.XLSX".to_string(),
         2016 => "BF_2016_lista_beneficiarios_tipo_imposto_beneficio.xlsx".to_string(),
@@ -190,9 +195,9 @@ pub fn at_bf_url_and_filename(year: u16) -> Option<(String, String)> {
 pub const EU_FTS_BASE_URL: &str =
     "https://ec.europa.eu/budget/financial-transparency-system/download";
 
-/// Devolve `(url_oficial, nome_ficheiro_local)` para um ano do EU FTS (`2007..=2030`).
+/// Devolve `(url_oficial, nome_ficheiro_local)` para um ano do EU FTS (desde 2007).
 pub fn eu_fts_url_and_filename(year: u16) -> Option<(String, String)> {
-    if !(2007..=2030).contains(&year) {
+    if !(2007..=9999).contains(&year) {
         return None;
     }
     let url = format!("{EU_FTS_BASE_URL}/{year}_FTS_dataset_en.csv");
@@ -205,11 +210,11 @@ pub const AT_CONSIGNACAO_DOCUMENTS_BASE: &str =
     "https://info.portaldasfinancas.gov.pt/pt/apoio_contribuinte/IRS/Documents";
 
 /// Devolve `(url_oficial, nome_ficheiro_local)` para a lista anual da AT de Consignação IRS/IVA.
-/// `2015` é publicado em `.xls` (BIFF8); `2016..=2030` em `.xlsx`.
+/// `2015` é publicado em `.xls` (BIFF8); a partir de 2016 em `.xlsx`.
 pub fn at_consignacao_url_and_filename(year: u16) -> Option<(String, String)> {
     let ext = match year {
         2015 => "xls",
-        2016..=2030 => "xlsx",
+        2016..=9999 => "xlsx",
         _ => return None,
     };
     let remote = format!("Listagem_entidades_autorizadas_a_beneficiar_da_consignacao_{year}.{ext}");

@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.11.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Podes continuar a consultar a base anterior. Para acelerar os rankings de `nifrs top base`, instala o esquema v11 com `nifrs update` ou, se usas o histórico completo do BASE, `nifrs update --full`.
+**Atualização para a v0.11.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base da v0.11.0 continua compatível. Se ainda usas uma base anterior, podes acelerar os rankings de `nifrs top base` instalando o esquema v11 com `nifrs update` ou, para o histórico completo do BASE, `nifrs update --full`.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -105,6 +105,10 @@ ln -sf "$(pwd)/target/release/nifrs" ~/.local/bin/nifrs
 # Descarrega diretamente da API oficial do dados.gov.pt (TLS 1.2) e constrói o SQLite localmente
 nifrs build --from-source
 ```
+
+O comando inclui os anos disponíveis até ao ano corrente. Por omissão, o detalhe do Portal BASE começa em 2024. Usa `nifrs build --from-source --full` para incluir o histórico desde 2012. Para escolher anos específicos, usa, por exemplo, `--base-years 2024,2025`.
+
+Para evitar reconstruções quando as fontes estão iguais, usa `--if-changed-from` com um manifesto anterior. O [guia de automação](docs/automacao.md) descreve a publicação, os alertas e a comparação de desempenho. Quem já mantém as duas publicações com systemd deve reinstalar os temporizadores com `./scripts/install-systemd-timer.sh --with-full` para retirar os anos fixos da variante completa.
 
 ## Utilização
 

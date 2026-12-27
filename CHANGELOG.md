@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.11.1] — 2026-12-27
+
+Mantém o esquema SQLite v11. Quem já instalou a base da v0.11.0 pode continuar a usá-la sem novo download.
+
+- `nifrs build` procura os anos disponíveis até ao ano corrente e preserva o histórico. A opção `--full` inclui o detalhe BASE desde 2012. Os catálogos de contratos, modificações e anúncios usam identificadores estáveis.
+- `--if-changed-from` compara as entradas com um manifesto anterior e evita repetir a importação e a compressão. As séries setoriais do INE passam a reutilizar a cache validada pela data de edição do catálogo.
+- A publicação verifica o SQLite, o índice de pesquisa, os SHA-256 e a cobertura das fontes. Avisa sobre dados antigos, suspende perdas de cobertura relevantes e conserva os anexos anteriores até concluir a instalação local.
+- O [guia de automação](docs/automacao.md) explica como atualizar os temporizadores, ensaiar uma publicação e comparar os resultados e tempos de 12 consultas entre versões.
+
 ## [0.11.0] — 2026-12-27
 
 Atualiza o executável para usar as consultas otimizadas. As bases anteriores continuam legíveis. Para obter os rankings pré-calculados do Portal BASE, instala a base compacta com `nifrs update` ou a completa com `nifrs update --full`.

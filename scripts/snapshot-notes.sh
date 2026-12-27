@@ -16,6 +16,7 @@ jq -er '
   def mib: (. / 1048576 | round | tostring) + " MiB";
   "Base de dados do nifrs gerada em \(.built_at).",
   "",
+  "- Esquema SQLite v\(.schema_version), gerado com o nifrs v\(.nifrs_version).",
   "- \(.total_entities) entidades coletivas e públicas. Os NIF de pessoas singulares são filtrados na importação.",
   "- SQLite de \(.sqlite_size_bytes | mib), comprimido para \(.zst_size_bytes | mib).",
   "- Contratos do Portal BASE por ano — \(years("base_contratos_")).",

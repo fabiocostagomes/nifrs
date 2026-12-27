@@ -1,0 +1,198 @@
+import datetime as dt
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
+
+import publish_snapshot as sync
+import snapshot_release as remote
+
+
+def source(name, count=100, modified="2026-12-01"):
+    return dict(fonte=name, rows_kept=count, rows_total=count, last_modified=modified)
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.old = dict(sources=[source("base_entidades")], total_entities=100)
+
+    def test_loss_threshold_and_disappearing_resource(self):
+        with patch.object(sync, "warn") as warn:
+            sync.check_coverage(self.old, dict(sources=[source("base_entidades", 90)], total_entities=90))
+            self.assertTrue(warn.called)
+            for record in (source("base_entidades", 89), source("other")):
+                new = dict(sources=[record], total_entities=100)
+                with self.assertRaises(RuntimeError):
+                    sync.check_coverage(self.old, new)
+                with patch.dict(os.environ, ALLOW_COVERAGE_LOSS="true"):
+                    sync.check_coverage(self.old, new)
+            with self.assertRaises(RuntimeError):
+                sync.check_coverage(self.old, dict(sources=[], total_entities=0))
+            with self.assertRaises(RuntimeError):
+                sync.check_coverage(self.old, dict(sources=self.old["sources"], total_entities=89))
+
+    def test_validate_rejects_damaged_bundle_and_incomplete_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            db, bundle = folder / "test.sqlite", folder / remote.BUNDLE
+            bundle.write_bytes(b"test")
+            with closing(sqlite3.connect(db)) as conn:
+                conn.executescript("""
+                    CREATE TABLE meta(key, value);
+                    INSERT INTO meta VALUES
+                      ('schema_version','11'), ('inputs_sha256','abc'), ('base_resumo_ready','1');
+                    CREATE TABLE entidades(nome);
+                    CREATE VIRTUAL TABLE entidades_fts USING fts5(nome);
+                    INSERT INTO entidades VALUES ('A');
+                    INSERT INTO entidades_fts VALUES ('A');
+                """)
+            candidate = dict(bundle_file=remote.BUNDLE, schema_version=11,
+                             inputs_sha256="abc", total_entities=1,
+                             sqlite_size_bytes=db.stat().st_size, sqlite_sha256=remote.sha256(db),
+                             zst_size_bytes=4, zst_sha256=remote.sha256(bundle))
+            (folder / remote.MANIFEST).write_text(json.dumps(candidate))
+            self.assertEqual(sync.validate(db, folder, candidate)[remote.BUNDLE], remote.sha256(bundle))
+            bundle.write_bytes(b"oops")
+            with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+                sync.validate(db, folder, candidate)
+            bundle.write_bytes(b"test")
+            with closing(sqlite3.connect(db)) as conn:
+                conn.executescript("DELETE FROM entidades_fts;")
+            candidate.update(sqlite_size_bytes=db.stat().st_size, sqlite_sha256=remote.sha256(db))
+            with self.assertRaisesRegex(RuntimeError, "entidades_fts"):
+                sync.validate(db, folder, candidate)
+
+    def test_annual_history_and_live_sources_have_different_deadlines(self):
+        sources = [source("base_contratos_2012"), source("base_contratos_2026"),
+                   source("gleif_lei", modified="Sun, 27 Dec 2026 01:20:25 GMT"),
+                   source("prr_projetos", modified="2024-12-01")]
+        with patch.object(sync, "warn") as warn:
+            sync.check_freshness(sources, dt.date(2027, 1, 2))
+            warn.assert_called_once()
+            self.assertIn("prr_projetos", warn.call_args.args[0])
+            warn.reset_mock()
+            sync.check_freshness(sources, dt.date(2027, 5, 1))
+            self.assertIn("base_contratos sem edição posterior a 2026", str(warn.call_args_list))
+
+    def test_local_rollback_preserves_previous_and_removes_partial_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, target, added = [Path(tmp) / s for s in ("src", "target", "added")]
+            src.write_bytes(b"new")
+            target.write_bytes(b"old")
+            with self.assertRaises(RuntimeError):
+                with sync.install(src, target), sync.install(src, added, copy=True):
+                    self.assertEqual(target.read_bytes(), b"new")
+                    raise RuntimeError("interrupt")
+            self.assertEqual(target.read_bytes(), b"old")
+            self.assertFalse(added.exists())
+
+    def test_explicit_years_and_full(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            baseline = Path(tmp) / "old.json"
+            baseline.touch()
+            with patch.dict(os.environ, BASE_YEARS="2012,2027", BF_YEARS=""):
+                args = sync.build_args("data-full", tmp, tmp, tmp, baseline)
+            self.assertIn("--full", args)
+            self.assertEqual(args[args.index("--base-years") + 1], "2012,2027")
+            self.assertNotIn("--bf-years", args)
+            self.assertIn("--if-changed-from", args)
+            with patch.dict(os.environ, FORCE_UPLOAD="true"):
+                args = sync.build_args("data-latest", tmp, tmp, tmp, baseline)
+            self.assertNotIn("--full", args)
+            self.assertNotIn("--if-changed-from", args)
+
+    def test_unchanged_checks_freshness_without_touching_destinations(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(sync, "release"), \
+                patch.object(sync, "previous_manifest", return_value=self.old), \
+                patch.object(sync.subprocess, "check_output", return_value=b'{"unchanged":true}'), \
+                patch.object(sync, "check_freshness") as check, patch.object(sync, "publish") as publish:
+            root = Path(tmp)
+            sync.run("data-latest", root, root / "db", root / "bundle", root)
+            check.assert_called_once()
+            publish.assert_not_called()
+            self.assertEqual(list(root.iterdir()), [])
+
+
+class PublicationTests(unittest.TestCase):
+    """Simula a API por ID. Uma resposta pode perder-se depois de o servidor mudar o nome."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)
+        self.expected = {}
+        self.entries = {}
+        for idx, name in enumerate(remote.NAMES, 1):
+            (self.path / name).write_bytes(b"new")
+            self.expected[name] = remote.sha256(self.path / name)
+            self.entries[idx] = dict(name=name, id=idx, state="uploaded", digest="sha256:old")
+        self.notes = "old"
+        self.original = self.release()
+        self.fault = None
+        self.renames = 0
+
+    def release(self, *args):
+        return dict(id=45, body=self.notes, assets=deepcopy(list(self.entries.values())))
+
+    def gh(self, *args):
+        if args[:2] == ("release", "upload"):
+            for i, path in enumerate(args[3:], 3):
+                digest = "wrong" if self.fault == "digest" else remote.sha256(path)
+                self.entries[i] = dict(name=path.name, id=i, state="uploaded", digest="sha256:" + digest)
+                if self.fault == "upload":
+                    raise RuntimeError("interrupted upload")
+        elif args[:2] == ("release", "edit"):
+            self.notes = "new" if "--notes-file" in args else args[-1]
+            if self.fault == "notes" and self.notes == "new":
+                raise RuntimeError("notes failed")
+        elif args[0] == "api":
+            asset_id = int(args[1].rsplit("/", 1)[1])
+            if "DELETE" in args:
+                del self.entries[asset_id]
+                return
+            name = args[-1].split("=", 1)[1]
+            self.assertNotIn(name, remote.assets(self.release()))
+            self.entries[asset_id]["name"] = name
+            self.renames += 1
+            if self.fault == self.renames:
+                raise RuntimeError("lost response")
+            return json.dumps(self.entries[asset_id])
+        else:
+            self.fail(f"unexpected arguments {args}")
+
+    def execute(self):
+        with patch.object(remote, "release", self.release), patch.object(remote, "gh", self.gh):
+            with remote.publish("data-latest", self.original, self.path, self.path / "notes", self.expected):
+                if self.fault == "local":
+                    raise RuntimeError("local installation failed")
+
+    def test_publish(self):
+        self.execute()
+        self.assertEqual(self.notes, "new")
+        self.assertEqual(set(self.entries), {3, 4})
+        remote.verify(remote.assets(self.release()), self.expected)
+
+    def test_first_release_stays_draft_on_bad_digest(self):
+        draft = dict(self.original, draft=True)
+        with patch.object(remote, "gh", side_effect=[b"", b'{"databaseId":45}', json.dumps(draft)]) as gh:
+            with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+                with remote.publish("data-full", None, self.path, self.path / "notes", self.expected):
+                    self.fail("Um rascunho inválido não deve ser instalado")
+            self.assertIn("--draft", gh.call_args_list[0].args)
+            self.assertEqual(gh.call_count, 3)
+
+    def test_rollback(self):
+        for fault in ("upload", "digest", 1, 2, 3, 4, "notes", "local"):
+            with self.subTest(fault=fault):
+                self.fault, self.renames = fault, 0
+                with self.assertRaises(RuntimeError):
+                    self.execute()
+                self.assertEqual(self.release(), self.original)

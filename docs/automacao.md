@@ -1,0 +1,75 @@
+# Automação das bases do nifrs
+
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.11.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+
+## Construir apenas quando há alterações
+
+```bash
+nifrs build --from-source --output data/teste.sqlite --bundle-dir data/teste
+nifrs build --from-source --output data/teste.sqlite --bundle-dir data/teste \
+  --if-changed-from data/teste/manifest.json --json
+```
+
+O segundo comando verifica as fontes e pode renovar a cache. Quando o esquema e o campo `inputs_sha256` coincidem, devolve `{"unchanged":true}` e deixa os destinos intactos, mesmo que não existam. Omite a opção para recriar ficheiros em falta. Cada manifesto anterior à v0.11.1 exige uma primeira construção.
+
+O cálculo inclui o conteúdo das fontes e dos ficheiros auxiliares, a ordem de importação, a proveniência e as licenças. Se as regras de importação mudarem sem alteração do esquema, incrementa a revisão em `inputs_sha256` em `crates/nifrs-core/src/ingest/mod.rs`.
+
+O ano corrente em UTC é o limite superior da pesquisa. O nifrs inclui as edições disponíveis no catálogo ou, em modo offline, na cache. Cada lista explícita de anos separados por vírgulas substitui a seleção da respetiva família.
+
+| Fonte | Desde | Com `--full` | Opção | Variável de publicação |
+|---|---:|---:|---|---|
+| Portal BASE | 2024 | 2012 | `--base-years` | `BASE_YEARS` |
+| IGF | 2020 | 2020 | `--igf-years` | `IGF_YEARS` |
+| Benefícios fiscais | 2019 | 2015 | `--bf-years` | `BF_YEARS` |
+| EU FTS | 2019 | 2007 | `--eu-fts-years` | `EU_FTS_YEARS` |
+| Consignação IRS/IVA | 2015 | 2015 | `--consignacao-years` | `CONSIGNACAO_YEARS` |
+
+## Ensaiar e publicar
+
+Usa um sistema Unix com Bash, Cargo, Python 3.10+ com SQLite e FTS5, jq, GitHub CLI autenticada e acesso às fontes oficiais. A publicação requer permissão de escrita e uma API que forneça o SHA-256 dos anexos. Reserva espaço para a base atual, a nova, a cache e os ficheiros temporários.
+
+```bash
+DRY_RUN=true ./scripts/publish-snapshot.sh
+DRY_RUN=true RELEASE_TAG=data-full ./scripts/publish-snapshot.sh
+```
+
+O ensaio consulta a publicação e pode atualizar a cache. Para testar toda a construção mesmo com entradas idênticas, acrescenta `FORCE_UPLOAD=true` ao ensaio. Retirar `DRY_RUN=true` autoriza a publicação e a instalação dos ficheiros. A opção `FORCE_UPLOAD` mantém todas as validações ativas.
+
+- Por omissão, `data-latest` usa `data/nifrs.sqlite` e `data/bundle`. A variante `data-full` usa `data/nifrs-full.sqlite` e `data/bundle-full`. Podes indicar `OUT_DB` e `BUNDLE_DIR`.
+- As execuções que partilham `CACHE_DIR` (por omissão `cache/release`) usam o mesmo bloqueio local. Evita publicar a mesma variante em simultâneo noutra máquina.
+- `SYNC_LOCAL_DB=true` também sincroniza a base de consulta do utilizador. O serviço semanal usa esta opção para a base compacta. O mensal mantém a base completa em separado.
+- `ONLY_EXPLICIT=true` exclui as fontes sem licença aberta explícita. Confirma o impacto na cobertura antes de mudar a seleção de fontes ou anos.
+
+## Validações e recuperação
+
+O script confirma os tamanhos e SHA-256 da base e do pacote, executa `PRAGMA quick_check` e verifica os metadados, os resumos BASE e as contagens de entidades e do índice FTS5. Recusa uma base vazia ou recursos repetidos. Uma descida nas contagens gera aviso. A ausência de uma fonte anterior ou uma queda superior a 10% nas entidades, linhas lidas ou linhas mantidas por recurso suspende a publicação. Usa `ALLOW_COVERAGE_LOSS=true` apenas após confirmar que a redução é intencional.
+
+Os avisos de antiguidade são informativos. O limite é de 90 dias para o BASE corrente, PRR, PT2030 e GLEIF LEI e de 450 dias para INE, BPstat, DGAL, Startup e GLEIF ELF. Para séries anuais, verifica-se a última edição depois de 90 dias do fim do ano no BASE ou 365 dias nas restantes séries.
+
+Na primeira publicação, os anexos são verificados num rascunho. Nas seguintes, o script envia novos anexos com o prefixo `pending-`, confirma os SHA-256 no GitHub e guarda os anteriores com o prefixo `previous-pending-`. Troca primeiro o pacote, depois o manifesto. Se a atualização ou a instalação local falhar, tenta repor os anexos, as notas e os ficheiros anteriores.
+
+O GitHub troca um anexo de cada vez. Durante esse breve intervalo, uma atualização pode falhar e deve ser repetida. Se uma interrupção abrupta ou uma segunda falha impedir a reposição, suspende os temporizadores, identifica o par anterior pelo mesmo prefixo e confirma os SHA-256 antes de repor os nomes `nifrs.sqlite.zst` e `manifest.json`. Confere as notas e os ficheiros locais e executa um ensaio antes de reativar os temporizadores. Uma primeira publicação interrompida pode deixar um rascunho por rever.
+
+## Temporizadores
+
+Para instalar ou atualizar as duas unidades de utilizador, executa os comandos na cópia do repositório que irá publicar os dados. O instalador substitui as unidades com estes nomes. Guarda previamente eventuais personalizações.
+
+```bash
+./scripts/install-systemd-timer.sh --with-full
+systemctl --user list-timers nifrs-sync.timer nifrs-sync-full.timer
+journalctl --user -u nifrs-sync.service -u nifrs-sync-full.service -n 100
+```
+
+A base compacta é atualizada ao domingo e a completa no primeiro domingo do mês. Também podes iniciar manualmente o workflow de dados num runner próprio com acesso às fontes portuguesas.
+
+## Comparar versões
+
+Guarda o executável anterior e usa a mesma base e a mesma máquina nas duas medições. O valor por omissão de `--db` é `data/nifrs.sqlite`.
+
+```bash
+python3 -B scripts/benchmark.py --binary /caminho/para/nifrs-anterior --output referencia.json
+cargo build --locked --release --bin nifrs
+python3 -B scripts/benchmark.py --baseline referencia.json --output atual.json
+```
+
+Cada uma das 12 consultas tem uma execução de aquecimento e cinco medições, incluindo o arranque da CLI. O script compara os SHA-256 da base e dos resultados JSON e devolve erro se o resultado mudar ou se a mediana aumentar mais de 25% **e** mais de 5 ms. Ajusta `--runs` e `--threshold` (percentagem) se necessário. A CI testa a lógica de comparação. As medições com dados reais são locais.
