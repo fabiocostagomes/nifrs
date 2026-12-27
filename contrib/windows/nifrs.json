@@ -1,13 +1,13 @@
 {
-    "version": "0.16.0",
+    "version": "0.16.1",
     "description": "Consulta offline de dados abertos oficiais de Portugal por NIF.",
     "homepage": "https://github.com/fabiocostagomes/nifrs",
     "license": "MIT OR Apache-2.0",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/fabiocostagomes/nifrs/releases/download/v0.16.0/nifrs-v0.16.0-x86_64-pc-windows-msvc.zip",
-            "hash": "576c25895fd4892cdb4de4a10a2b670a00b2ba32e33c70b930f29a90b810a10c",
-            "extract_dir": "nifrs-v0.16.0-x86_64-pc-windows-msvc"
+            "url": "https://github.com/fabiocostagomes/nifrs/releases/download/v0.16.1/nifrs-v0.16.1-x86_64-pc-windows-msvc.zip",
+            "hash": "26c1b8a02160928a33329d07665d515368652228e5b828fcf0d4606ea1fb13bf",
+            "extract_dir": "nifrs-v0.16.1-x86_64-pc-windows-msvc"
         }
     },
     "bin": "nifrs.exe"
