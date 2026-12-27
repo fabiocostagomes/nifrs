@@ -46,6 +46,7 @@ struct SchemaCaps {
     has_prr_nota: bool,
     use_sede_fold: bool,
     has_base_resumo_table: bool,
+    has_igf_top: bool,
 }
 
 impl SchemaCaps {
@@ -138,6 +139,7 @@ impl SchemaCaps {
             has_prr_nota: has_col("prr_projetos", "nota_final_candidatura")?,
             use_sede_fold: has_sede_fold_col && sede_fold_ready,
             has_base_resumo_table,
+            has_igf_top: tables.contains("igf_top"),
         })
     }
 }
@@ -2524,15 +2526,17 @@ impl Database {
     pub fn top_entities(&self, filter: &RankingFilter) -> Result<RankingResult> {
         // Para rankings BASE em bases com tabela materializada, revalida `base_resumo_ready` dentro
         // da mesma transação de leitura para não servir resumos obsoletos em ligações já abertas.
-        let _snap = if filter.source == RankingSource::Base
+        let base = filter.source == RankingSource::Base
             && self.caps.has_base_resumo_table
-            && filter.ano.is_none_or(|a| a > 0)
-        {
+            && filter.ano.is_none_or(|a| a > 0);
+        let igf =
+            filter.source == RankingSource::Igf && self.caps.has_igf_top && filter.ano.is_none();
+        let _snap = if base || igf {
             Some(self.read_snapshot()?)
         } else {
             None
         };
-        let use_base_resumo = _snap.is_some() && self.is_base_resumo_ready()?;
+        let use_base_resumo = base && self.is_base_resumo_ready()?;
 
         let (res, had_orphan) = self.top_entities_inner(filter, false, use_base_resumo)?;
         if had_orphan {
@@ -3182,7 +3186,32 @@ impl Database {
                 };
                 params_vec.push(rusqlite::types::Value::Integer(limit as i64));
                 let lim_idx = params_vec.len();
-                let sql_body = if defer_ent_join {
+                let cached = defer_ent_join
+                    && filter.ano.is_none()
+                    && self.caps.has_igf_top
+                    && self.conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM igf_top WHERE concedidas = ?1)",
+                        [is_concedidas],
+                        |row| row.get::<_, bool>(0),
+                    )?;
+                let sql_body = if cached {
+                    params_vec.push(rusqlite::types::Value::Integer(i64::from(is_concedidas)));
+                    let role_idx = params_vec.len();
+                    format!(
+                        r#"
+                        WITH top_nifs AS (
+                            SELECT nif, registos, valor FROM igf_top
+                            WHERE concedidas = ?{role_idx}
+                            ORDER BY valor DESC, nif ASC LIMIT ?{lim_idx}
+                        )
+                        SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
+                               EXISTS(SELECT 1 FROM startups st WHERE st.nif = e.nif),
+                               t.registos, t.valor, NULL
+                        FROM top_nifs t LEFT JOIN entidades e ON e.nif = t.nif
+                        ORDER BY t.valor DESC, t.nif ASC
+                        "#
+                    )
+                } else if defer_ent_join {
                     igf_conds.insert(0, format!("{join_col} IS NOT NULL"));
                     let where_clause = join_where(&igf_conds);
                     format!(
@@ -3192,7 +3221,7 @@ impl Database {
                             FROM subvencoes s
                             {where_clause}
                             GROUP BY {join_col}
-                            ORDER BY val DESC
+                            ORDER BY val DESC, nif ASC
                             LIMIT ?{lim_idx}
                         )
                         SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
@@ -3200,7 +3229,7 @@ impl Database {
                                t.cnt, t.val, NULL
                         FROM top_nifs t
                         LEFT JOIN entidades e ON e.nif = t.nif
-                        ORDER BY t.val DESC
+                        ORDER BY t.val DESC, t.nif ASC
                         "#
                     )
                 } else {
@@ -5324,6 +5353,59 @@ pub struct RegionSummary {
 mod tests {
     use super::*;
     use crate::schema::init_schema;
+
+    #[test]
+    fn igf_top_matches_direct_query_and_invalidates_after_edits() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        conn.execute_batch(
+            "
+            INSERT INTO entidades(nif,kind,nome_principal) VALUES
+              ('500391670','pessoa_coletiva','A'),('501373357','pessoa_coletiva','B');
+            INSERT INTO subvencoes(ano,tipo,nif_concedente,nif_beneficiario,valor) VALUES
+              (2024,'s','500391670','501373357',1.25),(2025,'s','500391670','501373357',8.75),
+              (2025,'s','501373357','500391670',10.0),(2025,'s',NULL,NULL,50.0);
+        ",
+        )
+        .unwrap();
+        let db = Database::from_connection(conn, ":memory:".into()).unwrap();
+        let mut filter = RankingFilter {
+            source: RankingSource::Igf,
+            ano: None,
+            imposto: None,
+            papel: None,
+            sede: None,
+            cae: None,
+            pme: None,
+            only_startup: false,
+            limit: 200,
+        };
+        let direct = db.top_entities(&filter).unwrap();
+        db.conn
+            .execute_batch(include_str!("igf_ranking.sql"))
+            .unwrap();
+        let db = Database::from_connection(db.conn, ":memory:".into()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&direct).unwrap(),
+            serde_json::to_value(db.top_entities(&filter).unwrap()).unwrap()
+        );
+        assert_eq!(direct.entries[0].nif, "500391670");
+        filter.papel = Some("concedente".into());
+        assert_eq!(db.top_entities(&filter).unwrap().entries[0].registos, 2);
+        filter.ano = Some(2024);
+        assert_eq!(
+            db.top_entities(&filter).unwrap().entries[0].valor_principal,
+            1.25
+        );
+        filter.ano = None;
+        db.conn
+            .execute_batch("UPDATE subvencoes SET valor=99.0 WHERE ano=2024;")
+            .unwrap();
+        assert_eq!(
+            db.top_entities(&filter).unwrap().entries[0].valor_principal,
+            107.75
+        );
+    }
 
     #[test]
     fn deduplicates_alt_names_case_and_punctuation_insensitively() {

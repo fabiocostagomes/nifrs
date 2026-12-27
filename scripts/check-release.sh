@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Executar antes de publicar uma tag. Os dados e os relatórios ficam nesta máquina.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+previous="${PREVIOUS_NIFRS:-$(command -v nifrs || true)}"
+db="${BENCH_DB:-data/nifrs.sqlite}"
+next=target/release/nifrs
+if [[ ! -x "$previous" || "$previous" -ef "$next" || ! -s "$db" ]]; then
+    echo "Indica PREVIOUS_NIFRS com o binário anterior separado e BENCH_DB com a base de referência." >&2
+    exit 1
+fi
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+PYTHONPATH=scripts python3 -B -m unittest discover -s scripts/tests
+cargo build --locked --release --bin nifrs
+"$next" --db "$db" doctor --deep
+reports=$(mktemp -d target/benchmark-XXXXXXXX)
+echo "Relatórios em $reports"
+args=(--db "$db" --runs "${BENCH_RUNS:-7}")
+python3 -B scripts/benchmark.py "${args[@]}" --binary "$previous" --output "$reports/previous.json"
+python3 -B scripts/benchmark.py "${args[@]}" --binary "$next" --baseline "$reports/previous.json" --output "$reports/candidate.json"

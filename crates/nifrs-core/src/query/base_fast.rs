@@ -691,6 +691,8 @@ impl Database {
             "#
         );
 
+        // A maioria dos contratos repete um pequeno conjunto de procedimentos.
+        let mut procedures = HashMap::<String, (bool, bool, bool)>::new();
         let mut role_acc = [RoleAcc::default(), RoleAcc::default()];
         let mut top_heaps: [BinaryHeap<Reverse<TopContractKey>>; 2] =
             [BinaryHeap::new(), BinaryHeap::new()];
@@ -701,30 +703,44 @@ impl Database {
             let mut stmt = self.conn.prepare_cached(&contracts_sql)?;
             let mut rows = stmt.query([nif])?;
             while let Some(r) = rows.next()? {
-                let papel_str: String = r.get(0)?;
+                let papel_str = r.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
                 let role_idx = if papel_str == "adjudicatario" { 0 } else { 1 };
                 let id_contrato: String = r.get(1)?;
                 let ano: Option<i64> = r.get(2)?;
                 let preco_opt: Option<f64> = r.get(3)?;
                 let preco_val = preco_opt.unwrap_or(0.0);
-                let tipo_proc: Option<String> = r.get(6)?;
+                let tipo_proc = r
+                    .get_ref(6)?
+                    .as_str_or_null()
+                    .map_err(rusqlite::Error::from)?;
                 let preco_base: Option<f64> = r.get(7)?;
                 let num_conc: Option<i64> = r.get(8)?;
                 let num_conv: Option<i64> = r.get(9)?;
                 let eco: Option<i64> = r.get(10)?;
-                let tipo_mec: Option<String> = r.get(11)?;
+                let tipo_mec = r
+                    .get_ref(11)?
+                    .as_str_or_null()
+                    .map_err(rusqlite::Error::from)?;
                 let crit_mat: Option<i64> = r.get(12)?;
-                let tipo_contrato: Option<String> = r.get(13)?;
+                let tipo_contrato = r
+                    .get_ref(13)?
+                    .as_str_or_null()
+                    .map_err(rusqlite::Error::from)?;
 
-                let is_ad = tipo_proc
-                    .as_deref()
-                    .is_some_and(|s| contains_folded_pt(s, b"ajuste direto"));
-                let is_cp = tipo_proc
-                    .as_deref()
-                    .is_some_and(|s| contains_folded_pt(s, b"consulta previa"));
-                let is_conc = tipo_proc
-                    .as_deref()
-                    .is_some_and(|s| contains_folded_pt(s, b"concurso"));
+                let procedure = tipo_proc.unwrap_or_default();
+                let (is_ad, is_cp, is_conc) = if let Some(&flags) = procedures.get(procedure) {
+                    flags
+                } else {
+                    let flags = (
+                        contains_folded_pt(procedure, b"ajuste direto"),
+                        contains_folded_pt(procedure, b"consulta previa"),
+                        contains_folded_pt(procedure, b"concurso"),
+                    );
+                    if procedures.len() < 64 {
+                        procedures.insert(procedure.to_owned(), flags);
+                    }
+                    flags
+                };
 
                 let acc = &mut role_acc[role_idx];
                 acc.total_contratos += 1;
@@ -762,7 +778,7 @@ impl Database {
                     if eco == Some(1) {
                         acc.eco_count += 1;
                     }
-                    if tipo_mec.as_deref().is_some_and(|s| !s.is_empty()) {
+                    if tipo_mec.is_some_and(|s| !s.is_empty()) {
                         acc.mec_count += 1;
                     }
                 }
@@ -803,9 +819,7 @@ impl Database {
                     let ad_eligible =
                         ano.is_some() && preco_val > 0.0 && is_ad && crit_mat.unwrap_or(0) == 0;
                     let is_empreitada = ad_eligible
-                        && tipo_contrato
-                            .as_deref()
-                            .is_some_and(|s| contains_folded_pt(s, b"empreitada"));
+                        && tipo_contrato.is_some_and(|s| contains_folded_pt(s, b"empreitada"));
                     ContractLight {
                         idx,
                         preco: preco_val,
@@ -866,32 +880,32 @@ impl Database {
             let mut last_pnif = String::new();
 
             while let Some(r) = rows.next()? {
-                let cid: String = r.get(0)?;
-                let pnif: String = r.get(1)?;
+                let cid = r.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+                let pnif = r.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
 
                 if cid == cur_contract {
                     if pnif == last_pnif {
                         continue;
                     }
                     last_pnif.clear();
-                    last_pnif.push_str(&pnif);
+                    last_pnif.push_str(pnif);
                 } else {
                     cur_contract.clear();
-                    cur_contract.push_str(&cid);
+                    cur_contract.push_str(cid);
                     last_pnif.clear();
-                    last_pnif.push_str(&pnif);
+                    last_pnif.push_str(pnif);
                 }
 
-                let Some(info) = contracts_by_id.get(&cid) else {
+                let Some(info) = contracts_by_id.get(cid) else {
                     continue;
                 };
 
-                let pid = if let Some(&existing) = partner_to_pid.get(&pnif) {
+                let pid = if let Some(&existing) = partner_to_pid.get(pnif) {
                     existing
                 } else {
                     let id = partner_stats.len() as u32;
-                    partner_to_pid.insert(pnif.clone(), id);
-                    partner_stats.push((pnif.clone(), 0, KahanSum::default()));
+                    partner_to_pid.insert(pnif.to_owned(), id);
+                    partner_stats.push((pnif.to_owned(), 0, KahanSum::default()));
                     id
                 };
 
@@ -909,7 +923,7 @@ impl Database {
                     };
                     if info.preco < limiar_eur {
                         let entry = split_clusters
-                            .entry((role_idx as u8, pnif, ano, info.is_empreitada))
+                            .entry((role_idx as u8, pnif.to_owned(), ano, info.is_empreitada))
                             .or_default();
                         entry.count += 1;
                         entry.sum_eur.add(info.preco);

@@ -174,7 +174,7 @@ pub fn build_if_changed(
 // não fazem parte do conteúdo. A proveniência e as licenças fazem.
 fn inputs_sha256(planned: &[PlannedFile]) -> Result<String> {
     let mut hash = Sha256::new();
-    hash.update(b"nifrs-inputs-v1");
+    hash.update(b"nifrs-inputs-v2");
     hash.update(crate::schema::SCHEMA_VERSION.to_be_bytes());
     for file in planned {
         let m = &file.meta;
@@ -378,6 +378,7 @@ fn import_database(
 
     eprintln!("==> A criar índices secundários SQLite em lote...");
     create_indexes(&conn)?;
+    conn.execute_batch(include_str!("../igf_ranking.sql"))?;
 
     conn.execute(
         "INSERT OR REPLACE INTO meta (key,value) VALUES ('inputs_sha256', ?1)",

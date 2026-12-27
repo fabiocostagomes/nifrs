@@ -79,3 +79,7 @@ Cada uma das 12 consultas tem uma execução de aquecimento e cinco medições, 
 `nifrs status` mostra a idade da base e de cada fonte. Na CLI, API e MCP, o JSON preserva os campos existentes e inclui `variant`, `schema_version`, `snapshot_age_days`, `source_age_days` e `warnings`. As idades são calculadas em dias de calendário. Uma data desconhecida fica a `null`. Há um aviso se a base compacta tiver mais de 14 dias ou a completa mais de 45. Os limites permitem uma execução semanal ou mensal em atraso.
 
 `nifrs doctor` abre a base só para leitura, verifica a versão do esquema, as fontes, a contagem FTS5 e a disponibilidade dos resumos do BASE no esquema v11. `--deep` acrescenta `PRAGMA quick_check` e pode demorar vários minutos. `--json` devolve `ok` e o diagnóstico mesmo em caso de erro. Uma falha devolve código 1. Os avisos de antiguidade são informativos. Nenhum dos comandos contacta o GitHub ou altera os dados.
+
+## Antes de publicar os binários
+
+Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o executável instalado com o novo binário em sete repetições por consulta. O script valida a formatação, Clippy, os testes e a integridade da base. Guarda os dois relatórios em `target/benchmark-*` e termina com erro se houver regressões. Podes indicar `PREVIOUS_NIFRS`, `BENCH_DB` e `BENCH_RUNS`. Mantém as bases reais fora da CI pública.
