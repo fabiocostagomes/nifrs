@@ -23,7 +23,9 @@ const WEB_FONT_LATIN_EXT: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/site/dm-sans-latin-ext.woff2"));
 use nifrs_core::error::NifrsError;
 use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
-use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
+use nifrs_core::query::{
+    Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter, normalizar_cpv,
+};
 use nifrs_core::report::{ReportFormat, render_database_report};
 use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
 use serde::{Deserialize, Serialize};
@@ -158,6 +160,10 @@ impl Drop for PooledDb {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum CacheKey {
     Indicators(String),
+    Market {
+        nif: String,
+        cpv: Option<String>,
+    },
     Status,
     Entity {
         nif: String,
@@ -360,6 +366,11 @@ struct LookupQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct MarketQuery {
+    cpv: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct AnalyticsQuery {
     top: Option<usize>,
 }
@@ -463,6 +474,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
         .route("/api/v1/entities/{nif}/indicators", get(indicators))
+        .route("/api/v1/entities/{nif}/market", get(market))
         .route("/api/v1/entities/{nif}/analytics", get(entity_analytics))
         .route("/api/v1/entities/{nif}/report", get(entity_report))
         .route("/api/v1/entities/{nif}/vies", get(entity_vies))
@@ -528,6 +540,7 @@ pub fn run_serve(
         eprintln!("  GET http://{addr}/health");
         eprintln!("  GET http://{addr}/api/v1/openapi.json");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}/indicators");
+        eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}/market?cpv=336");
         eprintln!("  GET http://{addr}/api/v1/status");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}?limit=15");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}/analytics?top=10");
@@ -622,6 +635,7 @@ async fn index() -> impl IntoResponse {
             "/api/v1/openapi.json",
             "/api/v1/status",
             "/api/v1/entities/{nif}/indicators",
+            "/api/v1/entities/{nif}/market?cpv=336",
             "/api/v1/entities/{nif}?limit=15",
             "/api/v1/entities/{nif}/analytics?top=10",
             "/api/v1/entities/{nif}/report?format=html|md&limit=15",
@@ -834,6 +848,29 @@ async fn indicators(
         db.indicators(&nif)
     })
     .await
+}
+
+async fn market(
+    State(state): State<AppState>,
+    AxumPath(raw): AxumPath<String>,
+    Query(q): Query<MarketQuery>,
+) -> Result<Response, ApiError> {
+    let NifParseOutcome::Accepted { nif, .. } = parse_collective_nif(&raw) else {
+        return Err(ApiError::from(NifrsError::InvalidOrFilteredNif(raw)));
+    };
+    // A forma normalizada evita repetir a consulta para códigos equivalentes.
+    let cpv = match q.cpv.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(code) => Some(
+            normalizar_cpv(code)
+                .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?,
+        ),
+        None => None,
+    };
+    let key = CacheKey::Market {
+        nif: nif.clone(),
+        cpv: cpv.clone(),
+    };
+    cached_json_query(&state, key, true, move |db| db.market(&nif, cpv.as_deref())).await
 }
 
 async fn entity_analytics(

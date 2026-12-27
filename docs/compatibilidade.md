@@ -6,7 +6,7 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 - Os campos obrigatórios de cada resposta estão em `required`. Aceita campos adicionais. Um campo opcional pode estar ausente. Um valor nulo indica ausência de informação. Os montantes são em euros e os prazos em dias.
 - Uma evolução compatível pode acrescentar campos e novas rotas. A remoção de campos obrigatórios e as mudanças de tipo ou significado exigem uma nova versão da API ou um período de migração documentado. Antes da versão 1.0 do programa, este compromisso abrange os campos documentados na especificação. As tabelas SQLite internas podem mudar.
 - Usa `--json` na CLI. Os textos, o HTML e a disposição do terminal podem mudar. Os erros de argumentos HTTP podem vir em texto simples e os erros da aplicação incluem `error` em JSON.
-- No MCP, lê `result.isError` e o texto de `result.content`. As ferramentas `entity_indicators`, `data_sources_status` e `database_diagnostics` devolvem JSON no texto. A última executa o diagnóstico rápido. Usa `nifrs doctor --deep` na CLI para verificar todo o SQLite.
+- No MCP, lê `result.isError` e o texto de `result.content`. As ferramentas `entity_indicators`, `entity_market`, `data_sources_status` e `database_diagnostics` devolvem JSON no texto. A última executa o diagnóstico rápido. Usa `nifrs doctor --deep` na CLI para verificar todo o SQLite.
 - A validação VIES e as duas consultas individuais ao INE contactam serviços externos. As restantes consultas funcionam offline. A lista `watch` e o seu histórico estão disponíveis na CLI e, mediante opção explícita, na [sessão local](acompanhamento.md#histórico-privado-na-web) de `serve --watch` (leitura) ou `serve --watch-edit` (edição). A API pública e o MCP continuam sem acesso. Os dados importados voluntariamente para `*.indicators.sqlite` tornam-se consultáveis pela API e pelo MCP. Mantém o servidor em `127.0.0.1` se só quiseres acesso local. Os dossiês HTML e Markdown incluem apenas as séries e os prazos calculados a partir da base principal.
 
 ## Indicadores desde a v0.13.0
@@ -20,6 +20,8 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 ```bash
 python3 -B scripts/check_interfaces.py target/release/nifrs data/nifrs.sqlite "$(command -v nifrs)"
 ```
+
+Com Chrome e Playwright, acrescenta `--web` para testar também a rede de relações, a concentração e a comparação na interface.
 
 ## Acompanhamento na v0.14.0
 
@@ -42,3 +44,7 @@ Os filtros e os resumos CSV e HTML pertencem ao painel local. Mantêm-se os form
 Os formatos JSON mantêm-se. O valor de `nome_principal` muda nas entidades com nomes mal codificados ou cortados na origem. Usa o NIF como chave e evita comparar nomes entre edições. O CAE vem do PRR e pode diferir da atividade principal registada no INE.
 
 A CLI termina com o código 141 quando o leitor fecha o pipe antes do fim da resposta.
+
+## Mercado na v0.16.0
+
+O esquema SQLite e as respostas anteriores mantêm-se. A rota `/api/v1/entities/{nif}/market`, o comando `market` e a ferramenta MCP `entity_market` devolvem o mesmo objeto. `concentracao` tem um elemento por papel e `comparacao` pode estar vazia se não houver contratos na categoria pedida ou se a base for anterior ao esquema v10. Um código CPV inválido devolve HTTP 400. Lê os [critérios e limitações](mercado.md) antes de interpretar as medianas.

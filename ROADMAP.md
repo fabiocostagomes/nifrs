@@ -225,6 +225,13 @@
 - [x] Verificar a codificação dos nomes antes de publicar cada base.
 - [x] Terminar sem erro interno quando o leitor fecha o pipe.
 
+## v0.16.0 — Relações e comparação
+
+- [x] [Explorar a rede de relações na Web](docs/mercado.md#rede-de-relações), com expansão, filtros por tipo, teclado e tabela equivalente.
+- [x] Mostrar a concentração por ano e por papel, coerente com a análise existente.
+- [x] Comparar entidades pela categoria CPV e pelo valor dos contratos, sem depender do CAE.
+- [x] Disponibilizar os mesmos dados na CLI, na API e no MCP e testar a rede em Chrome.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.

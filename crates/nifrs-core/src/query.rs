@@ -1,5 +1,10 @@
 mod indicators;
 pub use indicators::{AnnualContracts, ExtraIndicator, IndicatorCoverage, Indicators, SigningTime};
+mod market;
+pub use market::{
+    CategoriaMercado, Comparacao, Concentracao, ConcentracaoPapel, EntidadeSemelhante, Mercado,
+    Metrica, ParceiroPrincipal, normalizar_cpv,
+};
 mod watch;
 pub use watch::{
     Change, ChangeGroup, MAX_WATCH_CENTS, WatchFilter, WatchList, WatchSummary, Watched, watch_path,

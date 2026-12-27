@@ -188,6 +188,14 @@ enum Commands {
     },
     /// Mostra séries anuais, prazos de contratação, ACSS, CORDIS, TED e indicadores locais
     Indicators { nif: String },
+    /// Mostra a concentração por ano e compara com entidades semelhantes na mesma categoria
+    Market {
+        /// NIF português de 9 dígitos
+        nif: String,
+        /// Categoria CPV com 2 a 8 algarismos (predefinido: a que tem mais contratos)
+        #[arg(long)]
+        cpv: Option<String>,
+    },
     /// Acompanha entidades entre atualizações, com histórico privado e local
     Watch {
         #[command(subcommand)]
@@ -362,6 +370,7 @@ fn main() -> ExitCode {
             &db_path, &fonte, ano, imposto, papel, sede, cae, pme, startup, limit, cli.json,
         ),
         Some(Commands::Indicators { nif }) => cmd_indicators(&db_path, &nif, cli.json),
+        Some(Commands::Market { nif, cpv }) => cmd_market(&db_path, &nif, cpv.as_deref(), cli.json),
         Some(Commands::Watch { action }) => watch::run(&db_path, action, cli.json),
         Some(Commands::Changes { nif, days, limit }) => {
             watch::changes(&db_path, nif.as_deref(), days, limit as usize, cli.json)
@@ -924,6 +933,21 @@ fn cmd_top(
         println!("{}", serde_json::to_string_pretty(&res)?);
     } else {
         format::print_ranking(&res);
+    }
+    Ok(())
+}
+
+fn cmd_market(
+    path: &Path,
+    nif: &str,
+    cpv: Option<&str>,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let report = Database::open_readonly(path)?.market(nif, cpv)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        format::print_market(&report, cpv.is_some());
     }
     Ok(())
 }

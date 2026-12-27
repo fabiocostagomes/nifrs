@@ -61,7 +61,7 @@ pub(super) struct BaseEntityBundle {
 
 /// Verifica sem alocações se `haystack` (texto PT) contém `needle_ascii_lower` (ASCII minúsculo sem acentos).
 #[inline]
-fn contains_folded_pt(haystack: &str, needle_ascii_lower: &[u8]) -> bool {
+pub(super) fn contains_folded_pt(haystack: &str, needle_ascii_lower: &[u8]) -> bool {
     if needle_ascii_lower.is_empty() {
         return true;
     }

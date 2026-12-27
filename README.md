@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.15.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Depois corre `nifrs update` ou `nifrs update --full` para receber os nomes corrigidos. O esquema v11 e o histórico anterior continuam a funcionar.
+**Atualização para a v0.16.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 instalada continua a servir. Se ainda não a atualizaste desde a v0.15.1, corre `nifrs update` ou `nifrs update --full` para receber os nomes corrigidos.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -115,6 +115,15 @@ Para evitar reconstruções quando as fontes estão iguais, usa `--if-changed-fr
 ## Indicadores por entidade
 
 Usa `nifrs indicators 506811913` para consultar a evolução anual dos contratos e os prazos entre o anúncio e a primeira assinatura. Experimenta `nifrs indicators 508085888` para consultar também os exames convencionados por área, as participações no Horizonte Europa e as referências do TED com compradores estrangeiros. O [guia de indicadores](docs/indicadores.md) explica a cobertura, as limitações e a prioridade das importações locais.
+
+## Relações, concentração e comparação
+
+```bash
+nifrs market 500051070
+nifrs market 500051070 --cpv 452
+```
+
+O comando mostra a concentração por ano e compara a entidade com outras de valor próximo na mesma categoria de contratos. Na interface Web, a ficha inclui também uma rede interativa de relações. O [guia de relações e comparação](docs/mercado.md) explica os critérios e as limitações.
 
 ## Acompanhar entidades
 
@@ -189,7 +198,7 @@ nifrs doctor --deep --json   # Inclui PRAGMA quick_check
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as 14 ferramentas `database_diagnostics`, `entity_indicators`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as 15 ferramentas `database_diagnostics`, `entity_indicators`, `entity_market`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -210,13 +219,14 @@ nifrs serve --host 127.0.0.1 --port 8080
 
 Por omissão, o serviço escuta em `127.0.0.1`. O [guia de compatibilidade](docs/compatibilidade.md) descreve as respostas, o acesso à rede e as opções de privacidade.
 
-Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas no navegador. Podes limpar as consultas recentes e remover cada favorito. A demonstração usa uma lista independente. O resumo mostra a evolução da cobertura entre edições. Abre os indicadores de uma ficha para explorar os parceiros, os contratos anuais e os prazos de assinatura. Os relatórios HTML e Markdown incluem as séries e os prazos do Portal BASE.
+Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas no navegador. Podes limpar as consultas recentes e remover cada favorito. A demonstração usa uma lista independente. O resumo mostra a evolução da cobertura entre edições. Abre «Relações, concentração e comparação» numa ficha para explorar a rede de parceiros, os contratos anuais e os prazos de assinatura. Os relatórios HTML e Markdown incluem as séries e os prazos do Portal BASE.
 
 - `GET /ui` — interface web minimalista 100% offline (Entidades, Rankings, Comparação e Setores & Concelhos)
 - `GET /health`
 - `GET /api/v1/openapi.json` — especificação OpenAPI 3.1
 - `GET /api/v1/status`
 - `GET /api/v1/entities/{nif}/indicators`
+- `GET /api/v1/entities/{nif}/market?cpv=452`
 - `GET /api/v1/entities/{nif}?limit=15`
 - `GET /api/v1/entities/{nif}/analytics?top=10`
 - `GET /api/v1/entities/{nif}/report?format=html|md&limit=15`

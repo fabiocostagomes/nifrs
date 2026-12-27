@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.16.0] — 2026-12-27
+
+Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir.
+
+- A ficha na Web inclui uma [rede interativa de relações](docs/mercado.md#rede-de-relações) com contratos, parcerias em fundos, subvenções e grupo económico. É possível mostrar as ligações de cada entidade, ocultar tipos e usar o teclado. A mesma informação está disponível em tabela.
+- `nifrs market` mostra a [concentração por ano](docs/mercado.md#concentração-por-ano), com o peso da principal contraparte e das três principais.
+- O mesmo comando [compara a entidade com outras semelhantes](docs/mercado.md#comparação-com-entidades-semelhantes) na mesma categoria CPV e com um valor próximo. A opção `--cpv` escolhe outra categoria.
+- Os dados estão também na API, em `/api/v1/entities/{nif}/market`, e na ferramenta MCP `entity_market`.
+
 ## [0.15.1] — 2026-12-27
 
 Atualiza o executável e corre `nifrs update` ou `nifrs update --full` para receber os nomes corrigidos. O esquema SQLite v11 mantém-se.

@@ -209,6 +209,14 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         "inputSchema":{"type":"object","properties":{"nif":{"type":"string"}},"required":["nif"]}
                     },
                     {
+                        "name":"entity_market",
+                        "description":"Concentração anual dos contratos BASE por contraparte e comparação com entidades de valor semelhante na mesma categoria CPV.",
+                        "inputSchema":{"type":"object","properties":{
+                            "nif":{"type":"string"},
+                            "cpv":{"type":"string","description":"Categoria CPV com 2 a 8 algarismos (ex.: '336'). Por omissão, usa o grupo com mais contratos da entidade em cada papel."}
+                        },"required":["nif"]}
+                    },
+                    {
                         "name": "database_diagnostics",
                         "description": "Verifica localmente o esquema, as contagens e o índice FTS5. Inclui os avisos de cobertura.",
                         "inputSchema": {"type":"object", "properties":{}, "additionalProperties": false}
@@ -503,6 +511,18 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 .and_then(Value::as_str)
                 .ok_or("Indica o NIF.")?;
             let report = db.indicators(nif).map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
+        }
+        "entity_market" => {
+            let nif = args
+                .get("nif")
+                .and_then(Value::as_str)
+                .ok_or("Indica o NIF.")?;
+            let cpv = match args.get("cpv") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(value.as_str().ok_or("Indica o código CPV como texto.")?),
+            };
+            let report = db.market(nif, cpv).map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
         }
         "database_diagnostics" => {

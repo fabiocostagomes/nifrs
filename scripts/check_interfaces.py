@@ -26,10 +26,10 @@ def serve(command):
                 server.terminate()
 
 
-def mcp(command, nif):
+def mcp(command, nif, extra=()):
     requests = [{"method": "tools/list", "params": {}}]
     for name, args in [("entity_indicators", {"nif": nif}), ("database_diagnostics", {}),
-                       ("data_sources_status", {})]:
+                       ("data_sources_status", {}), *extra]:
         requests.append({"method": "tools/call", "params": {"name": name, "arguments": args}})
     body = "".join(json.dumps(dict(req, id=i, jsonrpc="2.0")) + "\n"
                    for i, req in enumerate(requests, 1))
@@ -42,7 +42,33 @@ def mcp(command, nif):
     return [json.loads(r["content"][0]["text"]) for r in results[1:]]
 
 
-def check(binary, db, previous=None):
+def check_market(command, get, nif, reports, cpv="452"):
+    """A CLI, a API e o MCP concordam entre si e com a análise."""
+    market, chosen = reports
+    path = f"/api/v1/entities/{nif}/market"
+    run = lambda *args: json.loads(subprocess.check_output([*command, *args, "--json"]))
+    assert run("market", nif) == market == get(path)
+    assert run("market", nif, "--cpv", cpv) == chosen == get(f"{path}?cpv={cpv}00000-0")
+    assert chosen["comparacao"] and all(c["cpv"] == cpv for c in chosen["comparacao"])
+    analysis = run("analyze", nif)["analise"]
+    for role in market["concentracao"]:
+        total, signals = role["periodo"], analysis["base_como_" + role["papel"]]
+        assert total["contratos"] == signals["total_contratos"] == sum(y["contratos"] for y in role["anos"])
+        assert total["top1_pct"] == signals.get("concentracao_top1_pct")
+        assert total["top3_pct"] == signals.get("concentracao_top3_pct")
+    for comparison in chosen["comparacao"]:
+        assert 1 <= comparison["posicao"] <= comparison["entidades"]
+        assert nif not in [peer["nif"] for peer in comparison["semelhantes"]]
+    try:
+        get(path + "?cpv=x")
+    except urllib.error.HTTPError as error:
+        assert error.code == 400
+    else:
+        raise AssertionError("Categoria inválida aceite")
+    print("OK · Concentração e comparação concordam com a análise")
+
+
+def check(binary, db, previous=None, web=False):
     command = [binary, "--db", db]
     nif = "506811913"
     entity = f"/api/v1/entities/{nif}"
@@ -51,7 +77,8 @@ def check(binary, db, previous=None):
         older = json.loads(subprocess.check_output([previous, "--db", db, "status", "--json"]))
         assert all(status[k] == v for k, v in older.items()), "Campos anteriores de status alterados"
     report = json.loads(subprocess.check_output([*command, "indicators", nif, "--json"]))
-    indicators, diagnosis, sources = mcp(command, nif)
+    indicators, diagnosis, sources, *market = mcp(command, nif, [
+        ("entity_market", {"nif": nif}), ("entity_market", {"nif": nif, "cpv": "452"})])
     assert indicators == report and sources == status
     assert diagnosis["ok"] and diagnosis["total_entities"] == status["total_entities"]
     assert diagnosis.get("indicator_coverage", []) == status.get("indicator_coverage", [])
@@ -65,6 +92,7 @@ def check(binary, db, previous=None):
         spec = get("/api/v1/openapi.json")
         assert get("/api/v1/status") == status
         assert get(entity + "/indicators") == report
+        check_market(command, get, nif, market)
         if status.get("indicator_coverage"):
             with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
                 sample, count = conn.execute(
@@ -103,8 +131,11 @@ def check(binary, db, previous=None):
             else:
                 assert val.keys() >= set(schema["required"]), url
             print(f"OK · {path}")
+        if web:
+            subprocess.run(["node", Path(__file__).with_name("check_network_web.cjs"), base], check=True, timeout=120)
     print("OK · CLI, HTTP e MCP concordam. Histórico privado isolado.")
 
 
 if __name__ == "__main__":
-    check(*sys.argv[1:])
+    options = [arg for arg in sys.argv[1:] if arg != "--web"]
+    check(*options, web="--web" in sys.argv)
