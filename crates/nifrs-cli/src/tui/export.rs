@@ -122,8 +122,116 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         );
     }
 
+    if let Some(f) = profile.contexto.as_ref().and_then(|c| c.freguesia.as_ref()) {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "DGAL",
+                &f.codigo_ine,
+                "Freguesia",
+                "",
+                "",
+                "",
+                "",
+                "",
+                &f.nome,
+                &f.municipio,
+                "",
+                "",
+                "",
+                "",
+                &format!("NIF do município {}", f.municipio_nif),
+            ],
+        );
+    }
+    for cpv in &profile.analise.categorias_cpv {
+        let span = match (cpv.ano_inicio, cpv.ano_fim) {
+            (Some(a), Some(b)) if a != b => format!("{a}–{b}"),
+            (Some(a), _) => a.to_string(),
+            _ => String::new(),
+        };
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "BASE CPV",
+                &cpv.codigo,
+                "Adjudicatário",
+                "",
+                "",
+                "",
+                &span,
+                "",
+                &cpv.descricao,
+                "",
+                "",
+                "",
+                "",
+                "",
+                &format!("Contratos distintos {}", cpv.contratos),
+            ],
+        );
+    }
+    if let Some(invites) = &profile.analise.convites_base {
+        push_csv_row(
+            &mut out,
+            &[
+                nif,
+                ent,
+                "BASE Convites",
+                "",
+                "Convidado",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "Procedimentos distintos",
+                "",
+                "",
+                "",
+                "",
+                "",
+                &invites.procedimentos.to_string(),
+            ],
+        );
+        for buyer in &invites.compradores {
+            push_csv_row(
+                &mut out,
+                &[
+                    nif,
+                    ent,
+                    "BASE Convites por comprador",
+                    &buyer.nif,
+                    "Convidado",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    &buyer.nome,
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    &format!("Procedimentos distintos {}", buyer.procedimentos),
+                ],
+            );
+        }
+    }
+
     if let Some(g) = &profile.gleif {
         let mut meta = Vec::new();
+        if let Some(forma) = &g.forma_juridica {
+            meta.push(forma.clone());
+        }
+        if let Some(date) = &g.creation_date {
+            meta.push(format!("Criação da entidade em {date}"));
+        }
         if let Some(elf) = g.legal_form_elf.as_deref() {
             meta.push(format!("ELF: {elf}"));
         }

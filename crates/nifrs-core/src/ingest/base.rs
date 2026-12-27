@@ -146,6 +146,7 @@ struct BasePartyRaw {
 #[derive(Debug, Deserialize)]
 struct BaseContratoRaw {
     idcontrato: Option<serde_json::Value>,
+    idprocedimento: Option<serde_json::Value>,
     #[serde(rename = "Ano")]
     ano: Option<serde_json::Value>,
     tipoprocedimento: Option<String>,
@@ -331,6 +332,43 @@ struct AcceptedParty {
     nuts_desc: Option<String>,
 }
 
+struct ContractExtras<'a> {
+    cpv: Statement<'a>,
+    category: Statement<'a>,
+    invitation: Statement<'a>,
+    buyer: Statement<'a>,
+}
+
+impl ContractExtras<'_> {
+    // O texto da ficha de contrato é truncado a três itens. Indexar o array original inteiro.
+    fn categories(&mut self, contract: &str, raw: Option<&serde_json::Value>) -> Result<()> {
+        for item in raw.into_iter().flat_map(|v| {
+            v.as_array()
+                .map(Vec::as_slice)
+                .unwrap_or(std::slice::from_ref(v))
+        }) {
+            let Some(text) = item["cpvID"].as_str().or_else(|| item.as_str()) else {
+                continue;
+            };
+            let (code, desc) = text.split_once(" - ").unwrap_or((text, ""));
+            let code = code.trim();
+            if code.len() != 10
+                || code.as_bytes()[8] != b'-'
+                || !code
+                    .bytes()
+                    .enumerate()
+                    .all(|(i, b)| i == 8 || b.is_ascii_digit())
+            {
+                continue;
+            }
+            let desc = item["cpvdescricao"].as_str().unwrap_or(desc).trim();
+            self.cpv.execute(params![code, desc])?;
+            self.category.execute(params![contract, code])?;
+        }
+        Ok(())
+    }
+}
+
 /// Faz ingestão em **streaming puro** de `contratosYYYY.zip` (centenas de MB descomprimido, < 50 MB RAM).
 pub fn ingest_base_contratos_zip(
     conn: &mut Connection,
@@ -385,9 +423,17 @@ pub fn ingest_base_contratos_zip(
             "#,
         )?;
 
+        let mut extras = ContractExtras {
+            cpv: tx.prepare("INSERT INTO base_cpv VALUES (?1,?2) ON CONFLICT(codigo) DO UPDATE SET descricao=excluded.descricao WHERE descricao=''")?,
+            category: tx.prepare("INSERT OR IGNORE INTO base_contrato_cpv VALUES (?1,?2)")?,
+            invitation: tx.prepare("INSERT OR IGNORE INTO base_convites VALUES (?1,?2)")?,
+            buyer: tx.prepare("INSERT OR IGNORE INTO base_compradores_procedimento VALUES (?1,?2)")?,
+        };
+
         struct ContratosVisitor<'a, 'b> {
             stmt_ent: &'a mut Statement<'b>,
             stmt_name: &'a mut Statement<'b>,
+            extras: &'a mut ContractExtras<'b>,
             stmt_c: &'a mut Statement<'b>,
             stmt_p: &'a mut Statement<'b>,
             fallback_year: u16,
@@ -528,6 +574,57 @@ pub fn ingest_base_contratos_zip(
                             link_pecas,
                         ])?;
 
+                        self.extras.categories(&id_contrato, c.cpv.as_ref())?;
+                        if let Some(proc_id) = value_to_string(&c.idprocedimento)
+                            && proc_id.parse::<u64>().is_ok_and(|n| n > 0)
+                        {
+                            let mut has_invites = false;
+                            for entry in c
+                                .entidades_convidadas
+                                .as_ref()
+                                .and_then(|v| v.as_array())
+                                .into_iter()
+                                .flatten()
+                            {
+                                if entry["AliasPais"].as_str() != Some("PRT") {
+                                    continue;
+                                }
+                                let raw = entry["NIPCEntidade"]
+                                    .as_str()
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(|| entry["NIPCEntidade"].to_string());
+                                let (nif, kind) = match parse_collective_nif(&raw) {
+                                    NifParseOutcome::Accepted { nif, kind } => (nif, kind),
+                                    NifParseOutcome::FilteredPersonal => {
+                                        self.stats.rows_filtered_rgpd += 1;
+                                        continue;
+                                    }
+                                    _ => continue,
+                                };
+                                has_invites = true;
+                                if self.extras.invitation.execute(params![nif, proc_id])? > 0 {
+                                    let name = redact_personal_nifs_in_text(
+                                        entry["Entidade"].as_str().unwrap_or(""),
+                                    );
+                                    upsert_entity(
+                                        self.stmt_ent,
+                                        self.stmt_name,
+                                        &nif,
+                                        kind,
+                                        &name,
+                                        "base_convites",
+                                        60,
+                                    )?;
+                                }
+                            }
+                            if has_invites {
+                                for buyer in
+                                    accepted_parties.iter().filter(|p| p.papel == "adjudicante")
+                                {
+                                    self.extras.buyer.execute(params![proc_id, buyer.nif])?;
+                                }
+                            }
+                        }
                         for p in accepted_parties {
                             self.stmt_p.execute(params![
                                 &id_contrato,
@@ -564,6 +661,7 @@ pub fn ingest_base_contratos_zip(
         let visitor = ContratosVisitor {
             stmt_ent: &mut stmt_ent,
             stmt_name: &mut stmt_name,
+            extras: &mut extras,
             stmt_c: &mut stmt_c,
             stmt_p: &mut stmt_p,
             fallback_year,

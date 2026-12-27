@@ -82,38 +82,13 @@ if [ "$FORCE_UPLOAD" != "true" ] && [ "$NEW_SHA" = "$OLD_SHA" ]; then
   exit 0
 fi
 
-BUILT_AT="$(jq -r '.built_at' "$MANIFEST")"
-ENTITIES="$(jq -r '.total_entities' "$MANIFEST")"
-ZST_MB="$(awk -v b="$(jq -r '.zst_size_bytes' "$MANIFEST")" 'BEGIN { printf "%.1f MB", b / 1048576 }')"
-SQLITE_MB="$(awk -v b="$(jq -r '.sqlite_size_bytes' "$MANIFEST")" 'BEGIN { printf "%.1f MB", b / 1048576 }')"
-INGESTED_BF_YEARS="$(jq -r '[.sources[].fonte | select(startswith("at_beneficios_fiscais_")) | sub("^at_beneficios_fiscais_"; "")] | sort | join(",")' "$MANIFEST")"
-INGESTED_BF_YEARS="${INGESTED_BF_YEARS:-nenhum}"
-INGESTED_EU_FTS_YEARS="$(jq -r '[.sources[].fonte | select(startswith("eu_fts_")) | sub("^eu_fts_"; "")] | sort | join(",")' "$MANIFEST")"
-INGESTED_EU_FTS_YEARS="${INGESTED_EU_FTS_YEARS:-nenhum}"
-INGESTED_CONSIG_YEARS="$(jq -r '[.sources[].fonte | select(startswith("at_consignacao_")) | sub("^at_consignacao_"; "")] | sort | join(",")' "$MANIFEST")"
-INGESTED_CONSIG_YEARS="${INGESTED_CONSIG_YEARS:-nenhum}"
-
-NOTES="Snapshot gerado a partir de dados abertos oficiais do [dados.gov.pt](https://dados.gov.pt), Portal das Finanças (AT), Comissão Europeia (EU FTS), GLEIF, Banco de Portugal (BPstat) e INE.
-
-- **Gerado em:** \`$BUILT_AT\`
-- **Entidades coletivas e públicas:** \`$ENTITIES\`
-- **Tamanho SQLite:** \`$SQLITE_MB\` → **Comprimido (\`nifrs.sqlite.zst\`):** \`$ZST_MB\`
-- **Portal BASE (detalhe):** \`$BASE_YEARS\` (+ totais históricos acumulados de sempre via \`entidades.json\`)
-- **Subvenções & Doações (IGF):** \`$IGF_YEARS\`
-- **Benefícios Fiscais (AT — Art.º 15.º-A EBF):** \`$INGESTED_BF_YEARS\`
-- **Fundos UE diretos (EU FTS):** \`$INGESTED_EU_FTS_YEARS\`
-- **Consignação IRS/IVA (AT):** \`$INGESTED_CONSIG_YEARS\`
-- **Fontes oficiais:** AD&C (PT2030, PT2020/MAR2020), Recuperar Portugal (PRR), Comissão Europeia (EU FTS), IMPIC (Portal BASE), IGF (Subvenções & Doações), Autoridade Tributária (Benefícios Fiscais e Consignação IRS/IVA), GLEIF (LEI Level 1 & Level 2), Banco de Portugal (BPstat Central de Balanços), INE (Finanças Municipais) e Startup Portugal.
-- **Privacidade / RGPD:** NIFs de pessoas singulares excluídos automaticamente.
-
-Para descarregar localmente:
-\`\`\`bash
-nifrs update
-\`\`\`"
+NOTES="$(./scripts/snapshot-notes.sh "$MANIFEST" "$RELEASE_TAG")"
 
 if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
   echo "==> A atualizar Release $RELEASE_TAG..."
-  gh release upload "$RELEASE_TAG" "$BUNDLE" "$MANIFEST" --clobber
+  # Só anunciar o novo SHA-256 depois de enviar a base de dados.
+  gh release upload "$RELEASE_TAG" "$BUNDLE" --clobber
+  gh release upload "$RELEASE_TAG" "$MANIFEST" --clobber
   gh release edit "$RELEASE_TAG" --notes "$NOTES"
 else
   echo "==> A criar Release $RELEASE_TAG..."

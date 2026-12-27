@@ -381,7 +381,8 @@
       flex-direction: column;
       gap: 2px;
     }
-    .actions-menu button {
+    .actions-menu a { text-decoration: none; display: block }
+    .actions-menu button, .actions-menu a {
       width: 100%;
       justify-content: flex-start;
       padding: 8px 10px;
@@ -391,7 +392,7 @@
       color: var(--secondary);
       white-space: nowrap;
     }
-    .actions-menu button:hover { background: var(--hover); color: var(--text) }
+    .actions-menu button:hover, .actions-menu a:hover { background: var(--hover); color: var(--text) }
 
     /* Sub-tabs — clean hairline, superscript counts, empty tabs hidden */
     .tabs-wrap { position: relative; margin-top: 24px; border-bottom: 1px solid var(--line) }
@@ -851,6 +852,7 @@
         <button title="Água do Fastio">500391670</button>
         <button title="BAC3GEL">516010085</button>
       </div>
+      <button class="link-btn note" id="search-sector" type="button" style="margin-top:8px" hidden></button>
       <p role="alert" id="error" hidden></p>
     </div>
 
@@ -880,12 +882,15 @@
               </button>
               <div id="actions-menu" class="actions-menu" hidden>
                 <button id="pin-compare" type="button">Adicionar à comparação</button>
+                <button id="check-ine" type="button" title="Envia apenas este NIF ao WebInq do INE">Consultar CAE no INE</button>
+                <a href="https://www.sicae.pt/consulta.aspx" target="_blank" rel="noopener noreferrer">Confirmar no SICAE ↗</a>
                 <button id="check-vies" type="button">Validar IVA UE (VIES)</button>
                 <button id="report-md" type="button">Descarregar Markdown</button>
                 <button id="export" type="button">Exportar JSON</button>
               </div>
             </div>
           </div>
+          <p id="ine-result" class="note" role="status" style="margin-top:10px" hidden></p>
           <p id="vies-result" class="note" style="margin-top:10px" hidden></p>
         </div>
         <div class="tabs-wrap">
@@ -1034,7 +1039,7 @@
     };
     const state = {
       live: false, status: null, profile: null, tab: 0, buyer: false,
-      request: null, rkReq: null, cmpReq: null, aggReq: null, viesReq: null,
+      request: null, rkReq: null, cmpReq: null, aggReq: null, viesReq: null, ineReq: null,
       loading: false, appMode: "entities",
       compareNifs: ["500391670", "504615947"]
     };
@@ -1349,6 +1354,7 @@
       const hasAnalytics = !!(p.financas_municipais || (a && (
         a.base_como_adjudicatario || a.base_como_adjudicante || a.benchmark_setor ||
         a.grupo_economico || a.indicadores_contratacao ||
+        a.convites_base || a.categorias_cpv?.length ||
         a.top_compradores_base?.length || a.top_fornecedores_base?.length ||
         a.top_parceiros_consorcio?.length || a.top_concedentes_igf?.length
       )));
@@ -1509,6 +1515,9 @@
         hasBaseRow = true;
         addRow(5, "Portal BASE", `Adjudicatário · ${period()}`, "—", sup.total_no_periodo, eur(sup.valor_total_contratos_no_periodo));
       }
+      if (p.analise?.convites_base) {
+        addRow(8, "Convites · BASE", "Procedimentos distintos", "—", p.analise.convites_base.procedimentos, "—");
+      }
       if (!hasBaseRow && base.modificacoes?.total_modificacoes) {
         hasBaseRow = true;
         const m = base.modificacoes;
@@ -1591,21 +1600,38 @@
         const minY = Math.min(...cons.anos_autorizados);
         const span = minY === cons.ultimo_ano ? String(cons.ultimo_ano) : `${minY}–${cons.ultimo_ano}`;
         const stLabel = cons.ativo_ultimo_ano_disponivel ? `Autorizada (${cons.ultimo_ano})` : `Histórico (até ${cons.ultimo_ano})`;
-        addRow(0, "Consignação IRS/IVA", `${esc(stLabel)} · ${esc(span)}`, "—", cons.anos_autorizados.length, "—");
+        addRow(0, "Consignação IRS/IVA", `${esc(stLabel)} · ${esc(span)}${cons.localidade ? " · " + esc(cons.localidade) : ""}`, "—", cons.anos_autorizados.length, "—");
       }
 
       if (p.gleif) {
         const g = p.gleif;
         const addr = [g.legal_address, g.legal_postal_code, g.legal_city].filter(Boolean).join(", ");
-        const sub = [g.entity_status, g.legal_form_elf && "ELF " + g.legal_form_elf, g.bic && "BIC " + g.bic, addr].filter(Boolean).join(" · ");
+        const sub = [g.entity_status, g.forma_juridica, g.creation_date && "Criação da entidade em " + date(g.creation_date),
+          g.legal_form_elf && "ELF " + g.legal_form_elf, g.bic && "BIC " + g.bic, addr].filter(Boolean).join(" · ");
         addRow(0, "GLEIF (LEI)", `<code>${esc(g.lei)}</code>${sub ? " · " + esc(sub) : ""}`, "—", 1, "—");
       }
 
+      const ctx = p.contexto;
+      if (ctx?.freguesia) {
+        const f = ctx.freguesia;
+        addRow(0, "Freguesia · DGAL", `${esc(f.nome)} · INE ${esc(f.codigo_ine)} · Município de
+          <button class="link-btn" data-open-nif="${esc(f.municipio_nif)}">${esc(f.municipio)} (${esc(f.municipio_nif)})</button>`, "—", 1, "—");
+      }
+      if (ctx?.total_freguesias) {
+        addRow(0, "Município · DGAL", state.live ? `<button class="link-btn" data-search="freguesias:${esc(p.nif)}">Ver freguesias do concelho</button>` : "Freguesias do concelho", "—", ctx.total_freguesias, "—");
+      }
+      const notes = [
+        ctx?.caes_prr?.length > 1 && "CAE divergentes no PRR · " + ctx.caes_prr.join(", "),
+        ctx?.caes_operacoes_pt2030?.length && "CAE das operações PT2030 · " + ctx.caes_operacoes_pt2030.join(", "),
+        ctx?.regioes_base?.length && "Regiões NUTS do BASE · " + ctx.regioes_base.join(", "),
+        ctx?.pme_ano && p.pme == null && "Indicações contraditórias de PME no BASE em " + ctx.pme_ano
+      ].filter(Boolean);
       const aliases = p.nomes_alternativos;
       return (hero.length ? kpiGrid(hero) : "") +
         (rows.length
           ? table(["Fonte", "Execução", "Registos", "Montante"], rows, [1, 2, 3], { type: "overview" })
           : empty("Sem registos nas fontes incluídas neste resumo.")) +
+        notes.map(note => `<p class="note">${esc(note)}</p>`).join("") +
         (omitted.length ? `<div class="omitted-note">Sem registos em: ${esc(omitted.join(" · "))}</div>` : "") +
         (aliases.length ? `<details><summary>Outros nomes registados · ${intNum(aliases.length)}</summary>
           <ul>${aliases.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>` : "");
@@ -1886,6 +1912,7 @@
       const a = p?.analise;
       const fm = p?.financas_municipais;
       const hasData = (a && (a.base_como_adjudicatario || a.base_como_adjudicante ||
+        a.convites_base || a.categorias_cpv?.length ||
         a.top_compradores_base?.length || a.top_fornecedores_base?.length ||
         a.top_parceiros_consorcio?.length || a.top_concedentes_igf?.length ||
         a.grupo_economico || a.benchmark_setor || a.indicadores_contratacao)) || !!fm;
@@ -1895,6 +1922,23 @@
           : "Indicadores analíticos completos, grupo económico GLEIF, benchmark do setor (BdP) e rede de parceiros estão disponíveis ao ligar à API local (nifrs serve).");
       }
       let html = "";
+
+      if (a?.categorias_cpv?.length) {
+        html += "<h3>Fornecimentos por categoria · BASE</h3>" +
+          table(["CPV", "Categoria", "Período", "Contratos"], a.categorias_cpv.map(c => [
+            state.live ? `<button class="link-btn mono" data-search="cpv:${esc(c.codigo)}">${esc(c.codigo)}</button>` : esc(c.codigo),
+            esc(c.descricao), esc([...new Set([c.ano_inicio, c.ano_fim].filter(Boolean))].join("–")), intNum(c.contratos)
+          ]), [3]) + `<p class="note">Um contrato pode incluir várias categorias.${state.live ? " Seleciona o código para ver outros fornecedores." : ""}</p>`;
+      }
+      if (a?.convites_base) {
+        const inv = a.convites_base;
+        html += `<h3>Convites recebidos · BASE</h3><p>${intNum(inv.procedimentos)} ${inv.procedimentos === 1 ? "procedimento distinto" : "procedimentos distintos"}</p>
+          <p class="note">O convite por si só não confirma a apresentação de uma proposta ou a adjudicação.</p>`;
+        if (inv.compradores.length) html += table(["Entidade convidante", "NIF", "Procedimentos"], inv.compradores.map(b => [
+          state.live || demo?.profiles?.[b.nif] ? `<button class="link-btn" data-open-nif="${esc(b.nif)}">${esc(b.nome)}</button>` : esc(b.nome),
+          esc(b.nif), intNum(b.procedimentos)
+        ]), [2]);
+      }
 
       function renderSignals(title, s) {
         if (!s) return "";
@@ -2206,6 +2250,12 @@
     $("content").onclick = event => {
       const button = event.target.closest("button");
       if (!button) return;
+      if (button.dataset.search) {
+        $("query").value = button.dataset.search;
+        state.tab = 0;
+        search();
+        return;
+      }
       if (button.dataset.openNif) {
         openEntityFromAnalytics(button.dataset.openNif);
         return;
@@ -2231,6 +2281,12 @@
 
     function showProfile(p) {
       state.profile = p;
+      state.ineReq?.abort();
+      state.ineReq = null;
+      $("ine-result").hidden = true;
+      $("ine-result").textContent = "";
+      $("check-ine").hidden = !state.live;
+      $("check-ine").disabled = false;
       state.viesReq?.abort();
       state.viesReq = null;
       actionsMenu(false);
@@ -2259,9 +2315,9 @@
         const metaParts = [
           esc(p.nif),
           esc(kinds[p.kind] || p.kind),
-          p.sede && esc(p.sede),
-          p.cae && `CAE ${esc(p.cae)}`,
-          p.pme != null && (p.pme ? "PME" : "Não PME"),
+          p.sede && esc(p.sede + (p.contexto?.sede_fonte ? ` (${p.contexto.sede_fonte})` : "")),
+          p.cae && `CAE ${esc(p.cae)}${p.contexto?.caes_prr?.length === 1 ? " (PRR)" : ""}`,
+          p.pme != null && (p.pme ? "PME" : "Não PME") + (p.contexto?.pme_ano ? ` (BASE ${esc(p.contexto.pme_ano)})` : ""),
           g && `LEI ${esc(g.lei)}${g.entity_status && g.entity_status !== "ACTIVE" ? " (" + esc(g.entity_status) + ")" : ""}`
         ].filter(Boolean);
         const metaTags = [
@@ -2276,6 +2332,35 @@
       }
       showTab(state.tab);
     }
+
+    $("check-ine").onclick = async () => {
+      actionsMenu(false);
+      if (!state.live || !state.profile) return;
+      const controller = new AbortController();
+      state.ineReq = controller;
+      const box = $("ine-result");
+      box.hidden = false;
+      box.textContent = "A consultar o WebInq do INE…";
+      $("check-ine").disabled = true;
+      try {
+        const res = await get("entities/" + encodeURIComponent(state.profile.nif) + "/ine-cae", controller.signal);
+        if (state.ineReq !== controller) return;
+        box.textContent = [res.nome, `CAE Rev. ${res.revisao} · ${res.cae}`, res.designacao, "INE · WebInq"].filter(Boolean).join(" — ");
+      } catch (e) {
+        if (state.ineReq === controller) box.textContent = e.message || "Consulta do INE indisponível.";
+      } finally {
+        if (state.ineReq === controller) {
+          state.ineReq = null;
+          $("check-ine").disabled = false;
+          const link = document.createElement("a");
+          link.href = "https://www.sicae.pt/consulta.aspx";
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = "Confirmar os CAE no SICAE ↗";
+          box.append(" · ", link);
+        }
+      }
+    };
 
     $("check-vies").onclick = async () => {
       actionsMenu(false);
@@ -2359,6 +2444,9 @@
 
     function setMode(live, status) {
       state.live = live;
+      $("search-sector").hidden = true;
+      $("query").placeholder = live ? "NIF, nome, cae:62, cpv:722 ou freguesias:Porto" : "Pesquisar por NIF ou nome da entidade";
+      $("query").setAttribute("aria-label", $("query").placeholder);
       state.status = status;
       state.tab = 0;
       $("mode-label").textContent = live ? "Local" : "Demo";
@@ -2451,6 +2539,16 @@
       const raw = $("query").value.trim();
       const q = /^(?:PT\s*)?[\d .-]+$/i.test(raw) ? raw.replace(/\D/g, "") : raw;
       $("query").blur();
+      const sector = /^cae:\s*(\d{2,5})$/i.exec(raw)?.[1];
+      $("search-sector").hidden = !state.live || !sector;
+      if (sector) {
+        $("search-sector").textContent = `Ver indicadores do setor e dados do INE para o CAE ${sector} →`;
+        $("search-sector").onclick = () => {
+          $("agg-kind").value = "sector";
+          $("agg-query").value = sector;
+          setAppMode("aggregates");
+        };
+      }
       if (state.tab === sourcesTab) state.tab = 0;
       run(async signal => {
         showHits([]);
@@ -2472,7 +2570,23 @@
           selected = await profile(q, signal);
           hits = [selected];
         } else {
-          hits = await get("search?q=" + encodeURIComponent(q) + "&limit=30", signal);
+          const filter = /^(cae|cpv|freguesias):\s*(.*)$/i.exec(q);
+          const params = new URLSearchParams({ limit: "30" });
+          if (filter) {
+            const key = filter[1].toLowerCase();
+            const value = filter[2].trim();
+            if (!value) throw new Error("Indica um código, uma categoria CPV ou um concelho após o prefixo.");
+            if (key === "freguesias") {
+              params.set("fonte", key);
+              params.set("sede", value);
+              params.set("limit", "200");
+            } else {
+              params.set(key, value);
+            }
+          } else {
+            params.set("q", q);
+          }
+          hits = await get("search?" + params, signal);
         }
         showHits(hits);
         if (!hits.length) {
@@ -2488,6 +2602,7 @@
       search();
     };
     $("query").oninput = () => {
+      $("search-sector").hidden = true;
       if (!$("query").value) {
         run(() => state.live ? showHits([]) : loadDemo());
       }
@@ -3093,10 +3208,11 @@
             const qNorm = normalize(rawQ);
             const bySede = new Map();
             for (const p of profiles) {
-              if (!p.sede) continue;
-              const k = normalize(p.sede);
+              const sede = p.contexto ? p.contexto.concelho : p.sede;
+              if (!sede) continue;
+              const k = normalize(sede);
               if (qNorm && !k.includes(qNorm)) continue;
-              const cur = bySede.get(k) || { sede: p.sede, total_entidades: 0, entidades_pme: 0, base_adjudicatario_eur: 0 };
+              const cur = bySede.get(k) || { sede, total_entidades: 0, entidades_pme: 0, base_adjudicatario_eur: 0 };
               cur.total_entidades++;
               if (p.pme) cur.entidades_pme++;
               cur.base_adjudicatario_eur += Number(p.portal_base?.resumo_historico?.tot_valor_adjudicatario || 0);
@@ -3154,6 +3270,25 @@
         let out = "";
         if (kind === "sector") {
           $("agg-meta").textContent = `Setor CAE ${data.cae_prefixo} — ${data.designacao_divisao}`;
+          if (/^\d{5}$/.test(rawQ)) {
+            out += `<div class="viz-card"><p class="note">Consultar no INE a designação de ${esc(rawQ)} e as correspondências com a outra revisão. Seleciona a revisão de origem.</p>
+              <button class="link-btn" data-ine-code="${esc(rawQ)}" data-rev="3">Rev. 3 → 4</button> ·
+              <button class="link-btn" data-ine-code="${esc(rawQ)}" data-rev="4">Rev. 4 → 3</button>
+              <p class="note" role="status" data-ine-conversion></p></div>`;
+          }
+          if (data.ine_portugal?.length) {
+            const serie = data.ine_portugal;
+            const latest = serie[0];
+            out += `<h3>INE · Portugal · CAE Rev. ${esc(latest.revisao)}</h3>
+              <p class="note">${esc(latest.cae)} · ${esc(latest.designacao)}</p>`;
+            out += table(["Ano", "Empresas", "Pessoal ao serviço", "Volume de negócios", "Valor acrescentado bruto"],
+              serie.map(row => [esc(row.ano), intNum(row.empresas), intNum(row.pessoal_ao_servico),
+                eur(row.volume_negocios_eur), eur(row.vab_eur)]), [1, 2, 3, 4], { cardFull: [0] });
+            for (const row of serie) {
+              if (row.notas?.length) out += `<p class="note">${esc(row.ano)} · ${esc(row.notas.join(" · "))}</p>`;
+            }
+            out += '<h3>Entidades da base local · cobertura parcial</h3>';
+          }
           out += renderCohortTotalsBlock(data.totais);
           if (data.benchmark_setor) {
             out += renderBenchmarkBlock(data.benchmark_setor);
@@ -3224,7 +3359,25 @@
     $("agg-run").onclick = () => loadAggregates(false);
     $("agg-list").onclick = () => { $("agg-query").value = ""; loadAggregates(true); };
     $("agg-query").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); loadAggregates(false); } });
-    $("agg-body").onclick = event => {
+    $("agg-body").onclick = async event => {
+      const ine = event.target.closest("[data-ine-code]");
+      if (ine) {
+        const card = ine.closest(".viz-card");
+        const box = card.querySelector("[data-ine-conversion]");
+        const buttons = card.querySelectorAll("[data-ine-code]");
+        buttons.forEach(btn => btn.disabled = true);
+        box.textContent = "A consultar o INE…";
+        try {
+          const info = await get(`sectors/${encodeURIComponent(ine.dataset.ineCode)}/ine/${ine.dataset.rev}`);
+          const matches = info.correspondencias.map(c => `${c.codigo} · ${c.designacao}`).join(" / ");
+          box.textContent = `INE · ${info.origem.codigo} · ${info.origem.designacao} (Rev. ${info.revisao}) → ${matches} (Rev. ${info.revisao_destino})`;
+        } catch (e) {
+          box.textContent = e.message || "Consulta do INE indisponível.";
+        } finally {
+          buttons.forEach(btn => btn.disabled = false);
+        }
+        return;
+      }
       const nifBtn = event.target.closest("[data-open-nif]");
       if (nifBtn) { openEntityFromAnalytics(nifBtn.dataset.openNif); return; }
       const drill = event.target.closest("[data-agg-drill]");

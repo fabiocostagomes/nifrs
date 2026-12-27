@@ -44,6 +44,10 @@ struct Cli {
     #[arg(long)]
     vies: bool,
 
+    /// Consulta individual de CAE Rev. 4 no WebInq do INE (opcional, requer rede)
+    #[arg(long, global = true)]
+    ine_cae: bool,
+
     #[command(subcommand)]
     command: Option<Commands>,
 }
@@ -87,6 +91,9 @@ enum Commands {
     Sector {
         /// Prefixo CAE (ex.: 62, 620, 11071). Se omitido, lista as maiores divisões CAE
         cae: Option<String>,
+        /// Consulta as correspondências do INE para um CAE de cinco dígitos na revisão indicada (3 ou 4)
+        #[arg(long, requires="cae", value_parser=clap::value_parser!(u8).range(3..=4))]
+        ine_revisao: Option<u8>,
         /// Número máximo de setores ou entidades de topo (predefinido: 15)
         #[arg(long, default_value_t = 15)]
         top: usize,
@@ -101,21 +108,24 @@ enum Commands {
     },
     /// Pesquisa entidades por nome (full-text tolerante a acentos) e/ou filtros estruturados
     Search {
-        /// Termo de pesquisa (opcional se forem indicados filtros como --sede, --cae, --pme, --startup ou --fonte)
+        /// Termo de pesquisa (opcional se forem indicados filtros como --sede, --cae, --cpv, --pme, --startup ou --fonte)
         query: Option<String>,
-        /// Filtrar por sede/município (contém, insensível a maiúsculas e acentos)
+        /// Filtrar por sede (contém). Com --fonte freguesias, nome exato ou NIF do município
         #[arg(long)]
         sede: Option<String>,
         /// Filtrar por prefixo de CAE (ex.: 620)
         #[arg(long)]
         cae: Option<String>,
+        /// Categoria de fornecimento BASE, por prefixo de código CPV ou descrição
+        #[arg(long)]
+        cpv: Option<String>,
         /// Filtrar por estatuto PME (`true` ou `false`)
         #[arg(long)]
         pme: Option<bool>,
         /// Incluir apenas empresas com Estatuto Startup Portugal
         #[arg(long)]
         startup: bool,
-        /// Filtrar por presença numa fonte oficial (prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios)
+        /// Filtrar por presença numa fonte oficial (prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios, freguesias, base-convites)
         #[arg(long)]
         fonte: Option<String>,
         /// Número máximo de resultados
@@ -169,7 +179,7 @@ enum Commands {
     Status,
     /// Descarrega o snapshot pré-compilado mais recente a partir das GitHub Releases
     Update {
-        /// Descarrega a variante completa com todo o histórico do Portal BASE (2012–2026, ~359 MB comprimido)
+        /// Descarrega a variante completa com todo o histórico do Portal BASE (2012–2026)
         #[arg(long)]
         full: bool,
         /// URL base da Release contendo manifest.json e nifrs.sqlite.zst
@@ -241,9 +251,14 @@ fn main() -> ExitCode {
     let db_path = cli.db.unwrap_or_else(default_db_path);
 
     let result = match cli.command {
-        Some(Commands::Lookup { nif, limit, vies }) => {
-            cmd_lookup(&db_path, &nif, limit, cli.json, vies || cli.vies)
-        }
+        Some(Commands::Lookup { nif, limit, vies }) => cmd_lookup(
+            &db_path,
+            &nif,
+            limit,
+            cli.json,
+            vies || cli.vies,
+            cli.ine_cae,
+        ),
         Some(Commands::Analyze { nif, top }) => cmd_analyze(&db_path, &nif, top, cli.json),
         Some(Commands::Report {
             nif,
@@ -251,10 +266,15 @@ fn main() -> ExitCode {
             limit,
             output,
         }) => cmd_report(&db_path, &nif, &format, limit, output),
-        Some(Commands::Sector { cae, top }) => cmd_sector(&db_path, cae, top, cli.json),
+        Some(Commands::Sector {
+            cae,
+            top,
+            ine_revisao,
+        }) => cmd_sector(&db_path, cae, top, cli.json, ine_revisao),
         Some(Commands::Region { sede, top }) => cmd_region(&db_path, sede, top, cli.json),
         Some(Commands::Search {
             query,
+            cpv,
             sede,
             cae,
             pme,
@@ -262,7 +282,7 @@ fn main() -> ExitCode {
             fonte,
             limit,
         }) => cmd_search(
-            &db_path, query, sede, cae, pme, startup, fonte, limit, cli.json,
+            &db_path, query, sede, cae, cpv, pme, startup, fonte, limit, cli.json,
         ),
         Some(Commands::Compare { nifs }) => cmd_compare(&db_path, &nifs, cli.json),
         Some(Commands::Batch { input, format }) => cmd_batch(&db_path, input, &format, cli.json),
@@ -327,7 +347,7 @@ fn main() -> ExitCode {
         Some(Commands::Serve { host, port }) => serve::run_serve(&db_path, &host, port),
         None => {
             if let Some(nif) = cli.nif_shortcut {
-                cmd_lookup(&db_path, &nif, cli.limit, cli.json, cli.vies)
+                cmd_lookup(&db_path, &nif, cli.limit, cli.json, cli.vies, cli.ine_cae)
             } else {
                 eprintln!(
                     "Uso: nifrs <NIF> | nifrs analyze <NIF> | nifrs report <NIF> | nifrs sector [CAE] | nifrs region [CONCELHO] | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
@@ -353,6 +373,7 @@ fn cmd_lookup(
     limit: usize,
     as_json: bool,
     check_vies: bool,
+    check_cae: bool,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(db_path)?;
     let profile_opt = db.lookup_nif(nif, limit)?;
@@ -362,49 +383,47 @@ fn cmd_lookup(
         None
     };
 
-    match profile_opt {
-        Some(profile) => {
-            if as_json {
-                if let Some(vies) = vies_res {
-                    let mut val = serde_json::to_value(&profile)?;
-                    if let Some(obj) = val.as_object_mut() {
-                        obj.insert("vies".to_string(), serde_json::to_value(&vies)?);
-                    }
-                    println!("{}", serde_json::to_string_pretty(&val)?);
-                } else {
-                    println!("{}", serde_json::to_string_pretty(&profile)?);
-                }
-            } else {
-                format::print_profile(&profile);
-                if let Some(vies) = &vies_res {
-                    format::print_vies_result(vies);
-                }
-            }
-            Ok(())
+    let ine = check_cae.then(|| nifrs_core::ine_cae::consultar(nif));
+    if as_json {
+        let mut val = match profile_opt {
+            Some(p) => serde_json::to_value(p)?,
+            None => serde_json::json!({"found":false,"nif":nif}),
+        };
+        if let Some(v) = vies_res {
+            val["vies"] = serde_json::to_value(v)?;
         }
-        None => {
-            if as_json {
-                if let Some(vies) = vies_res {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&serde_json::json!({
-                            "found": false,
-                            "nif": nif,
-                            "vies": vies
-                        }))?
-                    );
-                } else {
-                    println!("{}", serde_json::json!({ "found": false, "nif": nif }));
-                }
-            } else {
-                println!("Nenhum registo encontrado para o NIF {nif}.");
-                if let Some(vies) = &vies_res {
-                    format::print_vies_result(vies);
-                }
+        if let Some(r) = ine {
+            val["ine_cae"] = match r {
+                Ok(c) => serde_json::to_value(c)?,
+                Err(e) => serde_json::json!({"erro":e.to_string()}),
+            };
+        }
+        println!("{}", serde_json::to_string_pretty(&val)?);
+    } else {
+        match profile_opt {
+            Some(p) => format::print_profile(&p),
+            None => println!("Nenhum registo local para o NIF {nif}."),
+        }
+        if let Some(v) = vies_res {
+            format::print_vies_result(&v);
+        }
+        if let Some(r) = ine {
+            match r {
+                Ok(c) => println!(
+                    "INE · {} · CAE Rev. 4 {} · {}",
+                    c.nome,
+                    c.cae,
+                    c.designacao.as_deref().unwrap_or("")
+                ),
+                Err(e) => eprintln!("INE · {e}"),
             }
-            Ok(())
+            println!(
+                "Consulta para efeitos legais · {}",
+                nifrs_core::ine_cae::SICAE
+            );
         }
     }
+    Ok(())
 }
 
 fn cmd_analyze(
@@ -471,15 +490,40 @@ fn cmd_sector(
     cae: Option<String>,
     top: usize,
     as_json: bool,
+    ine_revisao: Option<u8>,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(db_path)?;
     match cae.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(prefix) => {
             let summary = db.sector_summary(prefix, top)?;
+            let ine = ine_revisao.map(|rev| nifrs_core::ine_cae::converter(prefix, rev));
             if as_json {
-                println!("{}", serde_json::to_string_pretty(&summary)?);
+                let mut value = serde_json::to_value(&summary)?;
+                if let Some(result) = ine {
+                    value["ine_conversao"] = match result {
+                        Ok(data) => serde_json::to_value(data)?,
+                        Err(err) => serde_json::json!({"erro":err.to_string()}),
+                    };
+                }
+                println!("{}", serde_json::to_string_pretty(&value)?);
             } else {
                 format::print_sector_summary(&summary);
+                match ine {
+                    Some(Ok(c)) => {
+                        println!(
+                            "INE · CAE Rev. {} · {} · {}",
+                            c.revisao, c.origem.codigo, c.origem.designacao
+                        );
+                        for d in c.correspondencias {
+                            println!(
+                                "  ↳ Rev. {} · {} · {}",
+                                c.revisao_destino, d.codigo, d.designacao
+                            );
+                        }
+                    }
+                    Some(Err(e)) => eprintln!("INE · {e}"),
+                    None => (),
+                }
             }
         }
         None => {
@@ -528,6 +572,7 @@ fn cmd_search(
     query: Option<String>,
     sede: Option<String>,
     cae: Option<String>,
+    cpv: Option<String>,
     pme: Option<bool>,
     only_startup: bool,
     fonte: Option<String>,
@@ -537,7 +582,7 @@ fn cmd_search(
     let parsed_fonte = match fonte {
         Some(raw) => Some(SearchSourceFilter::parse(&raw).ok_or_else(|| {
             nifrs_core::error::NifrsError::Other(format!(
-                "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios"
+                "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios, freguesias, base-convites"
             ))
         })?),
         None => None,
@@ -551,18 +596,20 @@ fn cmd_search(
         .map(str::trim)
         .is_some_and(|s| !s.is_empty())
         || cae.as_deref().map(str::trim).is_some_and(|s| !s.is_empty())
+        || cpv.as_deref().is_some_and(|s| !s.trim().is_empty())
         || pme.is_some()
         || only_startup
         || parsed_fonte.is_some();
     if !has_query && !has_filter {
         return Err(nifrs_core::error::NifrsError::Other(
-            "Indica um termo de pesquisa ou pelo menos um filtro (--sede, --cae, --pme, --startup, --fonte)."
+            "Indica um termo de pesquisa ou pelo menos um filtro (--sede, --cae, --cpv, --pme, --startup, --fonte)."
                 .into(),
         ));
     }
 
     let db = Database::open_readonly(db_path)?;
     let hits = db.search_entities_filtered(&SearchFilter {
+        cpv,
         query,
         sede,
         cae,

@@ -150,6 +150,7 @@ fn render_markdown(p: &EntityProfile) -> String {
     let _ = writeln!(out, "## 1. Identificação Oficial\n");
     let _ = writeln!(out, "| Campo | Valor |");
     let _ = writeln!(out, "| :--- | :--- |");
+    meta_rows.extend(p.detalhes_identidade());
     for (k, v) in meta_rows {
         let _ = writeln!(out, "| {k} | {} |", escape_md_cell(&v));
     }
@@ -565,6 +566,10 @@ fn render_markdown(p: &EntityProfile) -> String {
         if let Some(ind) = &a.indicadores_contratacao {
             write_md_procurement_indicators(&mut out, ind);
         }
+        for (k, v) in a.detalhes_base(usize::MAX) {
+            let _ = writeln!(out, "- **{k}** · {}", escape_md_cell(&v));
+        }
+        let _ = writeln!(out);
         write_md_partners(
             &mut out,
             "Principais Compradores (BASE)",
@@ -1415,7 +1420,7 @@ fn render_html(p: &EntityProfile) -> String {
     write_html_hero_kpis(&mut out, p);
 
     // Metadados adicionais (GLEIF / morada / nomes alternativos)
-    let mut extras: Vec<(&str, String)> = Vec::new();
+    let mut extras = p.detalhes_identidade();
     if let Some(g) = &p.gleif {
         if let Some(st) = &g.entity_status {
             extras.push(("Estado GLEIF", st.clone()));
@@ -1650,6 +1655,13 @@ fn render_html(p: &EntityProfile) -> String {
             write_html_benchmark(&mut out, bm);
         }
 
+        for (label, value) in a.detalhes_base(usize::MAX) {
+            let _ = writeln!(
+                out,
+                "<p><strong>{label}</strong> · {}</p>",
+                escape_html(&value)
+            );
+        }
         // Principais Parceiros (com mini-barra de quota)
         for (heading, partners) in [
             (
@@ -3177,6 +3189,7 @@ mod tests {
     #[test]
     fn renders_markdown_and_xss_safe_html_with_procurement_indicators_and_charts() {
         let profile = EntityProfile {
+            contexto: None,
             nif: "504615947".into(),
             kind: EntityKind::PessoaColetiva,
             nome_principal: "Empresa <script>alert(1)</script> | \u{0093}Teste\u{0094}".into(),
@@ -3443,6 +3456,7 @@ mod tests {
         use crate::query::PrrRoleTotal;
 
         let profile = EntityProfile {
+            contexto: None,
             nif: "501373357".into(),
             kind: EntityKind::AdministracaoPublica,
             nome_principal: "Instituto Teste".into(),

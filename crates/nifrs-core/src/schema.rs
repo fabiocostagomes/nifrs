@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::Result;
 
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 
 /// Inicializa o esquema SQLite em 3 camadas (canónica + fontes relacionais + proveniência).
 pub fn init_schema(conn: &Connection) -> Result<()> {
@@ -25,12 +25,50 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             sede            TEXT,
             pme             INTEGER,
             pais            TEXT,
-            sede_fold       TEXT
+            sede_fold       TEXT,
+            sede_fonte      TEXT,
+            concelho        TEXT,
+            concelho_fold   TEXT,
+            pme_ano         INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_entidades_cae_nif
             ON entidades(cae, nif) WHERE cae IS NOT NULL;
         CREATE INDEX IF NOT EXISTS idx_entidades_sede_fold_nif
             ON entidades(sede_fold, nif) WHERE sede_fold IS NOT NULL;
+
+        CREATE INDEX IF NOT EXISTS idx_concelho ON entidades(concelho_fold, nif) WHERE concelho_fold IS NOT NULL;
+
+        CREATE TABLE IF NOT EXISTS ine_setor_cae (
+            cae TEXT NOT NULL, ano INTEGER NOT NULL, indicador TEXT NOT NULL,
+            designacao TEXT NOT NULL, valor INTEGER, nota TEXT,
+            PRIMARY KEY(cae, ano, indicador)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS dgal_freguesias (
+            nif TEXT PRIMARY KEY, codigo_ine TEXT NOT NULL UNIQUE,
+            freguesia TEXT NOT NULL, municipio_nif TEXT NOT NULL, municipio TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_freg_mun ON dgal_freguesias(municipio_nif);
+        CREATE TABLE IF NOT EXISTS gleif_formas (
+            codigo TEXT PRIMARY KEY, designacao TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS base_cpv (
+            codigo TEXT PRIMARY KEY, descricao TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS base_contrato_cpv (
+            id_contrato TEXT NOT NULL, codigo TEXT NOT NULL,
+            PRIMARY KEY(id_contrato, codigo)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS idx_cpv_contrato ON base_contrato_cpv(codigo, id_contrato);
+        -- Um procedimento pode ter vários contratos, lotes e compradores.
+        CREATE TABLE IF NOT EXISTS base_convites (
+            nif TEXT NOT NULL, id_procedimento TEXT NOT NULL,
+            PRIMARY KEY(nif, id_procedimento)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS base_compradores_procedimento (
+            id_procedimento TEXT NOT NULL, nif TEXT NOT NULL,
+            PRIMARY KEY(id_procedimento, nif)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS idx_conv_comprador ON base_compradores_procedimento(nif);
 
         CREATE TABLE IF NOT EXISTS entidade_nomes (
             nif             TEXT NOT NULL,
@@ -532,67 +570,89 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
             WHERE cd_base_gov IS NOT NULL AND cd_base_gov != ''
         );
 
-        -- Enriquece entidades com CAE, sede, PME e país a partir das fontes mais ricas
+        -- O CAE de uma operação PT2030 não identifica a atividade da entidade.
+        -- Conservar apenas valores unívocos, após normalizar o zero à esquerda.
+        CREATE TEMP TABLE prr_identidade AS
+        WITH origem AS (
+            SELECT nif,
+              CASE WHEN length(trim(cae)) IN (4,5) AND trim(cae) NOT GLOB '*[^0-9]*'
+                        AND CAST(cae AS INTEGER)>0 THEN printf('%05d', CAST(cae AS INTEGER)) END AS codigo,
+              CASE WHEN lower(trim(localizacao_sede)) NOT IN ('','-','nacional')
+                        THEN trim(localizacao_sede) END AS local
+            FROM prr_entidades
+        )
+        SELECT nif, CASE WHEN MIN(codigo)=MAX(codigo) THEN MIN(codigo) END AS cae,
+               CASE WHEN COUNT(DISTINCT nifrs_fold(COALESCE(local,''))) FILTER (WHERE local IS NOT NULL)=1
+                    THEN MIN(local) END AS sede
+        FROM origem GROUP BY nif;
+        CREATE UNIQUE INDEX idx_prr_identidade ON prr_identidade(nif);
+
+        -- Só o último ano com indicação explícita conta. Conflitos nesse ano ficam desconhecidos.
+        CREATE TEMP TABLE base_pme AS
+        WITH declaracoes AS (
+            SELECT p.nif, c.ano, p.pme, MAX(c.ano) OVER (PARTITION BY p.nif) AS ultimo
+            FROM base_contrato_partes p JOIN base_contratos c USING(id_contrato)
+            WHERE p.papel='adjudicatario' AND p.pme IN (0,1)
+        )
+        SELECT nif, ano, CASE WHEN MIN(pme)=MAX(pme) THEN MIN(pme) END AS pme
+        FROM declaracoes WHERE ano IS ultimo GROUP BY nif, ano;
+        CREATE UNIQUE INDEX idx_base_pme ON base_pme(nif);
+
+        CREATE TEMP TABLE locais(nif TEXT PRIMARY KEY, nome TEXT, fonte TEXT);
+        UPDATE entidades SET sede=NULL, sede_fonte=NULL WHERE sede_fonte IS NOT NULL AND sede_fonte!='local';
+        UPDATE entidades SET concelho=NULL, concelho_fold=NULL WHERE concelho IS NOT NULL;
+        INSERT OR IGNORE INTO locais SELECT nif, trim(sede), 'local' FROM entidades WHERE trim(sede)!='';
+        INSERT OR IGNORE INTO locais SELECT nif, sede, 'PRR' FROM prr_identidade WHERE sede IS NOT NULL;
+        INSERT OR IGNORE INTO locais SELECT nif, trim(legal_city), 'GLEIF' FROM gleif_entidades
+          WHERE is_pt=1 AND nif IS NOT NULL AND trim(legal_city)!=''
+          ORDER BY registration_status='ISSUED' DESC, entity_status='ACTIVE' DESC, last_update_date DESC, lei;
+        -- Localidades da AT, cidades do EU FTS, regiões NUTS e locais de execução
+        -- continuam nos registos de origem. Nenhum destes campos identifica a sede.
+        UPDATE entidades SET sede=l.nome, sede_fonte=l.fonte FROM locais l WHERE l.nif=entidades.nif;
+        UPDATE entidades SET pme=p.pme, pme_ano=p.ano FROM base_pme p WHERE p.nif=entidades.nif;
+        DROP TABLE base_pme;
+        DROP TABLE locais;
+
         UPDATE entidades
-        SET cae = COALESCE(
-            cae,
-            (SELECT p.cae FROM prr_entidades p WHERE p.nif = entidades.nif AND p.cae IS NOT NULL AND p.cae != '' AND p.cae != '0' LIMIT 1),
-            (SELECT o.cae_codigo FROM pt2030_entidades e
-             JOIN pt2030_operacoes o ON o.codigo_operacao = e.codigo_operacao
-             WHERE e.nif = entidades.nif AND o.cae_codigo IS NOT NULL AND o.cae_codigo != '' AND o.cae_codigo != '0' LIMIT 1)
-        ),
-        sede = COALESCE(
-            sede,
-            (SELECT p.localizacao_sede FROM prr_entidades p WHERE p.nif = entidades.nif AND p.localizacao_sede IS NOT NULL AND p.localizacao_sede != '' LIMIT 1),
-            (SELECT bp.nuts_desc FROM base_contrato_partes bp
-             WHERE bp.nif = entidades.nif AND bp.nuts_desc IS NOT NULL AND bp.nuts_desc != ''
-             LIMIT 1),
-            (SELECT ac.localidade FROM at_consignacao ac
-             WHERE ac.nif = entidades.nif AND ac.localidade IS NOT NULL AND ac.localidade != ''
-             ORDER BY ac.ano DESC LIMIT 1),
-            (SELECT g.legal_city FROM gleif_entidades g
-             WHERE g.nif = entidades.nif AND g.is_pt = 1 AND g.legal_city IS NOT NULL AND g.legal_city != ''
-             ORDER BY
-                CASE g.registration_status
-                    WHEN 'ISSUED' THEN 0
-                    WHEN 'PENDING_TRANSFER' THEN 1
-                    WHEN 'LAPSED' THEN 2
-                    WHEN 'PENDING_ARCHIVAL' THEN 3
-                    WHEN 'RETIRED' THEN 4
-                    WHEN 'DUPLICATE' THEN 5
-                    WHEN 'ANNULLED' THEN 6
-                    ELSE 7
-                END,
-                CASE g.entity_status WHEN 'ACTIVE' THEN 0 ELSE 1 END,
-                COALESCE(g.last_update_date, '') DESC
-             LIMIT 1),
-            (SELECT f.cidade FROM eu_fts_grants f
-             WHERE f.nif = entidades.nif AND f.cidade IS NOT NULL AND f.cidade != ''
-             ORDER BY f.ano DESC LIMIT 1),
-            (SELECT f.nuts2 FROM eu_fts_grants f
-             WHERE f.nif = entidades.nif AND f.nuts2 IS NOT NULL AND f.nuts2 != ''
-             ORDER BY f.ano DESC LIMIT 1)
-        ),
-        pme = COALESCE(
-            pme,
-            (SELECT CASE
-                WHEN COUNT(*) = 0 THEN NULL
-                WHEN SUM(CASE WHEN bp.pme = 1 THEN 1 ELSE 0 END) * 2 >= COUNT(*) THEN 1
-                ELSE 0
-             END
-             FROM base_contrato_partes bp
-             WHERE bp.nif = entidades.nif AND bp.papel = 'adjudicatario')
-        ),
+        SET cae = COALESCE(cae, (SELECT p.cae FROM prr_identidade p WHERE p.nif=entidades.nif)),
         pais = COALESCE(
             pais,
             (SELECT b.pais FROM base_entidades_resumo b WHERE b.nif = entidades.nif AND b.pais IS NOT NULL AND b.pais != '' LIMIT 1),
             'Portugal'
         );
 
+        DROP TABLE prr_identidade;
+
         -- Normaliza códigos CAE de 4 dígitos que perderam o zero à esquerda no Excel do PRR (ex.: '1111' -> '01111')
         UPDATE entidades
         SET cae = '0' || cae
         WHERE cae IS NOT NULL AND length(cae) = 4 AND cae GLOB '[0-9][0-9][0-9][0-9]';
+
+        "#,
+    )?;
+    // O universo fechado do INE permite distinguir concelho de mera localidade.
+    // As freguesias e câmaras têm NIF e código territorial inequívocos.
+    conn.execute_batch(
+        "CREATE TEMP TABLE municipios(nif TEXT PRIMARY KEY, nome TEXT, chave TEXT UNIQUE);",
+    )?;
+    {
+        let mut stmt = conn.prepare("INSERT INTO municipios VALUES (?1,?2,nifrs_fold(?2))")?;
+        for &(.., nif, nome) in crate::ingest::municipios_pt::MUNICIPIOS_PT {
+            stmt.execute([nif, nome])?;
+        }
+    }
+    conn.execute_batch(
+        r#"
+        UPDATE entidades SET sede=m.nome, sede_fonte='INE', concelho=m.nome
+        FROM municipios m WHERE m.nif=entidades.nif;
+        UPDATE entidades SET concelho=m.nome FROM municipios m
+          WHERE entidades.sede_fonte IN ('PRR','local') AND m.chave=nifrs_fold(COALESCE(entidades.sede,''))
+            AND m.chave NOT IN ('lagoa','calheta');
+        -- O concelho da junta não descreve a localidade da sua sede.
+        UPDATE entidades SET concelho=f.municipio FROM dgal_freguesias f WHERE entidades.nif=f.nif;
+        DROP TABLE municipios;
+        UPDATE entidades SET concelho_fold=nifrs_fold(concelho) WHERE concelho IS NOT NULL;
+        INSERT OR REPLACE INTO meta (key,value) VALUES ('concelho_ready','1');
 
         -- Preenche `sede_fold` (minúsculas sem diacríticos) para pesquisas/agregações indexadas sem UDF em tempo de consulta
         UPDATE entidades

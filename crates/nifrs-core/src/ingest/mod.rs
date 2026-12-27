@@ -7,10 +7,12 @@ pub mod eu_fts;
 pub mod gleif;
 pub mod igf;
 pub mod ine_municipais;
+mod ine_setores;
 pub mod municipios_pt;
 pub mod prr;
 pub mod pt2020;
 pub mod pt2030;
+mod referencias;
 pub mod startup;
 
 use std::fs;
@@ -91,6 +93,8 @@ pub struct BuildReport {
 }
 
 enum SourceJob {
+    IneSetor(ine_setores::Serie),
+    Referencia(referencias::Referencia),
     Startup,
     Pt2030Operacoes,
     Pt2030Entidades,
@@ -141,7 +145,37 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
     let planned = if opts.from_source {
         resolve_and_download(opts)?
     } else {
-        resolve_from_local_cache(opts)?
+        let mut files = resolve_from_local_cache(opts)?;
+        // Em reconstruções offline, preservar a proveniência dos ficheiros inalterados.
+        // A ausência de uma base anterior válida não impede a reconstrução.
+        if opts.output_db.is_file()
+            && let Ok(status) = crate::query::Database::open_readonly(&opts.output_db)
+                .and_then(|db| db.sources_status())
+        {
+            for file in &mut files {
+                if file.meta.last_modified.is_some() {
+                    continue;
+                }
+                if let Some(previous) = status.sources.iter().find(|source| {
+                    source.fonte == file.meta.fonte_key
+                        && source.sha256.as_ref() == Some(&file.sha256)
+                        && (!opts.only_explicit_licenses
+                            || is_explicit_open_license(&source.license))
+                }) {
+                    file.meta
+                        .entidade_oficial
+                        .clone_from(&previous.entidade_oficial);
+                    file.meta.dataset_slug.clone_from(&previous.dataset_slug);
+                    file.meta
+                        .resource_title
+                        .clone_from(&previous.resource_title);
+                    file.meta.resource_url.clone_from(&previous.resource_url);
+                    file.meta.license.clone_from(&previous.license);
+                    file.meta.last_modified.clone_from(&previous.last_modified);
+                }
+            }
+        }
+        files
     };
 
     // Constrói num ficheiro temporário e substitui atomicamente no fim
@@ -165,6 +199,8 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
             item.path.file_name().and_then(|n| n.to_str()).unwrap_or("")
         );
         let stats: IngestStats = match item.job {
+            SourceJob::IneSetor(ref serie) => serie.ingest(&mut conn)?,
+            SourceJob::Referencia(r) => r.ingest(&mut conn, &item.path)?,
             SourceJob::Startup => startup::ingest_startup(&mut conn, &item.path)?,
             SourceJob::Pt2030Operacoes => pt2030::ingest_pt2030_operacoes(&mut conn, &item.path)?,
             SourceJob::Pt2030Entidades => pt2030::ingest_pt2030_entidades(&mut conn, &item.path)?,
@@ -673,6 +709,8 @@ fn resolve_and_download(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         out.push(planned);
     }
 
+    referencias::plan(opts, &mut out)?;
+    ine_setores::plan(opts, &mut out)?;
     Ok(out)
 }
 
@@ -1609,6 +1647,8 @@ fn resolve_from_local_cache(opts: &BuildOptions) -> Result<Vec<PlannedFile>> {
         }
     }
 
+    referencias::plan(opts, &mut out)?;
+    ine_setores::plan(opts, &mut out)?;
     if out.is_empty() {
         return Err(crate::error::NifrsError::Other(format!(
             "Nenhum ficheiro de fonte encontrado em {}. Usa `--from-source` para descarregar do dados.gov.pt.",

@@ -65,7 +65,7 @@ fn render_search_bar(frame: &mut Frame<'_>, app: &App, area: Rect) {
         ""
     };
     let title = format!(
-        " nifrs v{} — Pesquisar NIF ou Nome ({} entidades){} ",
+        " nifrs v{} — NIF, nome, cae:62, cpv:722 ou freguesias:Porto ({} entidades){} ",
         nifrs_core::VERSION,
         fmt_int(app.status.total_entities),
         loading_tag,
@@ -560,6 +560,9 @@ fn exec_bar_line(label: &str, executed: f64, total: f64) -> Option<Line<'static>
 
 fn build_resumo_lines(p: &EntityProfile, base_period: &str) -> Vec<Line<'static>> {
     let mut lines = entity_header_lines(p);
+    for (label, value) in p.detalhes_identidade() {
+        lines.push(Line::from(format!("  {label} · {}", clean(&value))));
+    }
 
     if let Some(st) = &p.startup {
         lines.push(section_header("★ Estatuto Startup Portugal"));
@@ -2045,6 +2048,9 @@ fn push_benchmark_lines(lines: &mut Vec<Line<'static>>, bm: &BpstatBenchmarkInfo
 fn build_analise_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     let a = &p.analise;
     let mut lines = vec![section_header("Análise de Contratação & Rede de Parceiros")];
+    for (label, value) in a.detalhes_base(5) {
+        lines.push(Line::from(format!("  {label} · {}", clean(&value))));
+    }
     if a.is_empty() && p.financas_municipais.is_none() {
         lines.push(Line::from(Span::styled(
             "Sem indicadores de contratação BASE nem relações de parceiros suficientes.",
@@ -2448,6 +2454,7 @@ mod tests {
 
     fn sample_app() -> App {
         let profile = EntityProfile {
+            contexto: None,
             nif: "500391670".into(),
             kind: EntityKind::PessoaColetiva,
             nome_principal: "ÁGUA DO FASTIO, S.A.".into(),

@@ -1,3 +1,6 @@
+mod enriquecimento;
+pub use enriquecimento::*;
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -18,6 +21,9 @@ use crate::nif::{
 /// das otimizações `v9` (`sede_fold` + índices parciais/de cobertura).
 #[derive(Debug, Clone)]
 struct SchemaCaps {
+    v10: bool,
+    has_ine_setor: bool,
+    use_concelho: bool,
     has_base_modificacoes: bool,
     has_base_anuncios: bool,
     has_beneficios_fiscais: bool,
@@ -85,7 +91,24 @@ impl SchemaCaps {
             false
         };
 
+        let v10 = has_col("entidades", "pme_ano")?
+            && tables.contains("dgal_freguesias")
+            && tables.contains("base_cpv")
+            && tables.contains("base_compradores_procedimento")
+            && tables.contains("gleif_formas")
+            && tables.contains("base_convites")
+            && tables.contains("base_contrato_cpv");
+        let use_concelho = v10
+            && sede_fold_ready
+            && conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM meta WHERE key='concelho_ready' AND value='1')",
+                [],
+                |r| r.get(0),
+            )?;
         Ok(Self {
+            v10,
+            has_ine_setor: tables.contains("ine_setor_cae"),
+            use_concelho,
             has_base_modificacoes,
             has_base_anuncios,
             has_beneficios_fiscais,
@@ -190,7 +213,21 @@ impl Database {
         let nomes_alternativos = self.load_alt_names(&nif, &nome_principal)?;
         let startup = self.load_startup(&nif)?;
         let consignacao_irs = self.load_consignacao_irs(&nif)?;
-        let gleif = self.load_gleif(&nif)?;
+        let contexto = self.contexto(&nif)?;
+        let mut gleif = self.load_gleif(&nif)?;
+        if self.caps.v10
+            && let Some(g) = gleif.as_mut()
+            && let Some(code) = &g.legal_form_elf
+        {
+            g.forma_juridica = self
+                .conn
+                .query_row(
+                    "SELECT designacao FROM gleif_formas WHERE codigo=?1",
+                    [code],
+                    |r| r.get(0),
+                )
+                .optional()?;
+        }
         let financas_municipais = self.load_financas_municipais(&nif)?;
         let pt2030 = self.load_pt2030(&nif, limit)?;
         let pt2020 = self.load_pt2020(&nif, limit)?;
@@ -209,6 +246,7 @@ impl Database {
         let built_at = self.built_at()?;
 
         Ok(Some(EntityProfile {
+            contexto,
             nif,
             kind: EntityKind::from_db_str(&kind_str),
             nome_principal,
@@ -349,6 +387,8 @@ impl Database {
         )?;
 
         Ok(EntityAnalytics {
+            categorias_cpv: self.categorias_cpv(nif, top_n)?,
+            convites_base: self.convites(nif, top_n)?,
             base_como_adjudicatario,
             base_como_adjudicante,
             top_compradores_base,
@@ -903,20 +943,30 @@ impl Database {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            params_vec.push(rusqlite::types::Value::Text(format!(
-                "%{}%",
-                escape_sql_like(&fold_pt_text(sede))
-            )));
-            if self.caps.use_sede_fold {
+            if self.caps.v10 && filter.fonte == Some(SearchSourceFilter::Freguesias) {
+                // A designação exata ou o NIF distinguem Porto, Porto de Mós, etc.
+                params_vec.push(fold_pt_text(sede).into());
+                let i = params_vec.len();
                 conds.push(format!(
-                    "e.sede_fold LIKE ?{} ESCAPE '\\'",
-                    params_vec.len()
+                    "e.nif IN (SELECT nif FROM dgal_freguesias
+                    WHERE municipio_nif=?{i} OR nifrs_fold(municipio)=?{i})"
                 ));
             } else {
-                conds.push(format!(
-                    "nifrs_fold(COALESCE(e.sede, '')) LIKE ?{} ESCAPE '\\'",
-                    params_vec.len()
-                ));
+                params_vec.push(rusqlite::types::Value::Text(format!(
+                    "%{}%",
+                    escape_sql_like(&fold_pt_text(sede))
+                )));
+                if self.caps.use_sede_fold {
+                    conds.push(format!(
+                        "e.sede_fold LIKE ?{} ESCAPE '\\'",
+                        params_vec.len()
+                    ));
+                } else {
+                    conds.push(format!(
+                        "nifrs_fold(COALESCE(e.sede, '')) LIKE ?{} ESCAPE '\\'",
+                        params_vec.len()
+                    ));
+                }
             }
         }
         if let Some(cae) = filter
@@ -935,6 +985,29 @@ impl Database {
                 params_vec.push(rusqlite::types::Value::Text(format!("{cae}%")));
                 conds.push(format!("COALESCE(e.cae, '') LIKE ?{}", params_vec.len()));
             }
+        }
+        if let Some(cpv) = filter
+            .cpv
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if !self.caps.v10 {
+                return Ok(Vec::new());
+            }
+            let predicate = if cpv.bytes().all(|c| c.is_ascii_digit() || c == b'-') {
+                params_vec.push(format!("{cpv}*").into());
+                format!("d.codigo GLOB ?{}", params_vec.len())
+            } else {
+                params_vec.push(fold_pt_text(cpv).into());
+                format!("instr(nifrs_fold(d.descricao),?{})>0", params_vec.len())
+            };
+            conds.push(format!(
+                "e.nif IN (SELECT p.nif FROM base_cpv d
+                CROSS JOIN base_contrato_cpv cc ON cc.codigo=d.codigo
+                CROSS JOIN base_contrato_partes p ON p.id_contrato=cc.id_contrato
+                WHERE p.papel='adjudicatario' AND {predicate})"
+            ));
         }
         if let Some(pme) = filter.pme {
             params_vec.push(rusqlite::types::Value::Integer(if pme { 1 } else { 0 }));
@@ -1021,6 +1094,17 @@ impl Database {
                     conds.push(
                         "EXISTS(SELECT 1 FROM gleif_entidades g WHERE g.nif = e.nif)".to_string(),
                     );
+                }
+                SearchSourceFilter::Freguesias | SearchSourceFilter::BaseConvites => {
+                    if !self.caps.v10 {
+                        return Ok(Vec::new());
+                    }
+                    let predicate = if src == SearchSourceFilter::Freguesias {
+                        "e.nif IN (SELECT nif FROM dgal_freguesias)"
+                    } else {
+                        "e.nif IN (SELECT nif FROM base_convites)"
+                    };
+                    conds.push(predicate.into());
                 }
                 SearchSourceFilter::Municipios => {
                     if !self.caps.has_ine_municipais {
@@ -1584,6 +1668,7 @@ impl Database {
                 [nif],
                 |r| {
                     Ok(GleifInfo {
+                        forma_juridica: None,
                         lei: r.get(0)?,
                         legal_name: r.get(1)?,
                         entity_status: r.get(2)?,
@@ -3676,34 +3761,27 @@ impl Database {
     /// Lista os concelhos/sedes mais representados na base de dados local (agrupando sem acentos/maiúsculas).
     pub fn list_regions(&self, limit: usize) -> Result<Vec<RegionRankEntry>> {
         let limit = limit.clamp(1, 200) as i64;
-        let sql = if self.caps.use_sede_fold {
-            r#"
-            SELECT MAX(trim(e.sede)) AS sede_display,
-                   COUNT(*) AS total_entidades,
-                   COALESCE(SUM(CASE WHEN e.pme = 1 THEN 1 ELSE 0 END), 0) AS pme_count,
-                   COALESCE(SUM(COALESCE(b.tot_valor_adjudicatario, 0.0)), 0.0) AS base_adj_eur
-            FROM entidades e
-            LEFT JOIN base_entidades_resumo b ON b.nif = e.nif
-            WHERE e.sede_fold IS NOT NULL
-            GROUP BY e.sede_fold
-            ORDER BY total_entidades DESC, base_adj_eur DESC
-            LIMIT ?1
-            "#
+        let (display, group, filter) = if self.caps.use_concelho {
+            (
+                "e.concelho",
+                "e.concelho_fold",
+                "e.concelho_fold IS NOT NULL",
+            )
+        } else if self.caps.use_sede_fold {
+            ("e.sede", "e.sede_fold", "e.sede_fold IS NOT NULL")
         } else {
-            r#"
-            SELECT MAX(trim(e.sede)) AS sede_display,
-                   COUNT(*) AS total_entidades,
-                   COALESCE(SUM(CASE WHEN e.pme = 1 THEN 1 ELSE 0 END), 0) AS pme_count,
-                   COALESCE(SUM(COALESCE(b.tot_valor_adjudicatario, 0.0)), 0.0) AS base_adj_eur
-            FROM entidades e
-            LEFT JOIN base_entidades_resumo b ON b.nif = e.nif
-            WHERE e.sede IS NOT NULL AND trim(e.sede) != ''
-            GROUP BY nifrs_fold(trim(e.sede))
-            ORDER BY total_entidades DESC, base_adj_eur DESC
-            LIMIT ?1
-            "#
+            (
+                "e.sede",
+                "nifrs_fold(trim(e.sede))",
+                "e.sede IS NOT NULL AND trim(e.sede) != ''",
+            )
         };
-        let mut stmt = self.conn.prepare(sql)?;
+        let sql=format!("SELECT MAX(trim({display})), COUNT(*) AS total_entidades,
+                   COALESCE(SUM(CASE WHEN e.pme = 1 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(COALESCE(b.tot_valor_adjudicatario, 0.0)), 0.0) AS base_adj_eur
+            FROM entidades e LEFT JOIN base_entidades_resumo b ON b.nif=e.nif
+            WHERE {filter} GROUP BY {group} ORDER BY total_entidades DESC, base_adj_eur DESC LIMIT ?1");
+        let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt
             .query_map([limit], |r| {
                 Ok(RegionRankEntry {
@@ -3748,7 +3826,9 @@ impl Database {
                 params![&digits, &hi],
                 |r| r.get::<_, i64>(0),
             )? != 0;
-            if has_direct || digits.starts_with('0') {
+            // Um prefixo com série própria no INE continua válido mesmo sem
+            // entidades locais. A correção de zeros serve só para códigos antigos.
+            if has_direct || digits.starts_with('0') || !self.ine_setor(&digits)?.is_empty() {
                 (
                     digits.clone(),
                     "e.cae >= ?1 AND e.cae < ?2",
@@ -3789,6 +3869,7 @@ impl Database {
 
         let div = &effective_prefix[..2];
         Ok(SectorSummary {
+            ine_portugal: self.ine_setor(&effective_prefix)?,
             cae_prefixo: effective_prefix.clone(),
             designacao_divisao: cae_division_label_pt(div).to_string(),
             totais: agg.totais,
@@ -3811,7 +3892,9 @@ impl Database {
         let top_limit = top_limit.clamp(1, 50);
         let folded = fold_pt_text(trimmed);
 
-        let exact_where = if self.caps.use_sede_fold {
+        let exact_where = if self.caps.use_concelho {
+            "e.concelho_fold = ?1"
+        } else if self.caps.use_sede_fold {
             "e.sede_fold = ?1"
         } else {
             "e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) = ?1"
@@ -3824,12 +3907,26 @@ impl Database {
             ("exata".to_string(), exact_agg)
         } else {
             let escaped = escape_sql_like(&folded);
-            let partial_where = if self.caps.use_sede_fold {
+            let partial_where = if self.caps.use_concelho {
+                "e.concelho_fold LIKE ?1 ESCAPE '\\'"
+            } else if self.caps.use_sede_fold {
                 "e.sede_fold LIKE ?1 ESCAPE '\\'"
             } else {
                 "e.sede IS NOT NULL AND nifrs_fold(trim(e.sede)) LIKE ?1 ESCAPE '\\'"
             };
             let partial_params = vec![rusqlite::types::Value::Text(format!("%{escaped}%"))];
+            if self.caps.use_concelho {
+                let matches: i64 = self.conn.query_row(
+                    &format!("SELECT COUNT(DISTINCT concelho_fold) FROM entidades e WHERE {partial_where}"),
+                    rusqlite::params_from_iter(&partial_params),
+                    |r| r.get(0),
+                )?;
+                if matches > 1 {
+                    return Err(NifrsError::Other(
+                        "Há vários concelhos com esse nome parcial. Indica o nome completo.".into(),
+                    ));
+                }
+            }
             (
                 "parcial".to_string(),
                 self.aggregate_cohort(partial_where, &partial_params, top_limit, false, true)?,
@@ -3920,10 +4017,15 @@ impl Database {
             "SELECT '' AS nif, 0.0 AS v WHERE 0"
         };
 
+        let location = if self.caps.use_concelho {
+            "e.concelho"
+        } else {
+            "e.sede"
+        };
         let sql = format!(
             r#"
             WITH cohort AS MATERIALIZED (
-                SELECT e.nif, e.pme, e.sede, e.cae
+                SELECT e.nif, e.pme, {location} AS sede, e.cae
                 FROM entidades e
                 WHERE {where_sql}
             ),
@@ -4406,6 +4508,8 @@ pub struct SearchHit {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EntityProfile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contexto: Option<ContextoEntidade>,
     pub nif: String,
     pub kind: EntityKind,
     pub nome_principal: String,
@@ -4437,6 +4541,10 @@ pub struct EntityProfile {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct EntityAnalytics {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categorias_cpv: Vec<CategoriaCpv>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub convites_base: Option<ConvitesBase>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_como_adjudicatario: Option<BaseProcurementSignals>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4459,7 +4567,9 @@ pub struct EntityAnalytics {
 
 impl EntityAnalytics {
     pub fn is_empty(&self) -> bool {
-        self.base_como_adjudicatario.is_none()
+        self.categorias_cpv.is_empty()
+            && self.convites_base.is_none()
+            && self.base_como_adjudicatario.is_none()
             && self.base_como_adjudicante.is_none()
             && self.top_compradores_base.is_empty()
             && self.top_fornecedores_base.is_empty()
@@ -4621,6 +4731,8 @@ pub struct ConsignacaoIrsInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GleifInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forma_juridica: Option<String>,
     pub lei: String,
     pub legal_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5273,6 +5385,8 @@ pub enum SearchSourceFilter {
     Consignacao,
     Gleif,
     Municipios,
+    Freguesias,
+    BaseConvites,
 }
 
 impl SearchSourceFilter {
@@ -5292,6 +5406,8 @@ impl SearchSourceFilter {
             "startup" | "startups" => Some(Self::Startup),
             "consignacao" | "consignacao-irs" | "irs" => Some(Self::Consignacao),
             "gleif" | "lei" => Some(Self::Gleif),
+            "freguesias" | "dgal" => Some(Self::Freguesias),
+            "base-convites" | "convites" => Some(Self::BaseConvites),
             "municipios" | "ine" | "financas-municipais" => Some(Self::Municipios),
             _ => None,
         }
@@ -5300,6 +5416,7 @@ impl SearchSourceFilter {
 
 #[derive(Debug, Clone, Default)]
 pub struct SearchFilter {
+    pub cpv: Option<String>,
     pub query: Option<String>,
     pub sede: Option<String>,
     pub cae: Option<String>,
@@ -5519,6 +5636,8 @@ pub struct RegionRankEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SectorSummary {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ine_portugal: Vec<SetorIne>,
     pub cae_prefixo: String,
     pub designacao_divisao: String,
     pub totais: CohortTotals,
@@ -5681,7 +5800,7 @@ mod tests {
     }
 
     #[test]
-    fn loads_nivel1_fields_and_enriches_sede_from_pt2020_and_base() {
+    fn loads_nivel1_fields_without_treating_execution_or_nuts_as_seat() {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
         register_sql_helpers(&conn).unwrap();
@@ -5750,9 +5869,13 @@ mod tests {
 
         let db = Database::from_connection(conn, ":memory:".into()).unwrap();
 
-        // 501373357 herda sede de base_contrato_partes.nuts_desc ('Grande Lisboa')
+        // A região NUTS do BASE é contexto territorial, não uma sede.
         let p1 = db.lookup_nif("501373357", 10).unwrap().unwrap();
-        assert_eq!(p1.sede.as_deref(), Some("Grande Lisboa"));
+        assert_eq!(p1.sede, None);
+        assert_eq!(
+            p1.contexto.as_ref().unwrap().regioes_base,
+            ["Grande Lisboa"]
+        );
         assert_eq!(p1.prr.projetos[0].nota_final_candidatura, Some(4.65));
         let op30 = &p1.pt2030.operacoes[0];
         assert_eq!(op30.cofinanciamento_pct, Some(60.0));
@@ -5862,6 +5985,7 @@ mod tests {
         let hits = db
             .search_entities_filtered(&SearchFilter {
                 query: None,
+                cpv: None,
                 sede: Some("evora".into()),
                 cae: Some("620".into()),
                 pme: Some(true),
@@ -6083,7 +6207,7 @@ mod tests {
             r#"
             INSERT INTO entidades (nif, kind, nome_principal, cae, sede, pme, pais)
             VALUES
-                ('508633346', 'pessoa_coletiva', 'INL - LABORATORIO IBERICO', '72190', 'Braga', 0, 'Portugal'),
+                ('508633346', 'pessoa_coletiva', 'INL - LABORATORIO IBERICO', '72190', NULL, 0, 'Portugal'),
                 ('501461108', 'administracao_publica', 'UNIVERSIDADE DE AVEIRO', '85420', 'Aveiro', 0, 'Portugal'),
                 ('504152971', 'pessoa_coletiva', '31 DE MAIO ASSOC EDUCAÇÃO', NULL, NULL, NULL, 'Portugal');
             INSERT INTO entidade_nomes (nif, nome, fonte, prioridade)
@@ -6124,10 +6248,12 @@ mod tests {
             vec!["EU FTS"]
         );
 
-        // 504152971: Consignação IRS ativa no último ano (2025) + herda sede 'LISBOA'
+        // A localidade da lista de consignação não identifica uma sede.
         let p_assoc = db.lookup_nif("504152971", 10).unwrap().unwrap();
-        assert_eq!(p_assoc.sede.as_deref(), Some("LISBOA"));
+        assert_eq!(p_assoc.sede, None);
+        assert_eq!(p_inl.sede, None);
         let cons = p_assoc.consignacao_irs.as_ref().unwrap();
+        assert_eq!(cons.localidade.as_deref(), Some("LISBOA"));
         assert_eq!(cons.ultimo_ano, 2025);
         assert!(cons.ativo_ultimo_ano_disponivel);
         assert_eq!(cons.anos_autorizados, vec![2025, 2024]);
@@ -6620,6 +6746,7 @@ mod tests {
         // Pesquisa filter-only por base-mod (caminho rápido a partir de base_modificacoes)
         let hits = db
             .search_entities_filtered(&SearchFilter {
+                cpv: None,
                 query: None,
                 sede: Some("evora".into()),
                 cae: Some("62".into()),

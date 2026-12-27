@@ -106,7 +106,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "search_entities",
-                        "description": "Pesquisa entidades coletivas e públicas portuguesas por nome (full-text tolerante a acentos) e/ou filtros estruturados (sede, cae, pme, startup, fonte), devolvendo os NIFs correspondentes.",
+                        "description": "Pesquisa entidades coletivas e públicas portuguesas por nome (full-text tolerante a acentos) e/ou filtros estruturados (sede, cae, cpv, pme, startup, fonte), devolvendo os NIFs correspondentes.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -116,8 +116,9 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                                 },
                                 "sede": {
                                     "type": "string",
-                                    "description": "Filtro opcional por sede/município (contém, insensível a acentos)."
+                                    "description": "Filtro por sede (contém). Para freguesias, nome exato ou NIF do município."
                                 },
+                                "cpv":{"type":"string","description":"Prefixo CPV ou descrição da categoria de fornecimento BASE."},
                                 "cae": {
                                     "type": "string",
                                     "description": "Filtro opcional por prefixo de código CAE."
@@ -132,7 +133,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                                 },
                                 "fonte": {
                                     "type": "string",
-                                    "description": "Filtro opcional por presença numa fonte oficial: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios."
+                                    "description": "Filtro opcional por presença numa fonte oficial: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios, freguesias, base-convites."
                                 },
                                 "limit": {
                                     "type": "integer",
@@ -177,6 +178,16 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                             },
                             "required": ["nifs"]
                         }
+                    },
+                    {
+                        "name": "convert_ine_cae",
+                        "description": "A pedido explícito, consulta no INE a designação e correspondências entre as revisões 3 e 4 de uma subclasse CAE.",
+                        "inputSchema":{"type":"object","properties":{"cae":{"type":"string","pattern":"^[0-9]{5}$"},"revisao":{"type":"integer","enum":[3,4]}},"required":["cae","revisao"]}
+                    },
+                    {
+                        "name": "lookup_ine_cae",
+                        "description": "Apenas a pedido explícito. Envia um NIF coletivo ao WebInq do INE e devolve nome, CAE Rev. 4 e designação sem gravar os dados. Para efeitos legais, consultar o SICAE.",
+                        "inputSchema":{"type":"object","properties":{"nif":{"type":"string"}},"required":["nif"]}
                     },
                     {
                         "name": "validate_vat_vies",
@@ -274,7 +285,7 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                     },
                     {
                         "name": "sector_summary",
-                        "description": "Análise agregada por setor económico (prefixo CAE de 2 a 5 dígitos, ex.: '62', '620', '11071'): total de entidades, PME, startups, contratação BASE, fundos PRR/PT2030/EU FTS, benefícios fiscais AT, subvenções IGF, top sedes, top entidades e benchmark financeiro oficial do Banco de Portugal (BPstat). Se 'cae' for omitido, lista as maiores divisões CAE.",
+                        "description": "Inclui os indicadores nacionais anuais do INE (CAE Rev. 3), separados da cobertura local. Análise agregada por setor económico (prefixo CAE de 2 a 5 dígitos, ex.: '62', '620', '11071'): total de entidades, PME, startups, contratação BASE, fundos PRR/PT2030/EU FTS, benefícios fiscais AT, subvenções IGF, top sedes, top entidades e benchmark financeiro oficial do Banco de Portugal (BPstat). Se 'cae' for omitido, lista as maiores divisões CAE.",
                         "inputSchema": {
                             "type": "object",
                             "properties": {
@@ -374,13 +385,14 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             let query = optional_str(args, "query")?;
             let sede = optional_str(args, "sede")?;
             let cae = optional_str(args, "cae")?;
+            let cpv = optional_str(args, "cpv")?;
             let pme = optional_bool(args, "pme")?;
             let only_startup = optional_bool(args, "startup")?.unwrap_or(false);
             let fonte = match optional_str(args, "fonte")? {
                 Some(raw) if !raw.trim().is_empty() => Some(
                     SearchSourceFilter::parse(&raw).ok_or_else(|| {
                         format!(
-                            "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios"
+                            "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios, freguesias, base-convites"
                         )
                     })?,
                 ),
@@ -395,12 +407,13 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 .map(str::trim)
                 .is_some_and(|s| !s.is_empty())
                 || cae.as_deref().map(str::trim).is_some_and(|s| !s.is_empty())
+                || cpv.as_deref().is_some_and(|s| !s.trim().is_empty())
                 || pme.is_some()
                 || only_startup
                 || fonte.is_some();
             if !has_q && !has_f {
                 return Err(
-                    "Indica 'query' ou pelo menos um filtro (sede, cae, pme, startup, fonte)."
+                    "Indica 'query' ou pelo menos um filtro (sede, cae, cpv, pme, startup, fonte)."
                         .to_string(),
                 );
             }
@@ -408,6 +421,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
 
             let hits = db
                 .search_entities_filtered(&SearchFilter {
+                    cpv,
                     query,
                     sede,
                     cae,
@@ -442,6 +456,27 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 nifs.push(s.to_string());
             }
             let res = db.compare_nifs(&nifs).map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+        }
+        "convert_ine_cae" => {
+            let code = args
+                .get("cae")
+                .and_then(Value::as_str)
+                .ok_or("Indica o CAE.")?;
+            let rev = args
+                .get("revisao")
+                .and_then(Value::as_u64)
+                .and_then(|v| u8::try_from(v).ok())
+                .ok_or("Indica a revisão de origem.")?;
+            let res = nifrs_core::ine_cae::converter(code, rev).map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
+        }
+        "lookup_ine_cae" => {
+            let nif = args
+                .get("nif")
+                .and_then(Value::as_str)
+                .ok_or("Indica o NIF.")?;
+            let res = nifrs_core::ine_cae::consultar(nif).map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
         }
         "validate_vat_vies" => {

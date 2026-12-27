@@ -5,6 +5,7 @@ pub mod bundle;
 pub mod catalog;
 pub mod error;
 pub mod http;
+pub mod ine_cae;
 pub mod ingest;
 pub mod nif;
 pub mod paths;

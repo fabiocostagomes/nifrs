@@ -321,6 +321,9 @@ pub fn print_profile(p: &EntityProfile) {
         meta_parts.push(format!("País: {}", clean(pais)));
     }
     println!("{}", meta_parts.join(" · "));
+    for (label, value) in p.detalhes_identidade() {
+        println!("{}  {}", pal.dim(label), clean(&value));
+    }
 
     if !p.nomes_alternativos.is_empty() {
         let alts: Vec<String> = p.nomes_alternativos.iter().map(|s| clean(s)).collect();
@@ -1096,6 +1099,9 @@ pub fn print_analytics_report(r: &EntityAnalyticsReport) {
 }
 
 fn print_analytics_body(pal: &Palette, a: &EntityAnalytics, max_partners: usize) {
+    for (label, value) in a.detalhes_base(max_partners) {
+        println!("{}  {}", pal.cyan_bold(label), clean(&value));
+    }
     if let Some(sig) = &a.base_como_adjudicatario {
         print_base_signals(pal, "Portal BASE como Adjudicatário (Fornecedor)", sig);
     }
@@ -1515,6 +1521,34 @@ pub fn print_sector_summary(s: &SectorSummary) {
         pal.bold(&clean(&s.designacao_divisao))
     );
     println!("{}", pal.heavy_rule(92));
+    if let Some(latest) = s.ine_portugal.first() {
+        println!(
+            "{} · CAE Rev. {} · {} · {}",
+            pal.cyan_bold("INE · Portugal"),
+            latest.revisao,
+            latest.cae,
+            clean(&latest.designacao)
+        );
+        let count = |v: Option<i64>| v.map_or_else(|| "—".into(), |x| fmt_int(x as u64));
+        let euros = |v: Option<i64>| v.map_or_else(|| "—".into(), |x| fmt_eur(x as f64));
+        for row in &s.ine_portugal {
+            println!(
+                "  {} · Empresas {} · Pessoal ao serviço {} · Volume de negócios {} · VAB {}",
+                row.ano,
+                count(row.empresas),
+                count(row.pessoal_ao_servico),
+                euros(row.volume_negocios_eur),
+                euros(row.vab_eur)
+            );
+            if !row.notas.is_empty() {
+                println!("    {}", clean(&row.notas.join(" · ")));
+            }
+        }
+        println!(
+            "\n{}",
+            pal.cyan_bold("Entidades da base local · cobertura parcial")
+        );
+    }
     print_cohort_totals(&pal, &s.totais);
     if let Some(bm) = &s.benchmark_setor {
         println!();

@@ -41,6 +41,36 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 | **Finanças Municipais** | INE / DGAL | Receitas, despesas, impostos municipais (`IMI`/`IMT`/`IUC`/`Derrama`), % receitas próprias, % pessoal e receita por habitante dos 308 municípios (`2021–2025`, `cc-by`) |
 | **EU VIES (*opt-in*)** | Comissão Europeia | Validação de IVA intracomunitário em tempo real (`--vies` / `/vies` / MCP `validate_vat_vies` — nunca persiste no SQLite) |
 
+## Pesquisa e interpretação dos dados
+
+As bases a partir do esquema v10 incluem quatro enriquecimentos. A aplicação também lê bases anteriores. Para obter os campos corrigidos é preciso reconstruir a base ou instalar uma distribuição v10.
+
+- **Categorias de fornecimento**. O filtro `--cpv` pesquisa por prefixo do código ou por parte da descrição, sem distinguir acentos. Em «Análise», cada contrato conta uma vez por categoria e pode ter várias. O CPV descreve o objeto do contrato. O valor do contrato não é repartido pelas categorias.
+- **Convites**. A lista inclui NIFs coletivos portugueses identificados em contratos aceites do BASE. Conta-se uma vez por procedimento e convidado, mesmo com vários lotes. Num procedimento conjunto pode haver vários compradores. O convite por si só não comprova proposta ou adjudicação.
+- **Identificação jurídica**. A [lista ELF da GLEIF](https://www.gleif.org/en/lei-data/code-lists/iso-20275-entity-legal-forms-code-list) traduz os códigos portugueses ativos. A data de criação é a da entidade. Os campos desconhecidos ficam em branco.
+- **Freguesias**. O [ficheiro da DGAL](https://portalautarquico.dgal.gov.pt/pt-PT/freguesias/) permite navegar entre a freguesia e o município por código INE e NIF. Cada um mantém os seus contratos. A correspondência segue a edição da lista indicada em `nifrs status`.
+
+Na interface web local e na TUI, pesquisa por `cpv:material médico`, `cae:62` ou `freguesias:Porto`. Na CLI, combina `--fonte freguesias` e `--sede` com o nome exato do município ou o NIF da câmara. Os agregados municipais exigem uma correspondência inequívoca. As regiões NUTS do BASE, os locais de execução, as localidades de consignação e as cidades no EU FTS ficam separados da sede. O estatuto PME reflete a última indicação explícita do BASE, com o respetivo ano. Sem indicação ou com divergências nesse ano, o valor fica desconhecido e é excluído de ambos os filtros PME.
+
+### CAE, INE e SICAE
+
+`nifrs sector 62` e `nifrs sector 62010` mostram também as estatísticas anuais para Portugal no Sistema de Contas Integradas das Empresas do INE (CAE Rev. 3, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Os indicadores são [empresas](https://dados.gov.pt/pt/datasets/empresas-n-o-4/), [pessoal ao serviço](https://dados.gov.pt/pt/datasets/pessoal-ao-servico-n-o-das-empresas-11), [volume de negócios](https://dados.gov.pt/pt/datasets/volume-de-negocios-eur-das-empresas-5/) e [valor acrescentado bruto](https://dados.gov.pt/pt/datasets/valor-acrescentado-bruto-eur-das-empresas-4/). O nifrs usa o total publicado para o nível exato pesquisado, de dois a cinco dígitos. Valores confidenciais ou em falta ficam sem valor numérico. Os totais anuais em `ine_portugal` são independentes da contagem de fichas locais e ficam disponíveis offline após a construção.
+
+A pesquisa local por CAE e os agregados setoriais usam o código indicado no PRR quando é unívoco. O PRR não identifica a revisão. Os códigos divergentes e os CAE de operações PT2030 ficam em `contexto.caes_prr` e `contexto.caes_operacoes_pt2030`. A cobertura da base é parcial.
+
+- **Por NIF**, `nifrs 506811913 --ine-cae` ou «Mais ações → Consultar CAE no INE» enviam o NIF coletivo ao [WebInq](https://webinq.ine.pt/caeConsulta). A resposta inclui o nome, um CAE Rev. 4 e a designação quando publicada. Para confirmação oficial, o INE remete para o [SICAE](https://www.sicae.pt/consulta.aspx). A ligação abre uma consulta manual. O nifrs não importa CAE secundários.
+- **Por código**, `nifrs sector 62010 --ine-revisao 3` consulta o [conversor do INE](https://webinq.ine.pt/cae?ver=3&cae=62010). Aceita cinco dígitos e a revisão de origem 3 ou 4. A designação e todas as correspondências aparecem separadas dos agregados locais. Em «Setores & Concelhos», escolhe a revisão depois de pesquisar o código completo.
+
+A verificação individual e o conversor são opcionais, dependem do formato dos formulários públicos e não alteram a base. Uma falha do serviço preserva os resultados locais. A conversão de um CAE não fornece uma lista de empresas.
+
+`nifrs build --from-source` procura as edições dos dois ficheiros adicionais, valida os dados antes de renovar a cache e tenta reutilizar a cópia anterior em caso de falha. Sem `--from-source`, usa a cache local. `--skip-gleif` omite o ELF. `--only-explicit-licenses` omite as duas listas, registadas conservadoramente sem licença específica.
+
+**Reutilização dos dados**
+
+- A Direção-Geral das Autarquias Locais (DGAL) exige menção expressa da fonte. Os [avisos legais do Portal Autárquico](https://portalautarquico.dgal.gov.pt/pt-PT/avisos-legais/) permitem uso pessoal ou público sem fins lucrativos ou ofensivos. Para uso comercial, recomenda-se obter autorização da DGAL ou excluir a lista de freguesias.
+- A GLEIF declara que [os dados do seu site têm licença CC0](https://www.gleif.org/en/about/open-data) e identifica a [lista ELF](https://www.gleif.org/en/lei-data/code-lists/iso-20275-entity-legal-forms-code-list) como resultado da sua pesquisa. O nifrs extrai os códigos e as designações portuguesas das formas jurídicas. A norma ISO 20275 não é reproduzida.
+- O manifesto regista `notspecified` para estas duas listas porque os ficheiros não indicam uma licença aberta própria. O filtro `--only-explicit-licenses` também exclui outras fontes sem licença aberta explícita.
+
 ## Instalação rápida
 
 ### Opção 1 — Homebrew (macOS & Linux)
@@ -53,10 +83,10 @@ nifrs update
 Descarrega o `.tar.gz` (Linux/macOS) ou `.zip` (Windows) da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), coloca `nifrs` no teu `PATH` (ex.: `~/.local/bin/nifrs`) e obtém os dados:
 
 ```bash
-# Snapshot compacto (~259 MB comprimido · BASE 2024–2026 + EU FTS 2019–2025 + AT BF/Consignação + GLEIF + BPstat + INE)
+# Snapshot compacto (~319 MiB comprimido · BASE 2024–2026 + EU FTS 2019–2025 + AT BF/Consignação + GLEIF + BPstat + INE)
 nifrs update
 
-# Snapshot completo (~485 MB comprimido · 15 anos Portal BASE 2012–2026 + EU FTS 2007–2025 + AT BF/Consignação 2015–2025 + GLEIF + BPstat + INE)
+# Snapshot completo (~618 MiB comprimido · 15 anos Portal BASE 2012–2026 + EU FTS 2007–2025 + AT BF/Consignação 2015–2025 + GLEIF + BPstat + INE)
 nifrs update --full
 ```
 
@@ -102,6 +132,9 @@ nifrs search "agua fastio"
 nifrs search --sede Lisboa --startup --fonte bf
 nifrs search --fonte eu-fts --limit 15
 nifrs search --fonte consignacao --sede Porto
+nifrs search --cpv "material medico"
+nifrs search --cpv 722 --fonte base-convites
+nifrs search --fonte freguesias --sede Barcelos --limit 200
 
 # Comparação lado-a-lado de 2 a 10 entidades
 nifrs compare 500391670 504615947 516010085
@@ -123,7 +156,7 @@ nifrs status
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as 10 ferramentas `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `validate_vat_vies` (*opt-in* em tempo real) e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as 12 ferramentas `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -149,6 +182,9 @@ Escuta **apenas em `127.0.0.1`** (local na tua máquina):
 - `GET /api/v1/entities/{nif}?limit=15`
 - `GET /api/v1/entities/{nif}/analytics?top=10`
 - `GET /api/v1/entities/{nif}/report?format=html|md&limit=15`
+- `GET /api/v1/entities/{nif}/ine-cae` (consulta por NIF no INE)
+- `GET /api/v1/sectors/{cae}/ine/{revisao}` (correspondências entre as revisões 3 e 4)
+- `GET /api/v1/search?cpv=722` e `GET /api/v1/search?fonte=freguesias&sede=Porto`
 - `GET /api/v1/entities/{nif}/vies` *(validação IVA UE em tempo real, opt-in)*
 - `GET /api/v1/sectors?limit=20` & `GET /api/v1/sectors/{cae}?top=15`
 - `GET /api/v1/regions?limit=20` & `GET /api/v1/regions/{sede}?top=15`

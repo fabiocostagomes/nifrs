@@ -4,7 +4,9 @@ use std::env;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use nifrs_core::query::{Database, DatabaseStatus, EntityProfile, SearchHit};
+use nifrs_core::query::{
+    Database, DatabaseStatus, EntityProfile, SearchFilter, SearchHit, SearchSourceFilter,
+};
 
 use crate::tui::export::{export_csv, export_json, export_report_html};
 
@@ -240,7 +242,28 @@ impl App {
             return;
         }
 
-        match db.search_entities(trimmed, 50) {
+        let mut filter = SearchFilter {
+            limit: 50,
+            ..Default::default()
+        };
+        match trimmed
+            .split_once(':')
+            .map(|(key, value)| (key.to_ascii_lowercase(), value.trim()))
+        {
+            Some((key, value)) if !value.is_empty() && key == "cpv" => {
+                filter.cpv = Some(value.into())
+            }
+            Some((key, value)) if !value.is_empty() && key == "cae" => {
+                filter.cae = Some(value.into())
+            }
+            Some((key, value)) if !value.is_empty() && key == "freguesias" => {
+                filter.fonte = Some(SearchSourceFilter::Freguesias);
+                filter.sede = Some(value.into());
+                filter.limit = 200;
+            }
+            _ => filter.query = Some(trimmed.into()),
+        }
+        match db.search_entities_filtered(&filter) {
             Ok(hits) => {
                 self.hits = hits;
                 if let Some(first_nif) = self.hits.first().map(|h| h.nif.clone()) {

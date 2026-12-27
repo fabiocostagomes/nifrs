@@ -260,7 +260,7 @@ struct AppState {
     db_pool: Arc<DbPool>,
     resp_cache: Arc<ResponseCache>,
     vies_cache: Arc<Mutex<HashMap<String, (Instant, ViesCheckResult)>>>,
-    vies_sem: Arc<Semaphore>,
+    external_sem: Arc<Semaphore>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -287,6 +287,7 @@ struct TopListQuery {
 
 #[derive(Debug, Deserialize)]
 struct SearchQuery {
+    cpv: Option<String>,
     q: Option<String>,
     sede: Option<String>,
     cae: Option<String>,
@@ -356,7 +357,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
             RESPONSE_CACHE_MAX_ENTRIES,
         )),
         vies_cache: Arc::new(Mutex::new(HashMap::new())),
-        vies_sem: Arc::new(Semaphore::new(3)),
+        external_sem: Arc::new(Semaphore::new(3)),
     };
 
     Router::new()
@@ -372,6 +373,8 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/entities/{nif}/analytics", get(entity_analytics))
         .route("/api/v1/entities/{nif}/report", get(entity_report))
         .route("/api/v1/entities/{nif}/vies", get(entity_vies))
+        .route("/api/v1/entities/{nif}/ine-cae", get(entity_ine_cae))
+        .route("/api/v1/sectors/{cae}/ine/{revisao}", get(ine_conversion))
         .route("/api/v1/sectors", get(list_sectors))
         .route("/api/v1/sectors/{cae}", get(sector_summary))
         .route("/api/v1/regions", get(list_regions))
@@ -499,6 +502,8 @@ async fn index() -> impl IntoResponse {
             "/api/v1/entities/{nif}/analytics?top=10",
             "/api/v1/entities/{nif}/report?format=html|md&limit=15",
             "/api/v1/entities/{nif}/vies",
+            "/api/v1/entities/{nif}/ine-cae",
+            "/api/v1/sectors/{cae}/ine/{revisao}",
             "/api/v1/sectors?limit=20",
             "/api/v1/sectors/{cae}?top=15",
             "/api/v1/regions?limit=20",
@@ -715,6 +720,51 @@ async fn region_summary(
     .await
 }
 
+async fn entity_ine_cae(
+    State(state): State<AppState>,
+    AxumPath(nif): AxumPath<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    ine_request(&state, move || nifrs_core::ine_cae::consultar(&nif)).await
+}
+
+async fn ine_conversion(
+    State(state): State<AppState>,
+    AxumPath((code, rev)): AxumPath<(String, u8)>,
+) -> Result<impl IntoResponse, ApiError> {
+    if !matches!(rev, 3 | 4)
+        || code.len() != 5
+        || !code.bytes().all(|b| b.is_ascii_digit())
+        || code == "00000"
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Indica um CAE de cinco dígitos e a revisão de origem (3 ou 4).",
+        ));
+    }
+    ine_request(&state, move || nifrs_core::ine_cae::converter(&code, rev)).await
+}
+
+async fn ine_request<T: serde::Serialize + Send + 'static>(
+    state: &AppState,
+    request: impl FnOnce() -> nifrs_core::error::Result<T> + Send + 'static,
+) -> Result<([(&'static str, &'static str); 1], Json<T>), ApiError> {
+    let permit = Arc::clone(&state.external_sem)
+        .acquire_owned()
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let result = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        request()
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| match e {
+        NifrsError::InvalidOrFilteredNif(_) => ApiError::from(e),
+        _ => ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()),
+    })?;
+    Ok(([("cache-control", "no-store")], Json(result)))
+}
+
 async fn entity_vies(
     State(state): State<AppState>,
     AxumPath(raw_nif): AxumPath<String>,
@@ -740,7 +790,7 @@ async fn entity_vies(
     }
 
     let _permit = state
-        .vies_sem
+        .external_sem
         .acquire()
         .await
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -779,7 +829,7 @@ async fn search_entities(
             ApiError::new(
                 StatusCode::BAD_REQUEST,
                 format!(
-                    "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios"
+                    "Fonte inválida '{raw}'. Valores válidos: prr, pt2030, pt2020, eu-fts, base, base-mod, base-anuncios, igf, bf, startup, consignacao, gleif, municipios, freguesias, base-convites"
                 ),
             )
         })?),
@@ -795,6 +845,7 @@ async fn search_entities(
             .as_deref()
             .map(str::trim)
             .is_some_and(|s| !s.is_empty())
+        || q.cpv.as_deref().is_some_and(|s| !s.trim().is_empty())
         || q.pme.is_some()
         || q.startup.unwrap_or(false)
         || fonte.is_some();
@@ -802,10 +853,11 @@ async fn search_entities(
     if !has_q && !has_filter {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "Indica o parâmetro 'q' ou pelo menos um filtro (sede, cae, pme, startup, fonte).",
+            "Indica o parâmetro 'q' ou pelo menos um filtro (sede, cae, cpv, pme, startup, fonte).",
         ));
     }
     let filter = SearchFilter {
+        cpv: q.cpv,
         query: q.q,
         sede: q.sede,
         cae: q.cae,
