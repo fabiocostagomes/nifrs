@@ -2,7 +2,7 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
-use nifrs_core::report::{ReportFormat, render_entity_report};
+use nifrs_core::report::{ReportFormat, render_database_report};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -537,7 +537,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             let fmt = ReportFormat::parse(&fmt_raw).map_err(|e| e.to_string())?;
             let limit = optional_u64(args, "limit")?.unwrap_or(15).clamp(1, 100) as usize;
             match db.lookup_nif(nif, limit).map_err(|e| e.to_string())? {
-                Some(profile) => Ok(render_entity_report(&profile, fmt)),
+                Some(profile) => Ok(render_database_report(db, &profile, fmt)),
                 None => Err(format!("Nenhum registo encontrado para o NIF {nif}")),
             }
         }

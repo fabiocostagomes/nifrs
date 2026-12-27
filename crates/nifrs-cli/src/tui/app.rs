@@ -649,7 +649,7 @@ impl App {
             return;
         };
         let cwd = env::current_dir().unwrap_or_else(|_| ".".into());
-        match export_report_html(&profile, &cwd) {
+        match export_report_html(db, &profile, &cwd) {
             Ok(path) => {
                 self.toast = Some(format!("Relatório HTML/PDF exportado: {}", path.display()));
             }

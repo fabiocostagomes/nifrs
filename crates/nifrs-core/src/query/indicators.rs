@@ -61,6 +61,13 @@ fn external(path: &str, nif: &str) -> Result<Vec<ExtraIndicator>> {
 
 impl Database {
     pub fn indicators(&self, raw: &str) -> Result<Indicators> {
+        let mut result = self.contract_indicators(raw)?;
+        result.extra = external(&self.path, &result.nif)?;
+        Ok(result)
+    }
+
+    /// Apenas Portal BASE, sem consultar ou exportar ficheiros locais opcionais.
+    pub fn contract_indicators(&self, raw: &str) -> Result<Indicators> {
         let NifParseOutcome::Accepted { nif, .. } = parse_collective_nif(raw) else {
             return Err(NifrsError::InvalidOrFilteredNif(
                 "indica um NIF coletivo válido".into(),
@@ -96,7 +103,7 @@ impl Database {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut result = Indicators {
             annual,
-            extra: external(&self.path, &nif)?,
+            extra: vec![],
             nif,
             notices: 0,
             excluded: 0,

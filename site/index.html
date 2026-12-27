@@ -798,13 +798,47 @@
       .compare-table th:first-child, .compare-table td:first-child { min-width: 138px; width: 148px; padding-right: 10px }
       .compare-table th, .compare-table td { padding: 9px 10px; min-width: 150px }
     }
+    .wordmark { display:flex; align-items:center; gap:8px }
+    .wordmark img { width:25px; height:25px; border-radius:6px; border:1px solid var(--edge) }
+    .shelf { padding:10px 0; color:var(--secondary); font-size:12px }
+    .shelf summary { cursor:pointer; font-weight:500; width:fit-content; max-width:100%; overflow-wrap:anywhere }
+    .shelf summary:hover, .shelf[open] summary { color:var(--text) }
+    .shelf[open] { border-bottom:1px solid var(--line); padding-bottom:18px }
+    .shelf h3 { margin:18px 0 8px }
+    .shelf button { text-align:left }
+    .shelf .note { margin-block:8px; overflow-wrap:anywhere }
+    .shelf td { overflow-wrap:anywhere }
+    #favorite { width:34px; font-size:19px; line-height:1; padding:0 }
+    #favorite[aria-pressed=true] { color:var(--warn) }
+    .bookmarks { display:flex; gap:7px; flex-wrap:wrap }
+    .bookmark, .network-node, .network-focus { border-radius:9px; border:1px solid var(--line); padding:9px 12px; background:var(--surface); min-width:0 }
+    .bookmark { max-width:min(100%,240px) }
+    .bookmark b { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+    .bookmarks b, .network b { font-weight:500; color:var(--text) }
+    .bookmarks small, .network small { display:block; font-size:11px; color:var(--muted); margin-top:3px }
+    .bookmark:hover, button.network-node:hover { border-color:var(--edge); background:var(--hover) }
+    .network { display:grid; grid-template-columns:1fr .8fr 1fr; gap:26px; align-items:center; margin-bottom:18px; overflow-wrap:anywhere }
+    .network-focus { text-align:center; position:relative; border-color:var(--edge); padding:18px 10px }
+    .network-focus::before, .network-focus::after { content:""; position:absolute; width:27px; top:50%; height:1px; background:var(--edge) }
+    .network-focus::before { right:100% }
+    .network-focus::after { left:100% }
+    .node-list { min-width:0; display:grid; gap:6px }
+    .network-node { width:100% }
+    @media (max-width:680px) {
+      .network { grid-template-columns:1fr; gap:12px }
+      .network-focus { grid-row:1 }
+      .network-focus::before, .network-focus::after { display:none }
+      .node-list h3 { margin:5px 0 }
+      .wordmark { gap:5px }
+      .wordmark img { width:21px; height:21px }
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="wrap header-inner">
       <div class="header-left">
-        <h1>nifrs</h1>
+        <h1 class="wordmark"><img src="favicon.svg" alt="" width="25" height="25">nifrs</h1>
         <nav class="nav-modes" role="tablist" aria-label="Modos de consulta">
           <button id="mode-entities" role="tab" aria-selected="true" data-app-mode="entities">Entidades</button>
           <button id="mode-rankings" role="tab" aria-selected="false" data-app-mode="rankings">Rankings</button>
@@ -856,6 +890,17 @@
       <p role="alert" id="error" hidden></p>
     </div>
 
+    <details class="shelf" id="library">
+      <summary id="library-summary">Favoritos e recentes</summary>
+      <p class="note" id="edition-note"></p>
+      <h3>Favoritos</h3>
+      <div class="bookmarks" id="favorites"></div>
+      <div class="split"><h3>Consultas recentes</h3><button type="button" class="link-btn" id="clear-recent">Limpar histórico</button></div>
+      <div class="bookmarks" id="recent"></div>
+      <p class="note">Estas listas ficam guardadas neste navegador.</p>
+      <p class="note" id="storage-notice" role="status" hidden>O navegador não permitiu guardar estas alterações.</p>
+    </details>
+
     <div class="workspace" id="workspace">
       <aside id="results-rail" aria-label="Resultados da pesquisa" hidden>
         <div class="split rail-header">
@@ -876,6 +921,7 @@
               <h2 id="name" aria-live="polite"></h2>
             </div>
             <div class="identity-actions">
+              <button id="favorite" class="btn-ghost" type="button" aria-label="Guardar nos favoritos" aria-pressed="false">☆</button>
               <button id="report-html" class="btn-primary" type="button" title="Abrir dossiê imprimível em PDF">Relatório PDF</button>
               <button id="more-actions-btn" class="btn-ghost" type="button" aria-expanded="false" aria-controls="actions-menu" aria-label="Mais ações" title="Mais ações">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
@@ -890,6 +936,10 @@
               </div>
             </div>
           </div>
+          <details class="shelf" id="explore">
+            <summary>Evolução anual, parceiros e indicadores</summary>
+            <div id="explore-body"></div>
+          </details>
           <p id="ine-result" class="note" role="status" style="margin-top:10px" hidden></p>
           <p id="vies-result" class="note" style="margin-top:10px" hidden></p>
         </div>
@@ -2279,8 +2329,186 @@
       $("tabs").scrollIntoView({ behavior: "smooth", block: "nearest" });
     };
 
-    function showProfile(p) {
+    // O navegador só conserva fichas consultadas com sucesso. A lista de
+    // acompanhamento da CLI é privada e nunca é pedida pela interface Web.
+    const notebook = { favorites: [], recent: [] };
+    const storageKey = () => "nifrs_library_" + (state.live ? "local" : "demo");
+    let editionNews = "";
+    function editionChanges(status) {
+      if (!status?.built_at || !status.variant) return "";
+      const key = "nifrs_edition_" + status.variant;
+      const current = {
+        date: status.built_at, count: status.total_entities,
+        files: Object.fromEntries(status.sources.map(s => [s.fonte, s.sha256]))
+      };
+      try {
+        const last = JSON.parse(localStorage.getItem(key));
+        if (last?.date === current.date) return typeof last.news === "string" ? last.news : "";
+        if (last?.date && Date.parse(current.date) < Date.parse(last.date)) return "A visualizar uma edição anterior.";
+        if (last?.files && Number.isInteger(last.count)) {
+          const delta = current.count - last.count;
+          const changed = Object.keys(current.files).filter(k => current.files[k] !== last.files[k]).length;
+          const removed = Object.keys(last.files).filter(k => !(k in current.files)).length;
+          current.news = "Desde " + date(last.date) + " · variação de entidades " +
+            (delta > 0 ? "+" : "") + delta.toLocaleString("pt-PT") +
+            " · fontes novas ou atualizadas " + changed + (removed ? " · fontes retiradas " + removed : "");
+        }
+        localStorage.setItem(key, JSON.stringify(current));
+      } catch {}
+      return current.news || "";
+    }
+    function loadNotebook() {
+      editionNews = state.live ? editionChanges(state.status) : "";
+      $("storage-notice").hidden = true;
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(storageKey())); } catch {}
+      for (const key of ["favorites", "recent"]) {
+        notebook[key] = Array.isArray(saved?.[key]) ? saved[key].filter(x =>
+          /^\d{9}$/.test(x?.nif) && typeof x?.name === "string").slice(0, key === "recent" ? 8 : 50) : [];
+      }
+      library();
+    }
+    function storeNotebook() {
+      $("storage-notice").hidden = true;
+      try { localStorage.setItem(storageKey(), JSON.stringify(notebook)); }
+      catch {
+        $("storage-notice").textContent = "O navegador não permitiu guardar estas alterações.";
+        $("storage-notice").hidden = false;
+      }
+      library();
+    }
+    function library() {
+      const status = state.status;
+      const warnings = status?.warnings || [];
+      $("library-summary").textContent = [
+        state.live ? intNum(status.total_entities) + " entidades" : "Demonstração",
+        status?.built_at && date(status.built_at),
+        notebook.favorites.length ? "★ " + notebook.favorites.length : "Favoritos e recentes",
+        warnings.length && warnings.length + (warnings.length === 1 ? " aviso" : " avisos")
+      ].filter(Boolean).join("  ·  ");
+      $("edition-note").textContent = state.live
+        ? [intNum(status.sources.length) + " fontes", status.variant, editionNews, ...warnings].filter(Boolean).join(" · ")
+        : "A demonstração contém apenas entidades de exemplo.";
+      for (const key of ["favorites", "recent"]) {
+        $(key).innerHTML = notebook[key].map(item =>
+          `<button type="button" class="bookmark" data-open-nif="${esc(item.nif)}"><b>${esc(item.name)}</b><small>${esc(item.nif)}</small></button>`
+        ).join("") || '<span class="note">Sem entidades nesta lista.</span>';
+      }
+      $("clear-recent").hidden = !notebook.recent.length;
+      const saved = notebook.favorites.some(x => x.nif === state.profile?.nif);
+      $("favorite").textContent = saved ? "★" : "☆";
+      $("favorite").setAttribute("aria-pressed", String(saved));
+      $("favorite").title = saved ? "Remover dos favoritos" : "Guardar nos favoritos";
+      $("favorite").setAttribute("aria-label", $("favorite").title);
+    }
+    function remember(p) {
+      notebook.recent = [{nif:p.nif, name:p.nome_principal}, ...notebook.recent.filter(x => x.nif !== p.nif)].slice(0,8);
+      storeNotebook();
+    }
+    $("favorite").onclick = () => {
+      const p = state.profile;
+      if (!p) return;
+      if (notebook.favorites.some(x => x.nif === p.nif)) {
+        notebook.favorites = notebook.favorites.filter(x => x.nif !== p.nif);
+      } else {
+        if (notebook.favorites.length >= 50) {
+          $("library").open = true;
+          $("storage-notice").textContent = "A lista já tem 50 favoritos. Remove um para guardar outro.";
+          $("storage-notice").hidden = false;
+          return;
+        }
+        notebook.favorites.unshift({nif:p.nif,name:p.nome_principal});
+      }
+      storeNotebook();
+    };
+    $("clear-recent").onclick = () => {
+      notebook.recent = [];
+      storeNotebook();
+    };
+    $("library").onclick = e => {
+      const button = e.target.closest("[data-open-nif]");
+      if (button) {
+        $("library").open = false;
+        openEntityFromAnalytics(button.dataset.openNif);
+      }
+    };
+    function partnerNetwork(p) {
+      const side = (title, items) => `<div class="node-list"><h3>${title}</h3>` +
+        (items || []).slice(0,4).map(x => {
+          const inside = `<b>${esc(x.nome)}</b><small>${intNum(x.contagem)} contratos · ${compactEur(x.valor_total)}</small>`;
+          return state.live || demo?.profiles?.[x.nif]
+            ? `<button class="network-node" data-open-nif="${esc(x.nif)}">${inside}</button>`
+            : `<div class="network-node">${inside}</div>`;
+        }).join("") + (!items?.length ? '<span class="note">Sem registos</span>' : "") + "</div>";
+      const a = p.analise;
+      if (!a?.top_compradores_base?.length && !a?.top_fornecedores_base?.length) return "";
+      return `<div class="network">${side("Compradores", a.top_compradores_base)}
+        <div class="network-focus"><b>${esc(p.nome_principal)}</b><small>${esc(p.nif)}</small></div>
+        ${side("Fornecedores", a.top_fornecedores_base)}</div>`;
+    }
+    function indicatorView(report) {
+      const annual = report.annual || [];
+      const max = Math.max(0, ...annual.map(x => x.amount));
+      let html = "";
+      if (annual.length) html += '<h3>Contratos por ano · Portal BASE</h3>' +
+        table(["Ano", "Papel", "Contratos", "Valor contratual"], annual.map(x =>
+          [esc(x.year), x.role === "adjudicante" ? "Comprador" : "Fornecedor",
+           intNum(x.contracts), barCell(eur(x.amount), x.amount, max)]), [2,3]);
+      if (report.notices) {
+        html += '<h3>Tempo até à primeira assinatura</h3>' +
+          `<p class="note">${intNum(report.notices - report.excluded)} de ${intNum(report.notices)} anúncios com ligação e datas válidas.</p>`;
+        if (report.signing.length) html += table(["Procedimento", "Anúncios", "Mediana"], report.signing.map(x =>
+          [esc(x.procedure), intNum(x.notices), Number(x.median_days).toLocaleString("pt-PT") + " dias"]), [1,2]);
+      }
+      for (const source of report.extra || []) {
+        const v = source.values;
+        html += `<h3>${esc(source.source.toUpperCase())} · ${esc(source.edition)}</h3>`;
+        if (source.source === "dgal") html += `<p>Prazo médio de pagamentos em ${esc(date(v.data))} · <strong>${v.prazo_medio_dias == null ? "Sem valor validado" : intNum(v.prazo_medio_dias) + " dias"}</strong></p>`;
+        else if (source.source === "apa") html += `<p>Registos identificados · ${esc(v.registos.join(", "))}</p>`;
+        else if (Array.isArray(v) && v.length) {
+          const keys = Object.keys(v[0]);
+          html += table(keys.map(k => esc(k.replaceAll("_", " "))), v.map(row => keys.map(k => esc(row[k]))), []);
+        }
+      }
+      return html || empty("Sem indicadores adicionais para esta entidade.");
+    }
+    $("explore-body").onclick = e => {
+      const button = e.target.closest("[data-open-nif]");
+      if (button) openEntityFromAnalytics(button.dataset.openNif);
+    };
+    $("explore").ontoggle = async () => {
+      const p = state.profile, box = $("explore-body");
+      if (!$("explore").open || !p || box.dataset.loaded === p.nif) return;
+      box.dataset.loaded = p.nif;
+      box.innerHTML = partnerNetwork(p) + '<div id="indicator-body" role="status" class="note"></div>';
+      const extra = $("indicator-body");
+      if (!state.live) {
+        extra.textContent = "Liga a API local para ver os indicadores anuais.";
+        return;
+      }
+      const ctrl = new AbortController();
+      state.indicatorReq = ctrl;
+      extra.textContent = "A calcular indicadores…";
+      try {
+        const data = await get("entities/" + encodeURIComponent(p.nif) + "/indicators", ctrl.signal);
+        if (ctrl !== state.indicatorReq) return;
+        extra.innerHTML = indicatorView(data);
+      } catch (e) {
+        if (ctrl !== state.indicatorReq) return;
+        delete box.dataset.loaded;
+        extra.textContent = e.message || "Indicadores indisponíveis.";
+      }
+    };
+
+    function showProfile(p, recordVisit = false) {
       state.profile = p;
+      state.indicatorReq?.abort();
+      state.indicatorReq = null;
+      $("explore").open = false;
+      $("explore-body").replaceChildren();
+      delete $("explore-body").dataset.loaded;
+      if (p && recordVisit) remember(p);
+      else library();
       state.ineReq?.abort();
       state.ineReq = null;
       $("ine-result").hidden = true;
@@ -2448,6 +2676,7 @@
       $("query").placeholder = live ? "NIF, nome, cae:62, cpv:722 ou freguesias:Porto" : "Pesquisar por NIF ou nome da entidade";
       $("query").setAttribute("aria-label", $("query").placeholder);
       state.status = status;
+      loadNotebook();
       state.tab = 0;
       $("mode-label").textContent = live ? "Local" : "Demo";
       $("mode").classList.toggle("live", live);
@@ -2594,7 +2823,7 @@
             "Sem resultados na demonstração. Escolhe um exemplo ou liga a API local para pesquisar a base completa.");
           return;
         }
-        showProfile(selected || await profile(hits[0].nif, signal));
+        showProfile(selected || await profile(hits[0].nif, signal), true);
       });
     }
     document.querySelector(".search-form").onsubmit = event => {
@@ -2623,7 +2852,7 @@
       expand(false);
       if (state.tab === sourcesTab) state.tab = 0;
       if ($("entity").getBoundingClientRect().top < 0) $("entity").scrollIntoView();
-      run(async signal => showProfile(state.live ? await profile(nif, signal) : demo.profiles[nif]));
+      run(async signal => showProfile(state.live ? await profile(nif, signal) : demo.profiles[nif], true));
     };
 
     document.addEventListener("keydown", event => {
@@ -3111,7 +3340,7 @@
             const v = vals[idx];
             const isMax = maxV != null && maxCount === 1 && v === maxV;
             return {
-              html: `${eur(v)}<small>${subFn(it.summary)}</small>`,
+              html: barCell(eur(v), v, maxV, subFn(it.summary)),
               extraClass: isMax ? "cmp-max" : ""
             };
           })];

@@ -46,9 +46,16 @@ pub fn export_json(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathB
 }
 
 /// Exporta o dossiê executivo completo da entidade em HTML/PDF A4 (`nifrs-<NIF>.html`).
-pub fn export_report_html(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBuf> {
-    let html =
-        nifrs_core::report::render_entity_report(profile, nifrs_core::report::ReportFormat::Html);
+pub fn export_report_html(
+    db: &nifrs_core::query::Database,
+    profile: &EntityProfile,
+    dir: &Path,
+) -> std::io::Result<PathBuf> {
+    let html = nifrs_core::report::render_database_report(
+        db,
+        profile,
+        nifrs_core::report::ReportFormat::Html,
+    );
     write_unique_file(
         dir,
         &format!("nifrs-{}", profile.nif),

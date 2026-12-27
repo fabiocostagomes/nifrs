@@ -22,7 +22,7 @@ const WEB_FONT_LATIN_EXT: &[u8] =
 use nifrs_core::error::NifrsError;
 use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
-use nifrs_core::report::{ReportFormat, render_entity_report};
+use nifrs_core::report::{ReportFormat, render_database_report};
 use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -835,7 +835,7 @@ async fn entity_report(
         let db = pool.checkout()?;
         let found = db.lookup_nif(&nif_clone, limit)?;
         Ok::<Option<(String, String)>, NifrsError>(found.map(|profile| {
-            let body = render_entity_report(&profile, fmt);
+            let body = render_database_report(&db, &profile, fmt);
             (profile.nif, body)
         }))
     })

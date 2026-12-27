@@ -16,7 +16,7 @@ use nifrs_core::bundle::{
 use nifrs_core::ingest::{BuildOptions, build_database, build_if_changed};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
-use nifrs_core::report::{ReportFormat, render_entity_report};
+use nifrs_core::report::{ReportFormat, render_database_report};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -507,7 +507,7 @@ fn cmd_report(
             "Nenhum registo encontrado para o NIF {nif}."
         )));
     };
-    let rendered = render_entity_report(&profile, fmt);
+    let rendered = render_database_report(&db, &profile, fmt);
     match output {
         Some(path) => {
             if let Some(parent) = path.parent()

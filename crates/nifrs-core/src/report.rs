@@ -7,8 +7,8 @@ use std::sync::OnceLock;
 use crate::error::{NifrsError, Result};
 use crate::nif::sanitize_cp1252_control_chars;
 use crate::query::{
-    BaseContractItem, BaseProcurementSignals, BpstatBenchmarkInfo, EntityProfile,
-    IneFinancasMunicipaisSummary, PartnerSummary, ProcurementIndicators,
+    BaseContractItem, BaseProcurementSignals, BpstatBenchmarkInfo, Database, EntityProfile,
+    Indicators, IneFinancasMunicipaisSummary, PartnerSummary, ProcurementIndicators,
 };
 
 const DM_SANS_LATIN_WOFF2: &[u8] = include_bytes!("../assets/dm-sans-latin.woff2");
@@ -81,9 +81,30 @@ impl ReportFormat {
 
 /// Gera o dossiê completo de uma entidade no formato pedido (Markdown ou HTML autónomo).
 pub fn render_entity_report(profile: &EntityProfile, format: ReportFormat) -> String {
+    render_report(profile, format, None)
+}
+
+/// Acrescenta as séries anuais do Portal BASE à ficha, quando disponíveis.
+/// Bases antigas sem anúncios continuam a permitir exportar o dossiê.
+pub fn render_database_report(
+    db: &Database,
+    profile: &EntityProfile,
+    format: ReportFormat,
+) -> String {
+    let indicators = db.contract_indicators(&profile.nif).ok();
+    render_report(profile, format, indicators.as_ref())
+}
+
+fn render_report(
+    profile: &EntityProfile,
+    format: ReportFormat,
+    indicators: Option<&Indicators>,
+) -> String {
+    let data =
+        indicators.filter(|d| d.nif == profile.nif && (!d.annual.is_empty() || d.notices > 0));
     match format {
-        ReportFormat::Markdown => render_markdown(profile),
-        ReportFormat::Html => render_html(profile),
+        ReportFormat::Markdown => render_markdown(profile, data),
+        ReportFormat::Html => render_html(profile, data),
     }
 }
 
@@ -91,7 +112,7 @@ pub fn render_entity_report(profile: &EntityProfile, format: ReportFormat) -> St
 // Markdown
 // =============================================================================
 
-fn render_markdown(p: &EntityProfile) -> String {
+fn render_markdown(p: &EntityProfile, indicators: Option<&Indicators>) -> String {
     let mut out = String::with_capacity(8192);
     let clean_name = sanitize_cp1252_control_chars(&p.nome_principal);
     let _ = writeln!(out, "# {clean_name} (`NIF {}`)\n", p.nif);
@@ -548,6 +569,49 @@ fn render_markdown(p: &EntityProfile) -> String {
         sec_num += 1;
     }
 
+    if let Some(data) = indicators {
+        let _ = writeln!(out, "## {sec_num}. Evolução da contratação — Portal BASE\n");
+        sec_num += 1;
+        if !data.annual.is_empty() {
+            out.push_str(
+                "| Ano | Papel | Contratos | Valor contratual |\n| ---: | --- | ---: | ---: |\n",
+            );
+            for row in &data.annual {
+                let _ = writeln!(
+                    out,
+                    "| {} | {} | {} | {} |",
+                    row.year,
+                    escape_md_cell(&row.role),
+                    row.contracts,
+                    fmt_eur(row.amount)
+                );
+            }
+            out.push('\n');
+        }
+        if data.notices > 0 {
+            let _ = writeln!(
+                out,
+                "Tempo até à primeira assinatura. Anúncios publicados {} · excluídos por falta de ligação ou datas válidas {}.\n",
+                data.notices, data.excluded
+            );
+            if !data.signing.is_empty() {
+                out.push_str(
+                    "| Procedimento | Anúncios | Mediana em dias |\n| --- | ---: | ---: |\n",
+                );
+                for row in &data.signing {
+                    let _ = writeln!(
+                        out,
+                        "| {} | {} | {} |",
+                        escape_md_cell(&row.procedure),
+                        row.notices,
+                        row.median_days.to_string().replace('.', ",")
+                    );
+                }
+                out.push('\n');
+            }
+        }
+    }
+
     // Análise, Indicadores Objetivos, Rede, GLEIF L2 & Benchmark BdP
     if !p.analise.is_empty() {
         let a = &p.analise;
@@ -985,7 +1049,7 @@ fn write_md_financas_municipais(out: &mut String, sec_num: u32, fm: &IneFinancas
 // HTML / PDF A4 (Editorial Executive Dossier · 100% CSP-safe Inline SVG)
 // =============================================================================
 
-fn render_html(p: &EntityProfile) -> String {
+fn render_html(p: &EntityProfile, indicators: Option<&Indicators>) -> String {
     let mut out = String::with_capacity(110_000);
     let title = format!("{} (NIF {}) — Dossiê nifrs", p.nome_principal, p.nif);
     let snapshot_date = p
@@ -1956,6 +2020,49 @@ fn render_html(p: &EntityProfile) -> String {
             let _ = writeln!(out, "</tbody></table>");
         }
         let _ = writeln!(out, "</section>");
+    }
+
+    if let Some(data) = indicators {
+        let _ = writeln!(
+            out,
+            r#"<section><h2><span class="sec-num">{sec_num:02}</span>Evolução da contratação — Portal BASE</h2>"#
+        );
+        sec_num += 1;
+        if !data.annual.is_empty() {
+            out.push_str("<table><thead><tr><th>Ano</th><th>Papel</th><th>Contratos</th><th>Valor contratual</th></tr></thead><tbody>");
+            for row in &data.annual {
+                let _ = writeln!(
+                    out,
+                    r#"<tr><td>{}</td><td>{}</td><td class="num">{}</td><td class="num">{}</td></tr>"#,
+                    row.year,
+                    escape_html(&row.role),
+                    row.contracts,
+                    fmt_eur(row.amount)
+                );
+            }
+            out.push_str("</tbody></table>");
+        }
+        if data.notices > 0 {
+            let _ = writeln!(
+                out,
+                "<p>Tempo até à primeira assinatura. Anúncios publicados {} · excluídos por falta de ligação ou datas válidas {}.</p>",
+                data.notices, data.excluded
+            );
+            if !data.signing.is_empty() {
+                out.push_str("<table><thead><tr><th>Procedimento</th><th>Anúncios</th><th>Mediana em dias</th></tr></thead><tbody>");
+                for row in &data.signing {
+                    let _ = writeln!(
+                        out,
+                        r#"<tr><td>{}</td><td class="num">{}</td><td class="num">{}</td></tr>"#,
+                        escape_html(&row.procedure),
+                        row.notices,
+                        row.median_days.to_string().replace('.', ",")
+                    );
+                }
+                out.push_str("</tbody></table>");
+            }
+        }
+        out.push_str("</section>");
     }
 
     // Benefícios Fiscais AT & Subvenções IGF
@@ -3407,6 +3514,30 @@ mod tests {
             },
             built_at: Some("2026-12-26T12:00:00Z".into()),
         };
+
+        let data = Indicators {
+            nif: profile.nif.clone(),
+            annual: vec![crate::query::AnnualContracts {
+                year: 2025,
+                role: "adjudicante".into(),
+                contracts: 2,
+                amount: 130.5,
+            }],
+            notices: 3,
+            excluded: 1,
+            signing: vec![crate::query::SigningTime {
+                procedure: "A | <B>".into(),
+                notices: 2,
+                median_days: 12.5,
+            }],
+            extra: vec![],
+        };
+        let expanded = render_report(&profile, ReportFormat::Markdown, Some(&data));
+        assert!(expanded.contains(r"A \| <B> | 2 | 12,5"));
+        assert!(expanded.contains("2025 | adjudicante | 2 | 130,50 €"));
+        let expanded = render_report(&profile, ReportFormat::Html, Some(&data));
+        assert!(expanded.contains("A | &lt;B&gt;"));
+        assert!(expanded.contains("12,5</td>"));
 
         let md = render_entity_report(&profile, ReportFormat::Markdown);
         assert!(md.contains("# Empresa <script>alert(1)</script> | “Teste” (`NIF 504615947`)"));
