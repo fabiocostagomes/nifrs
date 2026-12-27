@@ -755,7 +755,7 @@ where
 }
 
 async fn status(State(state): State<AppState>) -> Result<Response, ApiError> {
-    cached_json_query(&state, CacheKey::Status, false, |db| db.sources_status()).await
+    cached_json_query(&state, CacheKey::Status, false, |db| db.status_report()).await
 }
 
 async fn lookup_entity(

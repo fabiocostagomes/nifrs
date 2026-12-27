@@ -1,3 +1,5 @@
+mod health;
+pub use health::StatusReport;
 mod base_fast;
 mod enriquecimento;
 pub use enriquecimento::*;

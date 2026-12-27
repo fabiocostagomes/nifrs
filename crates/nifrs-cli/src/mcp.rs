@@ -488,7 +488,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
         }
         "data_sources_status" => {
-            let st = db.sources_status().map_err(|e| e.to_string())?;
+            let st = db.status_report().map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&st).map_err(|e| e.to_string())
         }
         "top_entities" => {

@@ -177,6 +177,12 @@ enum Commands {
     },
     /// Mostra o estado da base de dados local, licenças e proveniência das fontes
     Status,
+    /// Verifica a instalação e a base local sem aceder à rede
+    Doctor {
+        /// Executa também a verificação física do SQLite (pode demorar)
+        #[arg(long)]
+        deep: bool,
+    },
     /// Descarrega o snapshot pré-compilado mais recente a partir das GitHub Releases
     Update {
         /// Descarrega a variante completa com todo o histórico do Portal BASE desde 2012
@@ -305,6 +311,7 @@ fn main() -> ExitCode {
         }) => cmd_top(
             &db_path, &fonte, ano, imposto, papel, sede, cae, pme, startup, limit, cli.json,
         ),
+        Some(Commands::Doctor { deep }) => return cmd_doctor(&db_path, deep, cli.json),
         Some(Commands::Status) => cmd_status(&db_path, cli.json),
         Some(Commands::Update { full, release_url }) => {
             let url = release_url.unwrap_or_else(|| {
@@ -358,7 +365,7 @@ fn main() -> ExitCode {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json, cli.vies, cli.ine_cae)
             } else {
                 eprintln!(
-                    "Uso: nifrs <NIF> | nifrs analyze <NIF> | nifrs report <NIF> | nifrs sector [CAE] | nifrs region [CONCELHO] | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs update | nifrs build | nifrs mcp"
+                    "Uso: nifrs <NIF> | nifrs analyze <NIF> | nifrs report <NIF> | nifrs sector [CAE] | nifrs region [CONCELHO] | nifrs tui [pesquisa] | nifrs search [nome] | nifrs compare <NIF1> <NIF2> | nifrs batch [ficheiro] | nifrs top <fonte> | nifrs serve | nifrs status | nifrs doctor | nifrs update | nifrs build | nifrs mcp"
                 );
                 eprintln!("Executa `nifrs --help` para ver todas as opções.");
                 Ok(())
@@ -861,9 +868,59 @@ fn cmd_top(
     Ok(())
 }
 
+fn cmd_doctor(path: &Path, deep: bool, as_json: bool) -> ExitCode {
+    let checked = Database::open_readonly(path).and_then(|db| db.diagnose(deep));
+    let version = nifrs_core::VERSION;
+    match checked {
+        Ok(report) => {
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::json!({"ok":true,"version":version,"deep":deep,
+                    "db_path":report.database.db_path,"schema_version":report.schema_version,
+                    "variant":report.variant,"total_entities":report.database.total_entities,
+                    "snapshot_age_days":report.snapshot_age_days,"sources":report.database.sources.len(),
+                    "warnings":report.warnings})
+                );
+            } else {
+                println!(
+                    "nifrs {version} · {} · SQLite v{} · {}",
+                    report.variant,
+                    report.schema_version.unwrap_or_default(),
+                    path.display()
+                );
+                println!(
+                    "OK · {} entidades · {} fontes · pesquisa FTS5",
+                    report.database.total_entities,
+                    report.database.sources.len()
+                );
+                if deep {
+                    println!("OK · PRAGMA quick_check");
+                }
+                for w in report.warnings {
+                    println!("Aviso · {w}");
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::json!({"ok":false,"version":version,"deep":deep,
+                    "db_path":path,"error":e.to_string()})
+                );
+            } else {
+                eprintln!("nifrs {version} · {}\nFalha · {e}", path.display());
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn cmd_status(db_path: &Path, as_json: bool) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(db_path)?;
-    let st = db.sources_status()?;
+    let st = db.status_report()?;
     if as_json {
         println!("{}", serde_json::to_string_pretty(&st)?);
     } else {

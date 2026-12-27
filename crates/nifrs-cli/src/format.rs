@@ -4,9 +4,9 @@ use std::io::IsTerminal;
 use nifrs_core::nif::sanitize_cp1252_control_chars;
 use nifrs_core::query::{
     BaseProcurementSignals, BatchEntityRow, BpstatBenchmarkInfo, CohortTotals, CompareEntityItem,
-    DatabaseStatus, EntityAnalytics, EntityAnalyticsReport, EntityProfile, GleifGroupInfo,
-    GleifRelationNode, IneFinancasMunicipaisSummary, PartnerSummary, ProcurementIndicators,
-    RankingResult, RegionRankEntry, RegionSummary, SearchHit, SectorRankEntry, SectorSummary,
+    EntityAnalytics, EntityAnalyticsReport, EntityProfile, GleifGroupInfo, GleifRelationNode,
+    IneFinancasMunicipaisSummary, PartnerSummary, ProcurementIndicators, RankingResult,
+    RegionRankEntry, RegionSummary, SearchHit, SectorRankEntry, SectorSummary, StatusReport,
 };
 use nifrs_core::vies::{ViesCheckResult, ViesStatus};
 use unicode_segmentation::UnicodeSegmentation;
@@ -922,7 +922,18 @@ pub fn print_search_hits(hits: &[SearchHit]) {
     }
 }
 
-pub fn print_status(st: &DatabaseStatus) {
+fn age(days: Option<i64>) -> String {
+    match days {
+        Some(0) => "hoje".into(),
+        Some(1) => "ontem".into(),
+        Some(n) if n < 0 => "data futura".into(),
+        Some(n) => format!("há {n} dias"),
+        None => "sem data".into(),
+    }
+}
+
+pub fn print_status(report: &StatusReport) {
+    let st = &report.database;
     let pal = Palette::stdout();
     println!("{}", pal.heavy_rule(84));
     println!(
@@ -930,7 +941,15 @@ pub fn print_status(st: &DatabaseStatus) {
         pal.cyan_bold("nifrs"),
         pal.dim(&format!("v{}", nifrs_core::VERSION))
     );
-    println!("  Base de dados: {}", st.db_path);
+    println!(
+        "  Base de dados: {} · {} · {}",
+        st.db_path,
+        report.variant,
+        age(report.snapshot_age_days)
+    );
+    for warning in &report.warnings {
+        println!("  {} · {}", pal.yellow("Aviso"), clean(warning));
+    }
     println!(
         "  Tamanho:       {} · Entidades: {} · Snapshot: {}",
         pal.bold(&fmt_mb(st.db_size_bytes)),
@@ -973,12 +992,13 @@ pub fn print_status(st: &DatabaseStatus) {
         .max(6);
     for s in &st.sources {
         println!(
-            "  • {} │ {} │ mantidas: {} │ rgpd: {} │ órfãos: {:>4} │ {}",
+            "  • {} │ {} │ mantidas: {} │ rgpd: {} │ órfãos: {:>4} │ {} │ {}",
             pal.yellow(&pad_right(&s.fonte, w_fonte)),
             pal.dim(&pad_right(&s.license, w_lic)),
             pad_left(&fmt_int(s.rows_kept), w_kept),
             pad_left(&fmt_int(s.rows_filtered_rgpd), w_rgpd),
             s.orphans,
+            age(report.source_age_days[&s.fonte]),
             clean(&s.entidade_oficial)
         );
     }

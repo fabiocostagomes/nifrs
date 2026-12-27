@@ -73,3 +73,9 @@ python3 -B scripts/benchmark.py --baseline referencia.json --output atual.json
 ```
 
 Cada uma das 12 consultas tem uma execução de aquecimento e cinco medições, incluindo o arranque da CLI. O script compara os SHA-256 da base e dos resultados JSON e devolve erro se o resultado mudar ou se a mediana aumentar mais de 25% **e** mais de 5 ms. Ajusta `--runs` e `--threshold` (percentagem) se necessário. A CI testa a lógica de comparação. As medições com dados reais são locais.
+
+## Diagnóstico local
+
+`nifrs status` mostra a idade da base e de cada fonte. Na CLI, API e MCP, o JSON preserva os campos existentes e inclui `variant`, `schema_version`, `snapshot_age_days`, `source_age_days` e `warnings`. As idades são calculadas em dias de calendário. Uma data desconhecida fica a `null`. Há um aviso se a base compacta tiver mais de 14 dias ou a completa mais de 45. Os limites permitem uma execução semanal ou mensal em atraso.
+
+`nifrs doctor` abre a base só para leitura, verifica a versão do esquema, as fontes, a contagem FTS5 e a disponibilidade dos resumos do BASE no esquema v11. `--deep` acrescenta `PRAGMA quick_check` e pode demorar vários minutos. `--json` devolve `ok` e o diagnóstico mesmo em caso de erro. Uma falha devolve código 1. Os avisos de antiguidade são informativos. Nenhum dos comandos contacta o GitHub ou altera os dados.

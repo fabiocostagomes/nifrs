@@ -160,6 +160,8 @@ nifrs top prr --sede Lisboa --pme true --limit 10
 
 # Proveniência, datas de atualização, licenças e integridade local
 nifrs status
+nifrs doctor                 # Verificação local rápida, sem rede
+nifrs doctor --deep --json   # Inclui PRAGMA quick_check
 ```
 
 ### Servidor MCP (`stdio`) para agentes de IA
