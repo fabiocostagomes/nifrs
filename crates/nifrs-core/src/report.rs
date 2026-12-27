@@ -1002,8 +1002,8 @@ fn render_html(p: &EntityProfile) -> String {
   @page {{ size: A4; margin: 14mm 13mm 15mm 13mm; }}
   :root {{
     --ink: #0a0a0b;
-    --secondary: #52525b;
-    --muted: #71717a;
+    --secondary: #48484f;
+    --muted: #636369;
     --subtle: #a1a1aa;
     --line: #e4e4e7;
     --edge: #d4d4d8;

@@ -31,8 +31,8 @@
       --line: rgba(255, 255, 255, 0.085);
       --edge: rgba(255, 255, 255, 0.16);
       --text: #f5f5f7;
-      --secondary: #a1a1aa;
-      --muted: #6e6e73;
+      --secondary: #b4b4bc;
+      --muted: #8b8b92;
       --accent: #f5f5f7;
       --accent-hover: #ffffff;
       --accent-fg: #050506;
@@ -59,8 +59,8 @@
       --line: rgba(0, 0, 0, 0.085);
       --edge: rgba(0, 0, 0, 0.16);
       --text: #0a0a0b;
-      --secondary: #52525b;
-      --muted: #86868b;
+      --secondary: #48484f;
+      --muted: #636369;
       --accent: #0a0a0b;
       --accent-hover: #27272a;
       --accent-fg: #ffffff;
@@ -1340,7 +1340,9 @@
       const prrCnt = (p.prr?.totais_por_papel || []).reduce((s, r) => s + (r.num_projetos || 0), 0) || (p.prr?.contratualizacao?.length || 0);
       const base = p.portal_base || {};
       const baseCnt = (base.como_adjudicatario?.total_no_periodo || 0) + (base.como_adjudicante?.total_no_periodo || 0)
-        || (base.resumo_historico?.num_contratos || 0);
+        || (base.resumo_historico?.num_contratos || 0)
+        || (base.anuncios?.total_anuncios || 0)
+        || (base.modificacoes?.total_modificacoes || 0);
       const igfCnt = (p.subvencoes?.total_recebidas || 0) + (p.subvencoes?.total_concedidas || 0);
       const a = p.analise;
       const hasAnalytics = !!(p.financas_municipais || (a && (
@@ -1488,19 +1490,34 @@
       }
 
       // Apenas fontes com dados reais na tabela principal; fontes vazias vão para uma linha discreta no fundo
+      let hasBaseRow = false;
       if (h?.tot_adjudicante) {
+        hasBaseRow = true;
         const perSub = buy.total_no_periodo ? `${period()}: ${compactEur(buy.valor_total_contratos_no_periodo)}` : "—";
         addRow(5, "Portal BASE", "Adjudicante · histórico acumulado", `<span class="muted">${esc(perSub)}</span>`, h.tot_adjudicante, eur(h.tot_valor_adjudicante));
       } else if (buy.total_no_periodo) {
+        hasBaseRow = true;
         addRow(5, "Portal BASE", `Adjudicante · ${period()}`, "—", buy.total_no_periodo, eur(buy.valor_total_contratos_no_periodo));
       }
       if (h?.tot_adjudicatario) {
+        hasBaseRow = true;
         const perSub = sup.total_no_periodo ? `${period()}: ${compactEur(sup.valor_total_contratos_no_periodo)}` : "—";
         addRow(5, "Portal BASE", "Adjudicatário · histórico acumulado", `<span class="muted">${esc(perSub)}</span>`, h.tot_adjudicatario, eur(h.tot_valor_adjudicatario));
       } else if (sup.total_no_periodo) {
+        hasBaseRow = true;
         addRow(5, "Portal BASE", `Adjudicatário · ${period()}`, "—", sup.total_no_periodo, eur(sup.valor_total_contratos_no_periodo));
       }
-      if (!h?.tot_adjudicante && !h?.tot_adjudicatario && !buy.total_no_periodo && !sup.total_no_periodo) {
+      if (!hasBaseRow && base.modificacoes?.total_modificacoes) {
+        hasBaseRow = true;
+        const m = base.modificacoes;
+        addRow(5, "Portal BASE", "Modificações contratuais", `<span class="muted">${intNum(m.total_contratos_modificados)} contr.</span>`, m.total_modificacoes, eurSigned(m.delta_preco_total));
+      }
+      if (!hasBaseRow && base.anuncios?.total_anuncios) {
+        hasBaseRow = true;
+        const an = base.anuncios;
+        addRow(5, "Portal BASE", "Anúncios publicados", `<span class="muted">Preço base</span>`, an.total_anuncios, eur(an.preco_base_total));
+      }
+      if (!hasBaseRow) {
         omitted.push("Portal BASE");
       }
 

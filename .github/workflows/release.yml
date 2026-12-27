@@ -61,7 +61,7 @@ jobs:
           STAGE="nifrs-${TAG}-${TARGET}"
           mkdir -p "$STAGE"
           cp "target/${TARGET}/release/nifrs" "$STAGE/nifrs"
-          cp README.md LICENSE-MIT LICENSE-APACHE "$STAGE/"
+          cp README.md LICENSE-MIT LICENSE-APACHE crates/nifrs-core/assets/DM-SANS-OFL.txt "$STAGE/"
           tar -czf "dist/${STAGE}.tar.gz" "$STAGE"
 
       - name: Empacotar zip (Windows)
@@ -75,7 +75,7 @@ jobs:
           $stage = "nifrs-$env:TAG-$env:TARGET"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target/$env:TARGET/release/nifrs.exe" "$stage/nifrs.exe"
-          Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE "$stage/"
+          Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE, crates/nifrs-core/assets/DM-SANS-OFL.txt "$stage/"
           Compress-Archive -Path $stage -DestinationPath "dist/$stage.zip" -Force
 
       - uses: actions/upload-artifact@v4
