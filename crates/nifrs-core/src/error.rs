@@ -7,6 +7,9 @@ pub enum NifrsError {
     )]
     InvalidOrFilteredNif(String),
 
+    #[error("NIF ausente da base atual")]
+    EntityNotFound,
+
     #[error(
         "Base de dados não encontrada em {0}. Executa `nifrs update` ou `nifrs build --from-source`."
     )]

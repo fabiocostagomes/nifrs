@@ -68,13 +68,42 @@ Repete `nifrs watch sync` para voltar a comparar a edição instalada. A lista, 
 
 ## Histórico privado na Web
 
-1. Corre `nifrs serve --watch` e abre a ligação privada apresentada no terminal.
-2. Escolhe a entidade e o período. Abre uma alteração para comparar os valores. Os totais incluem todo o período e a lista apresenta as 200 alterações mais recentes.
-3. Depois de uma sincronização, usa **Atualizar lista** para reler o histórico. Para voltar a abrir a vista após recarregar a página, usa novamente a ligação do terminal.
+Escolhe o acesso de que precisas e abre a ligação privada apresentada no terminal.
 
-Guarda a ligação como um segredo. Quem tiver acesso à máquina e à ligação poderá consultar a lista e o histórico enquanto o servidor estiver ativo. A chave sai da barra de endereço ao abrir a página. O nifrs não a grava no armazenamento do navegador. Fecha o separador e termina o servidor com Ctrl+C para invalidar a chave.
+| Comando | O que podes fazer |
+|---|---|
+| `nifrs serve --watch` | Consultar o painel, filtrar o histórico e exportar resumos. A consulta abre o histórico só para leitura. |
+| `nifrs serve --watch-edit` | Também podes gerir entidades e avisos e sincronizar a lista com a edição instalada. |
 
-Esta vista funciona apenas num endereço de loopback, como `127.0.0.1`, e abre o histórico só para leitura. O servidor normal, a demonstração pública, a API `/api/v1` e o MCP não disponibilizam esta consulta.
+O separador **Painel** só aparece ao abrir essa ligação. A chave sai da barra de endereço e fica fora do armazenamento do navegador. Para voltares ao painel depois de recarregar a página, usa novamente a ligação do terminal. **Mantém a ligação privada.** Quem tiver acesso à máquina e à ligação de edição poderá apagar subscrições e histórico. Fecha o separador e termina o servidor com Ctrl+C para invalidar a chave.
+
+Ambos os modos exigem um endereço de loopback, como `127.0.0.1`. O servidor normal, a demonstração pública, a API `/api/v1` e o MCP continuam sem acesso à lista.
+
+### Ler o painel e exportar
+
+1. Escolhe uma entidade e um período de 7, 30, 90 ou 365 dias. Podes combinar fonte, tipo de alteração e montante mínimo. Usa **Limpar** para voltar aos últimos sete dias sem outros filtros.
+2. Seleciona uma coluna para ver quantas alterações foram detetadas nesse intervalo em UTC. O gráfico separa contratos e modificações do BASE, financiamentos (PRR, PT2020, PT2030, fundos europeus diretos e IGF) e restantes fontes. Uma revisão de preço conta como uma alteração. Os gráficos contam acontecimentos por entidade e não somam euros. Seleciona uma das cinco fontes com mais alterações para a filtrar.
+3. Abre um registo para comparar os valores anteriores e atuais. O detalhe aparece em páginas de 200 registos. Os totais, os gráficos e os resumos incluem **todas as páginas** que correspondem aos filtros.
+4. Usa **CSV** para obter uma tabela em UTF-8 separada por ponto e vírgula ou **HTML** para abrir e imprimir o resumo sem ligação à rede. Cada linha conta as alterações por NIF, fonte e tipo. Estes ficheiros contêm nomes e NIFs. Guarda-os em local privado.
+
+### Gerir entidades e avisos
+
+Em **Gerir entidades e avisos**, adiciona um NIF coletivo da base instalada. A primeira leitura fica como referência. **Atualizar lista** relê o histórico. **Sincronizar** compara as entidades com a edição já instalada e tenta entregar os avisos devidos. Para descarregar uma nova edição continua a usar `nifrs update`.
+
+O modo de notificação vale para toda a base. Para limitar os novos avisos de uma entidade, escolhe-a em **Entidade a gerir**, indica o mínimo em euros e seleciona **Guardar mínimo**. Por exemplo, com 1 000 € a entidade continua a ter no histórico uma alteração de 999,99 €, mas só entram na fila alterações com valor de pelo menos 1 000 €. O mínimo preserva os avisos que já estavam na fila. O filtro **Mínimo (€)** do painel só altera a consulta e a exportação.
+
+Ambos os mínimos usam o montante atual arredondado ao cêntimo. Uma alteração de 950 € para 1 010 € passa um mínimo de 1 000 €. Se a chave reunir várias linhas, usa-se o maior montante de referência entre elas. Com zero incluem-se também alterações sem montante. Com um mínimo positivo essas alterações ficam de fora.
+
+| Fonte | Montante de referência, por ordem de disponibilidade |
+|---|---|
+| BASE | Preço final ou preço contratual. Nas modificações usa-se o preço alterado. |
+| PRR | Contratado ou pago |
+| Portugal 2030 | Aprovado, executado ou pago |
+| Portugal 2020 | Apoio aprovado ou executado da operação |
+| Fundos europeus diretos | Contratado ou consumido |
+| IGF e benefícios fiscais | Valor do registo |
+
+**Deixar de acompanhar** pede confirmação e apaga a subscrição, o mínimo, as observações, o histórico e os avisos pendentes dessa entidade.
 
 ## Onde ficam os dados
 

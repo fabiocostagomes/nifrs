@@ -786,6 +786,7 @@
       h1 { order: 1 }
       .tools { order: 2; margin-left: auto }
       .nav-modes { order: 3; width: 100%; gap: 18px; margin-top: 4px; border-top: 1px solid var(--line) }
+      .nav-modes:has(#mode-watch:not([hidden])) { gap:12px }
       .nav-modes button { padding: 11px 0 }
       .connection { position: static }
       #popover { top: 54px; right: var(--gutter) }
@@ -808,12 +809,65 @@
     .shelf button { text-align:left }
     .shelf .note { margin-block:8px; overflow-wrap:anywhere }
     .shelf td { overflow-wrap:anywhere }
-    #watch-history .filters-grid { margin:16px 0 0; padding-bottom:12px; align-items:center }
-    #watch-history .field:first-child { flex:1 1 270px; min-width:0 }
-    #watch-refresh { align-self:end; min-height:34px }
-    #watch-events { max-height:50vh; overflow:auto; overflow-wrap:anywhere }
-    #watch-events details { border-top:1px solid var(--line); padding:12px 0 }
-    #watch-events p { margin:8px 0 2px; color:var(--secondary) }
+    #watch-history { --contracts:#839bff; --funding:#38bf9c; --other:#888892; margin:30px 0; font-size:13px }
+    [data-theme="light"] #watch-history { --contracts:#4366d5; --funding:#10856c; --other:#80808a }
+    #watch-title { margin:5px 0 7px }
+    #watch-history button:disabled { opacity:.45; cursor:default }
+    .watch-head, .watch-tools, .watch-bar, .watch-key { display:flex; flex-wrap:wrap; align-items:center; gap:9px }
+    #watch-controls, #watch-charts { display:grid; border:1px solid var(--line); background:var(--surface); border-radius:14px; margin-top:18px }
+    #watch-controls { padding:18px; grid-template-columns:1fr 1fr; gap:16px 30px }
+    #watch-controls form { display:flex; flex-wrap:wrap; align-items:end; gap:10px; min-width:0 }
+    #watch-controls .field { flex:1 1 155px; min-width:0 }
+    #watch-controls .field:first-child { flex-grow:3 }
+    #watch-subscription, #watch-controls p { grid-column:1/-1 }
+    #watch-remove { color:var(--danger) }
+    #watch-help code { white-space:nowrap }
+    #watch-help, #watch-message:not(:empty) { margin-top:10px }
+    #watch-history .filters-grid { margin:22px 0 0; padding-bottom:18px; border-bottom:none }
+    #watch-filters .field { flex:1 1 120px; min-width:0 }
+    #watch-filters .field:first-child { flex:1.6 1 165px }
+    #watch-filters .field:nth-child(4) { flex:1.3 1 165px }
+    #watch-clear { height:34px }
+    #watch-charts { grid-template-columns:1.65fr 1fr; margin:0 0 24px }
+    #watch-charts section { padding:18px 20px; min-width:0 }
+    #watch-charts section+section { border-left:1px solid var(--line) }
+    #watch-charts h3, .watch-bar h3 { color:var(--secondary) }
+    .watch-trend { display:flex; height:115px; align-items:stretch; gap:5px; background:repeating-linear-gradient(to top,var(--line) 0 1px, transparent 1px 33.333%); margin:16px 0 5px }
+    .watch-trend button { flex:1; min-width:0; flex-direction:column-reverse; gap:0; justify-content:start; align-items:center; padding:0 0 1px; border-radius:4px }
+    .watch-trend button:hover,.watch-trend button:focus-visible { background:var(--hover) }
+    .watch-trend i { width:min(32px,82%); background:var(--other); display:block }
+    .watch-trend i:last-child { border-radius:3px 3px 0 0 }
+    .watch-key { margin:10px 0 6px; font-size:12px; color:var(--secondary) }
+    .watch-key span::before { content:""; display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; background:var(--other) }
+    .watch-key span:first-child::before, .watch-trend .contracts { background:var(--contracts) }
+    .watch-key span:nth-child(2)::before, .watch-trend .funding { background:var(--funding) }
+    #watch-breakdown { margin-top:12px }
+    #watch-breakdown button { display:grid; width:100%; text-align:left; grid-template-columns:1fr auto; gap:5px; padding:6px 0; color:var(--secondary) }
+    #watch-breakdown button:hover { color:var(--text) }
+    #watch-breakdown i { grid-column:1/-1; background:var(--line); border-radius:2px }
+    #watch-breakdown b { display:block; height:4px; background:var(--bar-2); border-radius:2px }
+    .watch-bar { margin:22px 0 10px }
+    #watch-status { margin-bottom:12px }
+    #watch-events details { border-top:1px solid var(--line); overflow-wrap:anywhere }
+    #watch-events summary { display:grid; grid-template-columns:1.2fr 1fr auto 16px; gap:12px; align-items:center; padding:14px 0; color:var(--secondary) }
+    #watch-events summary::-webkit-details-marker { display:none }
+    #watch-events summary::after { content:"+"; color:var(--muted); font-size:18px }
+    #watch-events [open] summary::after { content:"−" }
+    #watch-events summary strong { font-weight:500; color:var(--text) }
+    #watch-events summary small { display:block; color:var(--muted); margin-top:3px; font-size:11.5px }
+    #watch-events p { margin:0 0 10px; color:var(--secondary) }
+    #watch-pages { margin:16px 0 }
+    @media(max-width:760px) {
+      #watch-controls, #watch-charts { grid-template-columns:1fr }
+      #watch-charts section+section { border-left:none; border-top:1px solid var(--line) }
+      #watch-filters .field, #watch-filters .field:nth-child(4) { flex:1 1 43% }
+      #watch-filters .field:first-child { flex-basis:100% }
+      #watch-events summary { grid-template-columns:1fr auto 12px; gap:6px }
+      #watch-events summary span:nth-child(2) { grid-row:2; grid-column:1/3 }
+      #watch-events summary::after { grid-area:1/3 }
+      #watch-events summary .number { font-size:12px }
+      #watch-charts section { padding:14px }
+    }
     #favorite { width:34px; font-size:19px; line-height:1; padding:0 }
     #favorite[aria-pressed=true] { color:var(--warn) }
     .bookmarks { display:flex; gap:7px; flex-wrap:wrap }
@@ -846,6 +900,7 @@
       <div class="header-left">
         <h1 class="wordmark"><img src="favicon.svg" alt="" width="25" height="25">nifrs</h1>
         <nav class="nav-modes" role="tablist" aria-label="Modos de consulta">
+          <button id="mode-watch" role="tab" aria-selected="false" data-app-mode="watch" hidden>Painel</button>
           <button id="mode-entities" role="tab" aria-selected="true" data-app-mode="entities">Entidades</button>
           <button id="mode-rankings" role="tab" aria-selected="false" data-app-mode="rankings">Rankings</button>
           <button id="mode-compare" role="tab" aria-selected="false" data-app-mode="compare">Comparação <span id="compare-badge"></span></button>
@@ -874,6 +929,85 @@
   </header>
 
   <main class="wrap">
+    <section id="watch-history" hidden aria-labelledby="watch-title">
+      <div class="split watch-head">
+        <div>
+          <div class="label" id="watch-access">Sessão privada</div>
+          <h2 id="watch-title">Acompanhamento</h2>
+          <p class="note" id="watch-count"></p>
+        </div>
+        <div class="watch-tools">
+          <button type="button" class="btn-ghost" id="watch-refresh">Atualizar lista</button>
+          <button type="button" class="btn-ghost" id="watch-sync" hidden>Sincronizar</button>
+          <button type="button" class="btn-primary" id="watch-manage" aria-controls="watch-controls" aria-expanded="false" hidden>Gerir entidades e avisos</button>
+        </div>
+      </div>
+      <div id="watch-controls" hidden>
+        <form id="watch-add">
+          <div class="field"><label for="watch-new">Adicionar NIF coletivo</label>
+            <input id="watch-new" inputmode="numeric" pattern="[0-9]{9}" placeholder="9 dígitos" autocomplete="off" required></div>
+          <button class="btn-primary">Acompanhar</button>
+        </form>
+        <form id="watch-notifications">
+          <div class="field"><label for="watch-mode">Avisos nesta base</label>
+            <select id="watch-mode"><option value="off">Desligados</option><option value="on">Após sincronizar</option><option value="weekly">Resumo semanal</option></select></div>
+          <button class="btn-ghost">Guardar modo</button>
+        </form>
+        <form id="watch-subscription" hidden>
+          <div class="field"><label for="watch-target">Entidade a gerir</label><select id="watch-target"></select></div>
+          <div class="field"><label for="watch-threshold">Mínimo por aviso (€)</label>
+            <input id="watch-threshold" type="number" min="0" step="0.01" required></div>
+          <button class="btn-ghost">Guardar mínimo</button>
+          <button class="btn-ghost" type="button" id="watch-remove">Deixar de acompanhar</button>
+        </form>
+        <p class="note">O mínimo aplica-se aos novos avisos da entidade. Com zero, entram também registos sem montante. O histórico mantém todas as alterações.</p>
+      </div>
+      <p class="note" id="watch-message" role="status"></p>
+      <p class="note" id="watch-help" hidden>Para gerir a lista e os avisos, abre a ligação de <code>nifrs serve --watch-edit</code>.</p>
+      <form class="filters-grid" id="watch-filters">
+        <div class="field"><label for="watch-nif">Entidade</label><select id="watch-nif"><option value="">Todas as entidades</option></select></div>
+        <div class="field"><label for="watch-days">Período</label>
+          <select id="watch-days">
+            <option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option><option value="365">Últimos 365 dias</option>
+          </select>
+        </div>
+        <div class="field"><label for="watch-source">Fonte</label><select id="watch-source"></select></div>
+        <div class="field"><label for="watch-kind">Tipo de alteração</label><select id="watch-kind"></select></div>
+        <div class="field"><label for="watch-min">Mínimo (€)</label>
+          <input type="number" min="0" step="0.01" id="watch-min" placeholder="Sem mínimo"></div>
+        <button type="button" class="link-btn" id="watch-clear">Limpar</button>
+      </form>
+      <div id="watch-totals"></div>
+      <div id="watch-charts" hidden>
+        <section>
+          <div class="split"><h3>Evolução das alterações</h3><span class="note">Deteção em UTC</span></div>
+          <div id="watch-trend" class="watch-trend"></div>
+          <div class="split note" id="watch-range"></div>
+          <div class="watch-key"><span>Contratos BASE</span><span>Financiamentos</span><span>Outras</span></div>
+          <p class="note" id="watch-bucket" aria-live="polite"></p>
+        </section>
+        <section>
+          <div class="split"><h3>Alterações por fonte</h3><span class="note">Top 5</span></div>
+          <div id="watch-breakdown"></div>
+        </section>
+      </div>
+      <div class="split watch-bar">
+        <h3>Histórico</h3>
+        <div class="watch-tools"><span class="note">Exportar resumo</span>
+          <button id="watch-csv" class="btn-ghost" disabled>CSV</button>
+          <button id="watch-html" class="btn-ghost" disabled>HTML</button>
+        </div>
+      </div>
+      <p class="note" role="status" id="watch-status"></p>
+      <div id="watch-events"></div>
+      <div id="watch-pages" class="split" hidden>
+        <button class="btn-ghost" id="watch-prev">Anterior</button>
+        <span class="note" id="watch-page"></span>
+        <button class="btn-ghost" id="watch-next">Seguinte</button>
+      </div>
+    </section>
+
     <div id="view-entities">
     <div class="search">
       <form class="search-form" role="search">
@@ -910,26 +1044,6 @@
       <div class="bookmarks" id="recent"></div>
       <p class="note">Estas listas ficam guardadas neste navegador.</p>
       <p class="note" id="storage-notice" role="status" hidden>O navegador não permitiu guardar estas alterações.</p>
-    </details>
-
-    <details class="shelf" id="watch-history" hidden>
-      <summary>Histórico de alterações · sessão privada</summary>
-      <p class="note">As datas indicam quando o nifrs detetou cada alteração. Usa <code>nifrs watch sync</code> para comparar a base atual e depois atualiza esta lista.</p>
-      <div class="filters-grid">
-        <div class="field"><label for="watch-nif">Entidade</label>
-          <select id="watch-nif"><option value="">Todas as entidades</option></select>
-        </div>
-        <div class="field"><label for="watch-days">Período</label>
-          <select id="watch-days">
-            <option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option>
-            <option value="90">Últimos 90 dias</option><option value="365">Últimos 365 dias</option>
-          </select>
-        </div>
-        <button type="button" class="link-btn" id="watch-refresh">Atualizar lista</button>
-      </div>
-      <div id="watch-totals"></div>
-      <p class="note" role="status" id="watch-status"></p>
-      <div id="watch-events"></div>
     </details>
 
     <div class="workspace" id="workspace">
@@ -2360,8 +2474,7 @@
       $("tabs").scrollIntoView({ behavior: "smooth", block: "nearest" });
     };
 
-    // O navegador só conserva fichas consultadas com sucesso. A lista de
-    // acompanhamento da CLI é privada e nunca é pedida pela interface Web.
+    // Os favoritos e recentes são independentes da sessão privada.
     const notebook = { favorites: [], recent: [] };
     const storageKey = () => "nifrs_library_" + (state.live ? "local" : "demo");
     let editionNews = "";
@@ -3046,6 +3159,7 @@
       for (const btn of document.querySelectorAll("[data-app-mode]")) {
         btn.setAttribute("aria-selected", btn.dataset.appMode === mode);
       }
+      $("watch-history").hidden = mode !== "watch";
       $("view-entities").hidden = mode !== "entities";
       $("view-rankings").hidden = mode !== "rankings";
       $("view-compare").hidden = mode !== "compare";
@@ -3676,81 +3790,346 @@
       }
     };
 
-    // O fragmento nunca segue no pedido HTTP. A chave fica apenas nesta página.
-    let historyRequest;
+    // O painel não usa o armazenamento do navegador nem as listas de favoritos.
+    let watchSession;
     function showHistory(token) {
-      const panel = $("watch-history"), entity = $("watch-nif"), days = $("watch-days");
+      watchSession?.abort();
+      const session = watchSession = new AbortController();
+      const entity = $("watch-nif"), days = $("watch-days"), kind = $("watch-kind"), source = $("watch-source");
       const status = $("watch-status"), events = $("watch-events"), totals = $("watch-totals");
+      const minimum = $("watch-min"), target = $("watch-target"), message = $("watch-message");
+      const mode = $("watch-mode"), threshold = $("watch-threshold"), controls = $("watch-controls");
+      const names = {
+        entidade:"Identificação", base:"BASE", base_modificacoes:"BASE · Modificações", prr:"PRR",
+        pt2030:"Portugal 2030", pt2020:"Portugal 2020", eu_fts:"Fundos UE", igf:"IGF",
+        beneficios_fiscais:"Benefícios fiscais", gleif:"GLEIF", gleif_relacoes:"GLEIF · Relações",
+        acss:"ACSS", cordis:"CORDIS", ted:"TED"
+      };
       const labels = {
-        award: "Nova adjudicação como fornecedor", purchase: "Novo contrato como comprador",
-        contract: "Novo contrato", contract_changed: "Contrato alterado", amendment: "Modificação contratual",
-        indicator_added: "Novo indicador", indicator_changed: "Indicador alterado",
-        added: "Primeira observação", changed: "Registo alterado"
+        award:"Adjudicação como fornecedor", purchase:"Compra", contract:"Novo contrato",
+        contract_changed:"Contrato alterado", amendment:"Modificação contratual",
+        indicator_added:"Novo indicador", indicator_changed:"Indicador alterado",
+        added:"Primeira observação", changed:"Registo alterado"
       };
       const fields = {
-        preco: "Preço", preco_final: "Preço final", adjudicatario: "Fornecedor", adjudicante: "Comprador",
-        requisicoes: "Requisições", pais_comprador: "País do comprador", publicacao: "Publicação",
-        inicio: "Início", cae: "CAE", pme: "PME", bic: "BIC"
+        preco:"Preço", preco_final:"Preço final", adjudicatario:"Fornecedor", adjudicante:"Comprador",
+        requisicoes:"Requisições", pais_comprador:"País do comprador", publicacao:"Publicação",
+        inicio:"Início", cae:"CAE", pme:"PME", bic:"BIC", aprovado_operacao:"Aprovado na operação",
+        executado_operacao:"Executado na operação"
       };
+      const money = new Set(["preco","preco_final","aprovado","contratado","executado","pago",
+        "aprovado_operacao","executado_operacao","valor","consumido"]);
+      const pageSize = 200;
+      let report, request, editing = false;
+      function options(select, initial, pairs) {
+        const items = initial ? [new Option(initial, "")] : [];
+        for (const [value,text] of pairs) items.push(new Option(text, value));
+        select.replaceChildren(...items);
+      }
+      options(source, "Todas as fontes", Object.entries(names));
+      options(kind, "Todos os tipos", Object.entries(labels));
+      const euroInput = input => Math.round(Number(input.value) * 100);
+      function validate(input) {
+        input.setCustomValidity(Number.isSafeInteger(euroInput(input)) ? "" : "Indica um montante mais baixo.");
+        return input.reportValidity();
+      }
       function describe(records) {
         return records.map(row => Object.entries(row).filter(([,v]) => v != null).map(([k,v]) => {
           const key = fields[k] || k.replaceAll("_", " ");
           const value = ["adjudicante","adjudicatario"].includes(k) ? (v ? "Sim" : "Não")
-            : ["preco","preco_final"].includes(k) ? eur(v) : v;
+            : money.has(k) ? eur(v) : v;
           return esc(key[0].toUpperCase() + key.slice(1)) + " · " + esc(value);
         }).join(" &nbsp; / &nbsp; ")).join("<br>");
       }
-      function eventCard(item, names) {
+      function eventCard(item, name, cents) {
         let key = item.key;
         if (key.startsWith("[")) {
-          try { key = JSON.parse(key).filter(Boolean).join(" · "); } catch { /* chave de texto */ }
+          try { key = JSON.parse(key).filter(x => x != null).join(" · "); } catch { /* chave de texto */ }
         }
-        const source = item.source === "base_modificacoes" ? "BASE" : item.source.replaceAll("_", " ").toUpperCase();
         const detected = new Date(item.detected_at).toLocaleString("pt-PT", {dateStyle:"short", timeStyle:"short"});
-        return `<details><summary>${tag(source)} ${esc(labels[item.kind])} · ${esc(names.get(item.nif))} · ${esc(detected)}</summary>
-          <p>${join([item.nif, key === item.nif ? "" : key])}</p>
+        return `<details><summary>
+          <span><strong>${esc(labels[item.kind])}</strong><small>${esc(names[item.source] || item.source)}</small></span>
+          <span>${esc(name)}<small>${esc(item.nif)}</small></span>
+          <span class="number">${cents == null ? "—" : esc(eur(cents / 100))}<small>${esc(detected)}</small></span>
+          </summary>
+          ${key !== item.nif ? `<p>Referência · ${esc(key)}</p>` : ""}
           ${item.previous ? `<p><b>Antes</b> · ${describe(item.previous)}</p>` : ""}
           <p><b>Agora</b> · ${describe(item.current)}</p></details>`;
       }
-      async function refresh() {
-        historyRequest?.abort();
-        const {signal} = historyRequest = new AbortController();
-        const params = new URLSearchParams({days:days.value});
-        if (entity.value) params.set("nif", entity.value);
-        status.textContent = "A consultar o histórico local…";
+
+      function plot({series, summary}) {
+        $("watch-charts").hidden = !summary.total;
+        if (!summary.total) return;
+        const day = 86400000, end = Date.parse(new Date().toISOString().slice(0,10));
+        const start = end - summary.days * day, step = Math.ceil((summary.days + 1) / 14);
+        const short = t => new Date(t).toLocaleDateString("pt-PT",{day:"2-digit",month:"2-digit",timeZone:"UTC"});
+        const buckets = [];
+        for (let t=start; t<=end; t+=step*day) {
+          const until = Math.min(end,t+(step-1)*day);
+          const range = short(t) + (until===t ? "" : " – " + short(until));
+          buckets.push({range, values:[0,0,0], total:0});
+        }
+        for (const [date, counts] of Object.entries(series)) {
+          const b = buckets[Math.floor((Date.parse(date)-start)/day/step)];
+          if (b) counts.forEach((v,i) => {b.values[i]+=v; b.total+=v;});
+        }
+        const peak = Math.max(1,...buckets.map(b=>b.total));
+        const trend = $("watch-trend"), hint = $("watch-bucket");
+        trend.replaceChildren();
+        const legend = ["contratos BASE", "financiamentos", "outras"];
+        buckets.forEach(({range, values}) => {
+          const bar = document.createElement("button");
+          const detail = range+" · "+values.map((v,i)=>intNum(v)+" "+legend[i]).join(" · ");
+          bar.type = "button";
+          bar.setAttribute("aria-label", detail);
+          bar.onfocus = bar.onmouseenter = bar.onclick = () => { hint.textContent = detail; };
+          bar.innerHTML = values.map((v,i) => v ? `<i class="${["contracts","funding","other"][i]}" style="height:${v*100/peak}%"></i>` : "").join("");
+          trend.append(bar);
+        });
+        $("watch-range").innerHTML = `<span>${short(start)}</span><span>Máximo · ${intNum(peak)}</span><span>${short(end)}</span>`;
+        hint.textContent = "Seleciona uma coluna para ver as contagens.";
+        const sums = new Map();
+        for (const g of summary.groups) sums.set(g.source,(sums.get(g.source)||0)+g.count);
+        const ranking = [...sums].sort((a,b)=>b[1]-a[1]).slice(0,5);
+        $("watch-breakdown").replaceChildren(...ranking.map(([key,count])=>{
+          const row = document.createElement("button");
+          row.innerHTML = `<span>${esc(names[key] || key)}</span><span>${intNum(count)}</span><i><b style="width:${100*count/ranking[0][1]}%"></b></i>`;
+          row.title = "Filtrar por fonte";
+          row.onclick = () => {source.value = source.value === key ? "" : key; refresh();};
+          return row;
+        }));
+      }
+
+      function download(format) {
+        if (!report?.summary.total) return;
+        const {summary} = report;
+        const headings = ["NIF", "Entidade", "Fonte", "Alteração", "Registos"];
+        const rows = summary.groups.map(g=>[g.nif,g.name,names[g.source]||g.source,labels[g.kind],g.count]);
+        let content;
+        if (format === "csv") {
+          const cell = v => {
+            const text = String(v);
+            const prefix = /^[\s\u0000-\u001f]*[=+@-]/.test(text) ? "'" : "";
+            return '"' + prefix + text.replaceAll('"','""') + '"';
+          };
+          const context = ["Dias","Mínimo (€)"];
+          const {minimum} = report.filters;
+          content = "\ufeff"+[[...headings,...context],...rows.map(r=>[...r,summary.days,minimum])]
+            .map(r=>r.map(cell).join(";")).join("\r\n")+"\r\n";
+        } else {
+          const filters = report.filters;
+          const scope = [filters.entity,filters.source,filters.kind,filters.minimum && "Desde "+filters.minimum+" €"];
+          content = `<!doctype html><html lang="pt-PT"><meta charset="utf-8">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+            <title>nifrs · Resumo de alterações</title><style>
+            body{font:15px/1.5 system-ui,sans-serif;max-width:980px;margin:5% auto;padding:16px;color:#182133}
+            table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px;border-bottom:1px solid #d5d9df;overflow-wrap:anywhere}
+            th:last-child,td:last-child{text-align:right}small{color:#53647a}tr{break-inside:avoid}
+            </style><body><small>nifrs · Resumo privado · ${esc(report.generated)}</small><h1>${intNum(summary.total)} ${summary.total === 1 ? "alteração" : "alterações"} nos últimos ${summary.days} dias</h1>
+            <p>${join(scope)}</p><table><thead><tr>${headings.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead>
+            <tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+            <p>Contagens por data de deteção no histórico local.</p></body></html>`;
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([content],{type:`text/${format};charset=utf-8`}));
+        link.download = "nifrs-resumo-"+summary.days+"d."+format;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      }
+      function manage(open) {
+        controls.hidden = !open;
+        $("watch-manage").setAttribute("aria-expanded",String(open));
+      }
+      function showMinimum() {
+        threshold.setCustomValidity("");
+        threshold.value = (report?.thresholds[target.value] || 0) / 100;
+      }
+      function render(data, params) {
+        const {watched,summary,changes,amounts,offset,editable} = data;
+        const byId = new Map(watched.map(w => [w.nif, w.name]));
+        const list = watched.map(w => [w.nif,w.name+" · "+w.nif]);
+        const selected = params.get("nif") || "";
+        const managed = target.value || selected;
+        options(entity,"Todas as entidades",list);
+        if (selected && !byId.has(selected)) return refresh();
+        entity.value = selected;
+        if (offset && !changes.length) return refresh();
+        data.generated = new Date().toLocaleString("pt-PT");
+        data.filters = {
+          entity:entity.selectedOptions[0].textContent, source:source.selectedOptions[0].textContent,
+          kind:kind.selectedOptions[0].textContent, minimum:minimum.value.replace(".",",")
+        };
+        report = data;
+        $("watch-access").textContent = "Painel privado · " + (editable ? "Edição" : "Só leitura");
+        $("watch-count").textContent = intNum(watched.length) + (watched.length === 1 ? " entidade" : " entidades") +
+          " · Avisos " + ({on:"após sincronizar",weekly:"semanais",off:"desligados"})[data.mode];
+        $("watch-manage").hidden = $("watch-sync").hidden = !editable;
+        $("watch-help").hidden = editable;
+        if (editable) {
+          options(target,null,list);
+          if (byId.has(managed)) target.value = managed;
+          mode.value = data.mode;
+          showMinimum();
+          $("watch-subscription").hidden = !watched.length;
+          if (!watched.length) manage(true);
+        } else manage(false);
+        const count = (...kinds) => intNum(summary.groups.reduce((n,g) => n + (kinds.includes(g.kind) ? g.count : 0), 0));
+        totals.innerHTML = kpiGrid([
+          {label:"Novidades", value:intNum(summary.total)},
+          {label:"Adjudicações", value:count("award")},
+          {label:"Alterações contratuais", value:count("contract_changed","amendment")},
+          {label:"Indicadores", value:count("indicator_added","indicator_changed")}
+        ]);
+        plot(data);
+        $("watch-csv").disabled = $("watch-html").disabled = !summary.total;
+        status.textContent = !watched.length ? (editable ? "Adiciona o primeiro NIF para estabelecer uma referência." : "Para começar, usa nifrs watch add <NIF> no terminal.")
+          : !changes.length ? "Sem novidades para estes filtros."
+          : "Abre uma alteração para comparar os valores. As datas indicam quando o nifrs detetou a alteração.";
+        events.innerHTML = changes.map((item,i) => eventCard(item,byId.get(item.nif),amounts[i])).join("");
+        $("watch-pages").hidden = summary.total <= pageSize;
+        $("watch-page").textContent = intNum(offset+1)+"–"+intNum(offset+changes.length)+" de "+intNum(summary.total);
+        $("watch-prev").disabled = offset===0;
+        $("watch-next").disabled = offset+changes.length>=summary.total;
+      }
+      function api(options) {
+        return {mode:"same-origin",redirect:"error",cache:"no-store",credentials:"omit",...options,
+          headers:{Authorization:"Bearer "+token, ...options.headers}};
+      }
+      function setBusy(busy) {
+        controls.inert = busy;
+        $("watch-sync").disabled = busy;
+        $("watch-refresh").disabled = $("watch-filters").inert = editing;
+      }
+      function clearData() {
+        report = null;
         events.replaceChildren();
         totals.replaceChildren();
+        $("watch-charts").hidden = $("watch-pages").hidden = true;
+        $("watch-csv").disabled = $("watch-html").disabled = true;
+      }
+      async function refresh(offset=0) {
+        request?.abort();
+        request = new AbortController();
+        const signal = AbortSignal.any([request.signal,session.signal]);
+        clearData();
+        setBusy(true);
+        if (!validate(minimum)) {
+          status.textContent = "Corrige o mínimo para ver os resultados.";
+          return;
+        }
+        const params = new URLSearchParams({days:days.value});
+        if (entity.value) params.set("nif", entity.value);
+        if (source.value) params.set("source",source.value);
+        if (kind.value) params.set("kind",kind.value);
+        if (minimum.value) params.set("min_cents",euroInput(minimum));
+        if (offset) params.set("offset",offset);
+        status.textContent = "A consultar o histórico local…";
         try {
-          const r = await fetch("/local/watch?" + params, {
-            headers: {Authorization: "Bearer " + token}, mode:"same-origin", redirect:"error", cache:"no-store", signal
-          });
+          const r = await fetch("/local/watch?" + params, api({signal}));
           if (!r.ok) throw new Error();
-          const {watched,summary,changes} = await r.json();
-          if (signal.aborted) return;
-          const names = new Map(watched.map(w => [w.nif, w.name]));
-          entity.replaceChildren(new Option("Todas as entidades", ""),
-            ...watched.map(w => new Option(w.name + " · " + w.nif, w.nif)));
-          if (params.has("nif") && !names.has(params.get("nif"))) return refresh();
-          entity.value = params.get("nif") || "";
-          const count = (...kinds) => intNum(summary.groups.reduce((n,g) => n + (kinds.includes(g.kind) ? g.count : 0), 0));
-          totals.innerHTML = kpiGrid([
-            {label:"Novidades", value:intNum(summary.total)},
-            {label:"Adjudicações", value:count("award")},
-            {label:"Alterações contratuais", value:count("contract_changed","amendment")},
-            {label:"Indicadores", value:count("indicator_added","indicator_changed")}
-          ]);
-          status.textContent = !watched.length ? "Para começar, usa nifrs watch add <NIF> no terminal."
-            : !changes.length ? "Sem novidades neste período."
-            : changes.length < summary.total ? `A mostrar as ${changes.length} alterações mais recentes. Consulta as restantes com nifrs changes.`
-            : "Abre uma alteração para consultar os valores.";
-          events.innerHTML = changes.map(item => eventCard(item, names)).join("");
+          const data = await r.json();
+          if (!signal.aborted) {
+            setBusy(editing);
+            render(data,params);
+          }
         } catch {
-          if (!signal.aborted) status.textContent = "Histórico indisponível. Volta a abrir a ligação privada indicada por nifrs serve --watch.";
+          if (signal.aborted) return;
+          clearData();
+          manage(false);
+          $("watch-sync").hidden = $("watch-manage").hidden = true;
+          status.textContent = "Histórico indisponível. Volta a abrir a ligação privada do terminal.";
         }
       }
-      entity.onchange = days.onchange = $("watch-refresh").onclick = refresh;
-      panel.hidden = false;
-      panel.open = true;
+      async function edit(action, done) {
+        if (editing || !report?.editable) return;
+        editing = true;
+        message.textContent = "A guardar…";
+        setBusy(true);
+        try {
+          const r = await fetch("/local/watch",api({method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify(action),signal:session.signal}));
+          if (!r.ok) {
+            message.textContent = r.status===400 ? "Indica um NIF coletivo válido ou verifica o montante."
+              : r.status===404 && action.action==="add" ? "NIF ausente da base atual. Verifica o número e a sessão."
+              : "Não foi possível guardar. Confirma a ligação privada e tenta novamente.";
+            return;
+          }
+          const result = await r.json();
+          if (session.signal.aborted) return;
+          message.textContent = done(result);
+          await refresh();
+        } catch {
+          if (!session.signal.aborted) message.textContent = "Sem resposta. Atualiza a lista antes de repetir a operação.";
+        } finally {
+          if (!session.signal.aborted) {
+            editing = false;
+            setBusy(!report);
+          }
+        }
+      }
+      $("watch-add").onsubmit = e => {
+        e.preventDefault();
+        const nif = $("watch-new").value.trim();
+        edit({action:"add",nif}, result => {
+          $("watch-new").value = "";
+          target.replaceChildren(new Option(nif,nif));
+          entity.value = "";
+          return result.added ? "Entidade adicionada. A edição atual serve de referência." : "A entidade já está na lista.";
+        });
+      };
+      $("watch-subscription").onsubmit = e => {
+        e.preventDefault();
+        if (validate(threshold)) edit({action:"threshold",nif:target.value,cents:euroInput(threshold)}, r =>
+          r.saved ? "Mínimo guardado para novos avisos." : "A entidade já não está na lista.");
+      };
+      $("watch-notifications").onsubmit = e => {
+        e.preventDefault();
+        if (!report || mode.value===report.mode) return;
+        if (report.mode!=="off" && !confirm("Mudar de modo limpa os avisos pendentes e preserva o histórico. Continuar?")) {
+          mode.value = report.mode;
+          return;
+        }
+        edit({action:"notifications",mode:mode.value},()=> "Modo de notificação guardado.");
+      };
+      $("watch-remove").onclick = () => {
+        const w = report?.watched.find(x=>x.nif===target.value);
+        if (!w || !confirm(`Deixar de acompanhar ${w.name} (${w.nif})? O histórico e os avisos desta entidade serão apagados definitivamente.`)) return;
+        edit({action:"remove",nif:w.nif,since:w.since}, r => {
+          if (entity.value===w.nif) entity.value="";
+          return r.removed ? "Entidade e histórico removidos." : "A subscrição mudou. Verifica a lista.";
+        });
+      };
+      $("watch-sync").onclick = () => edit({action:"sync"}, r => "Sincronização concluída · Novidades detetadas · "+r.changes);
+      $("watch-manage").onclick = () => manage(controls.hidden);
+      $("watch-refresh").onclick = () => refresh();
+      $("watch-filters").onsubmit = e => {e.preventDefault(); refresh();};
+      $("watch-clear").onclick = () => {
+        entity.value = source.value = kind.value = minimum.value = "";
+        days.value = "7";
+        refresh();
+      };
+      $("watch-prev").onclick = () => {if (report) refresh(Math.max(0,report.offset-pageSize));};
+      $("watch-next").onclick = () => {if (report) refresh(report.offset+pageSize);};
+      $("watch-csv").onclick = () => download("csv");
+      $("watch-html").onclick = () => download("html");
+      target.onchange = showMinimum;
+      threshold.oninput = () => threshold.setCustomValidity("");
+      minimum.oninput = () => {minimum.setCustomValidity(""); $("watch-csv").disabled = $("watch-html").disabled = true;};
+      entity.onchange = () => {
+        if (entity.value) target.value = entity.value;
+        refresh();
+      };
+      for (const input of [days,source,kind,minimum]) input.onchange = () => refresh();
+      options(entity,"Todas as entidades",[]);
+      target.replaceChildren();
+      $("watch-filters").reset();
+      $("watch-new").value = threshold.value = message.textContent = $("watch-count").textContent = "";
+      $("watch-access").textContent = "Sessão privada";
+      $("watch-sync").hidden = $("watch-manage").hidden = $("watch-help").hidden = true;
+      setBusy(true);
+      $("mode-watch").hidden = false;
+      setAppMode("watch");
+      manage(false);
       refresh();
     }
 

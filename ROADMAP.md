@@ -209,6 +209,14 @@
 - [x] Testar o histórico em Chrome, incluindo filtros e a abertura da ligação privada num separador já aberto.
 - [x] Interromper processos durante a escrita e a entrega, reabrir o histórico e verificar as alterações e os avisos pendentes.
 
+## v0.15.0 — Painel privado de acompanhamento
+
+- [x] [Gerir entidades e avisos no navegador](docs/acompanhamento.md#histórico-privado-na-web) com uma opção explícita de edição.
+- [x] Filtrar por entidade, período, fonte, alteração e montante antes da paginação.
+- [x] Mostrar a evolução das alterações em contratos e financiamentos e as cinco fontes mais frequentes.
+- [x] Definir mínimos por entidade para novos avisos e preservar o histórico completo.
+- [x] Exportar o resumo filtrado em CSV e HTML e testar os dois modos em Chrome.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.

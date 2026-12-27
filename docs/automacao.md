@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.14.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.15.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Preparar os indicadores públicos
 
@@ -134,6 +134,18 @@ Resultados locais de 27 de dezembro de 2026 num i5-4278U com 8 GB de RAM. Cada c
 | 100 | 18,10 → 15,78 | 4,12 → 3,66 | 4,61 → 4,06 |
 | 1 000 | 136,71 → 134,22 | 7,68 → 3,95 | 11,55 → 7,53 |
 | 10 000 | 1 409,13 → 1 201,58 | 44,95 → 8,44 | 82,55 → 45,68 |
+
+### Tempo de resposta do painel
+
+Acrescenta `--panel --runs 7` aos dois comandos acima para medir também o pedido HTTP local da primeira página do histórico dos últimos sete dias. O tempo inclui a consulta, a geração da resposta e a transferência. Exclui o arranque do servidor e a apresentação no navegador. O ensaio verifica o total, a lista e o limite de 200 registos. A v0.15.0 inclui na mesma resposta as séries para o gráfico, os montantes de referência e as preferências de aviso.
+
+Medianas locais de sete pedidos após um aquecimento, na mesma máquina e com uma alteração por entidade, em 27 de dezembro de 2026.
+
+| Entidades | v0.14.1 | v0.15.0 |
+|---:|---:|---:|
+| 100 | 3,07 ms | 2,96 ms |
+| 1 000 | 11,80 ms | 12,63 ms |
+| 10 000 | 79,43 ms | 82,70 ms |
 
 ## Diagnóstico local
 

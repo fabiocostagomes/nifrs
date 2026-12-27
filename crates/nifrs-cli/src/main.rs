@@ -278,6 +278,9 @@ enum Commands {
         /// Mostra o histórico privado na Web com uma ligação de sessão (apenas loopback)
         #[arg(long)]
         watch: bool,
+        /// Permite gerir entidades e avisos na sessão privada local
+        #[arg(long)]
+        watch_edit: bool,
     },
 }
 
@@ -387,9 +390,12 @@ fn main() -> ExitCode {
         }
         Some(Commands::Mcp) => mcp::run_mcp_stdio(&db_path),
         Some(Commands::Tui { query }) => tui::run_tui(&db_path, query),
-        Some(Commands::Serve { host, port, watch }) => {
-            serve::run_serve(&db_path, &host, port, watch)
-        }
+        Some(Commands::Serve {
+            host,
+            port,
+            watch,
+            watch_edit,
+        }) => serve::run_serve(&db_path, &host, port, watch, watch_edit),
         None => {
             if let Some(nif) = cli.nif_shortcut {
                 cmd_lookup(&db_path, &nif, cli.limit, cli.json, cli.vies, cli.ine_cae)

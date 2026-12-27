@@ -111,13 +111,7 @@ pub fn run(db_path: &Path, action: Action, as_json: bool) -> Result<()> {
             }
         }
         Action::Notify { mode } => {
-            if mode != "status" && mode != list.notification_mode()? {
-                if mode != "off" {
-                    // Um aviso novo nunca inclui novidades anteriores à ativação.
-                    list.sync(&Database::open_readonly(db_path)?)?;
-                }
-                list.set_notifications(&mode)?;
-            }
+            configure(&mut list, db_path, &mode)?;
             let mode = list.notification_mode()?;
             if as_json {
                 println!("{}", json!({"mode":mode}));
@@ -227,7 +221,18 @@ fn label(kind: &str) -> &'static str {
     }
 }
 
-fn sync(list: &mut WatchList, path: &Path) -> Result<usize> {
+pub(crate) fn configure(list: &mut WatchList, db_path: &Path, mode: &str) -> Result<()> {
+    if mode != "status" && mode != list.notification_mode()? {
+        if mode != "off" {
+            // Um aviso novo nunca inclui novidades anteriores à ativação.
+            list.sync(&Database::open_readonly(db_path)?)?;
+        }
+        list.set_notifications(mode)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn sync(list: &mut WatchList, path: &Path) -> Result<usize> {
     let count = list.sync(&Database::open_readonly(path)?)?;
     if let Err(e) = list.deliver_pending(desktop_notice) {
         eprintln!("Aviso · Notificação pendente ({e}). Nova tentativa na próxima sincronização.");

@@ -1,7 +1,9 @@
 mod indicators;
 pub use indicators::{AnnualContracts, ExtraIndicator, IndicatorCoverage, Indicators, SigningTime};
 mod watch;
-pub use watch::{Change, ChangeGroup, WatchList, WatchSummary, Watched, watch_path};
+pub use watch::{
+    Change, ChangeGroup, MAX_WATCH_CENTS, WatchFilter, WatchList, WatchSummary, Watched, watch_path,
+};
 mod health;
 pub use health::StatusReport;
 mod base_fast;

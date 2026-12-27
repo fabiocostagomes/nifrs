@@ -7,7 +7,7 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 - Uma evolução compatível pode acrescentar campos e novas rotas. A remoção de campos obrigatórios e as mudanças de tipo ou significado exigem uma nova versão da API ou um período de migração documentado. Antes da versão 1.0 do programa, este compromisso abrange os campos documentados na especificação. As tabelas SQLite internas podem mudar.
 - Usa `--json` na CLI. Os textos, o HTML e a disposição do terminal podem mudar. Os erros de argumentos HTTP podem vir em texto simples e os erros da aplicação incluem `error` em JSON.
 - No MCP, lê `result.isError` e o texto de `result.content`. As ferramentas `entity_indicators`, `data_sources_status` e `database_diagnostics` devolvem JSON no texto. A última executa o diagnóstico rápido. Usa `nifrs doctor --deep` na CLI para verificar todo o SQLite.
-- A validação VIES e as duas consultas individuais ao INE contactam serviços externos. As restantes consultas funcionam offline. A lista `watch` e o seu histórico estão disponíveis na CLI e, mediante opção explícita, na [sessão local de leitura](acompanhamento.md#histórico-privado-na-web) de `serve --watch`. A API pública e o MCP continuam sem acesso. Os dados importados voluntariamente para `*.indicators.sqlite` tornam-se consultáveis pela API e pelo MCP. Mantém o servidor em `127.0.0.1` se só quiseres acesso local. Os dossiês HTML e Markdown incluem apenas as séries e os prazos calculados a partir da base principal.
+- A validação VIES e as duas consultas individuais ao INE contactam serviços externos. As restantes consultas funcionam offline. A lista `watch` e o seu histórico estão disponíveis na CLI e, mediante opção explícita, na [sessão local](acompanhamento.md#histórico-privado-na-web) de `serve --watch` (leitura) ou `serve --watch-edit` (edição). A API pública e o MCP continuam sem acesso. Os dados importados voluntariamente para `*.indicators.sqlite` tornam-se consultáveis pela API e pelo MCP. Mantém o servidor em `127.0.0.1` se só quiseres acesso local. Os dossiês HTML e Markdown incluem apenas as séries e os prazos calculados a partir da base principal.
 
 ## Indicadores desde a v0.13.0
 
@@ -30,3 +30,9 @@ O JSON de `changes` conserva os campos anteriores e acrescenta `kind`. Os tipos 
 ## Avisos na v0.14.1
 
 `watch notify test --json` e `watch notify deliver --json` devolvem `sent` com um valor booleano. O primeiro envia um aviso de teste e o segundo só tenta entregar avisos pendentes elegíveis. Um valor falso com código de saída zero indica que nada estava pronto para entrega. Se o comando do sistema falhar, o processo termina com erro e mantém os avisos pendentes para nova tentativa. A sincronização de dados continua a sinalizar falhas de entrega em stderr sem invalidar os dados já registados.
+
+## Painel privado na v0.15.0
+
+A base principal mantém o esquema v11 e o histórico local mantém a versão 1. Ao guardar um mínimo, o nifrs cria no histórico uma tabela opcional e um gatilho SQLite que filtra a entrada de novos avisos na fila. A v0.14.1 pode continuar a usar o histórico. Para voltar a incluir todas as alterações nos avisos, guarda zero antes de recuares de versão.
+
+Os filtros e os resumos CSV e HTML pertencem ao painel local. Mantêm-se os formatos JSON da CLI, da API pública e do MCP. O modo `--watch` continua só de leitura. As operações de escrita exigem `--watch-edit`, a chave da sessão e a origem local respetiva.

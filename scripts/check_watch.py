@@ -18,12 +18,17 @@ from check_update import build
 NIF = "516010085"
 
 
-def check_http(cmd, expected, web):
+def check_http(cmd, expected, web, editing=False):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    flag = "--watch-edit" if editing else "--watch"
 
-    def request(url, code=200, **headers):
+    def request(url, code=200, body=None, **headers):
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
         try:
-            with opener.open(urllib.request.Request(url, headers=headers), timeout=10) as response:
+            with opener.open(urllib.request.Request(url, data=data, headers=headers), timeout=10) as response:
                 assert response.status == code
                 assert response.headers["Cache-Control"] == "no-store"
                 assert not response.headers.get("Access-Control-Allow-Origin")
@@ -33,11 +38,11 @@ def check_http(cmd, expected, web):
 
     with serve(cmd) as base:
         request(base + "/local/watch", 404)
-    result = subprocess.run([*cmd, "serve", "--port", "0", "--host", "0.0.0.0", "--watch"],
+    result = subprocess.run([*cmd, "serve", "--port", "0", "--host", "0.0.0.0", flag],
                             timeout=10, capture_output=True)
     assert result.returncode and b"loopback" in result.stderr
 
-    with subprocess.Popen([*cmd, "serve", "--port", "0", "--watch"],
+    with subprocess.Popen([*cmd, "serve", "--port", "0", flag],
                           stderr=subprocess.PIPE, text=True) as server:
         try:
             match = re.search(r"(http://127\.0\.0\.1:[0-9]+)/ui#watch=([a-f0-9]{64})",
@@ -57,15 +62,55 @@ def check_http(cmd, expected, web):
             request(url, 404, **auth, **{"Sec-Fetch-Site": "cross-site"})
             request(url + "?days=0", 400, **auth)
             request(url + "?nif=123456789", 400, **auth)
+            request(url + "?min_cents=-1", 400, **auth)
             request(base + "/api/v1/watch", 404, **auth)
             data = request(url + "?days=7&nif=" + NIF, Origin=base, **auth)
+            assert data["editable"] is editing
             assert data["summary"]["total"] == len(expected)
-            assert data["changes"] == expected
+            assert data["changes"] == expected[:200]
+            if len(expected) > 200:
+                page = request(url + "?offset=200", **auth)
+                assert page["changes"] == expected[200:]
+                assert page["summary"] == data["summary"] and page["series"] == data["series"]
             assert len(data["watched"]) == int(bool(expected))
             assert not request(url + "?nif=506811913", **auth)["changes"]
+            if len(expected) == 7:
+                scope = url + "?source=base&kind=contract_changed&min_cents="
+                filtered = request(scope + "9900", **auth)
+                assert filtered["amounts"] == [9900] and filtered["summary"]["total"] == 1
+                assert list(filtered["series"].values()) == [[1, 0, 0]]
+                assert not request(scope + "9901", **auth)["changes"]
+            add = dict(action="add", nif=NIF)
+            if editing:
+                request(url, 404, add, Origin=base)
+                request(url, 404, add, **auth)
+                request(url, 404, add, Origin="https://example.org", **auth)
+                request(url, 404, add, Origin=base, Host="example.org", **auth)
+                request(url, 404, add, Origin=base, **auth, **{"Sec-Fetch-Site": "cross-site"})
+                assert not request(url, **auth)["watched"]
+
+                def post(payload, code=200):
+                    return request(url, code, payload, Origin=base, **auth)
+
+                post(dict(action="notifications", mode="test"), 400)
+                post(dict(action="add", nif="123456789"), 400)
+                post(dict(action="add", nif="506811913"), 404)
+                post(dict(action="add", nif="5" * 2048), 413)
+                assert post(add)["added"] and not post(add)["added"]
+                since = request(url, **auth)["watched"][0]["since"]
+                remove = dict(action="remove", nif=NIF, since=since)
+                assert post(remove)["removed"] and post(add)["added"]
+                assert not post(remove)["removed"]
+                assert post(dict(action="threshold", nif=NIF, cents=1234))["saved"]
+                state = request(url, **auth)
+                assert state["thresholds"] == {NIF: 1234}
+                assert post(dict(remove, since=state["watched"][0]["since"]))["removed"]
+                assert request(url, **auth)["thresholds"] == {}
+            else:
+                request(url, 405, add, Origin=base, **auth)
             if web:
                 subprocess.run(["node", Path(__file__).with_name("check_watch_web.cjs")],
-                               input=json.dumps(dict(base=base, token=token, count=len(expected))),
+                               input=json.dumps(dict(base=base, token=token, count=len(expected), editing=editing)),
                                text=True, timeout=60, check=True)
         finally:
             server.terminate()
@@ -176,6 +221,21 @@ def check(binary, root, previous, web):
         assert len(notices.read_text().splitlines()) == 2 and "2" in notices.read_text().splitlines()[1]
     assert cli("watch", "notify", "off")["mode"] == "off"
     assert cli("watch", "remove", NIF)["removed"] and not cli("changes", "--days", "36500")
+    assert cli("watch", "add", NIF)["added"]
+    with closing(sqlite3.connect(history)) as conn:
+        conn.executescript("""
+            UPDATE watched SET name='=1+1 <teste> "A"';
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<201)
+            INSERT INTO changes(nif,source,item,detected_at,current)
+            SELECT '516010085','prr',i,strftime('%Y-%m-%dT%H:%M:%SZ','now'),
+                '[{"contratado":10}]' FROM n;
+        """)
+    records = cli("changes", "--limit", "201")
+    assert len(records) == 201
+    check_http(cmd, records, web)
+    assert cli("watch", "remove", NIF)["removed"]
+    check_http(cmd, [], web, editing=True)
+    assert not cli("watch", "list") and cli("watch", "notify") == {"mode": "off"}
     print("OK · contratos, indicadores, resumo, avisos e acesso privado em loopback")
 
 

@@ -1,11 +1,13 @@
 """Mede o acompanhamento em bases temporárias com uma alteração por entidade."""
 import argparse
 import json
+import re
 import sqlite3
 import statistics
 import subprocess
 import tempfile
 import time
+import urllib.request
 from contextlib import closing
 from pathlib import Path
 
@@ -40,7 +42,37 @@ def fixture(binary, root, size):
     return cmd, db, history
 
 
-def measure(binary, root, size, runs):
+def measure_panel(binary, db, size, runs):
+    """Inclui a transferência HTTP local, excluindo o arranque e a análise do JSON."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with subprocess.Popen([binary, "--db", db, "serve", "--port", "0", "--watch"],
+                          stderr=subprocess.PIPE, text=True) as server:
+        try:
+            match = re.search(r"(http://127\.0\.0\.1:[0-9]+)/ui#watch=([a-f0-9]{64})",
+                              server.stderr.readline())
+            if not match:
+                raise RuntimeError("Não foi possível iniciar o painel local")
+            base, token = match.groups()
+            request = urllib.request.Request(base + "/local/watch?days=7",
+                                             headers={"Authorization": "Bearer " + token})
+            samples = []
+            for i in range(runs + 1):
+                start = time.perf_counter_ns()
+                with opener.open(request, timeout=60) as response:
+                    body = response.read()
+                elapsed = (time.perf_counter_ns() - start) / 1e6
+                report = json.loads(body)
+                if (report["summary"]["total"] != size or len(report["watched"]) != size
+                        or len(report["changes"]) != min(200, size)):
+                    raise ValueError("Contagem incorreta no painel")
+                if i:
+                    samples.append(elapsed)
+            return samples
+        finally:
+            server.terminate()
+
+
+def measure(binary, root, size, runs, panel=False):
     cmd, db, history = fixture(binary, root, size)
     timings = {"new_edition": [], "same_edition": [], "summary": []}
     for i in range(runs + 1):
@@ -63,6 +95,8 @@ def measure(binary, root, size, runs):
                 raise ValueError("Contagem de alterações incorreta")
             if i:
                 timings[key].append(elapsed)
+    if panel:
+        timings["panel"] = measure_panel(binary, db, size, runs)
     return {key: dict(median_ms=statistics.median(samples), samples_ms=samples)
             for key, samples in timings.items()}
 
@@ -70,6 +104,7 @@ def measure(binary, root, size, runs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", default="target/release/nifrs")
+    parser.add_argument("--panel", action="store_true", help="Medir também a primeira página do histórico por HTTP local")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--sizes", type=int, nargs="+", default=[100, 1000, 10000])
     args = parser.parse_args()
@@ -78,7 +113,7 @@ def main():
     results = {}
     for size in args.sizes:
         with tempfile.TemporaryDirectory() as tmp:
-            results[size] = measure(args.binary, Path(tmp), size, args.runs)
+            results[size] = measure(args.binary, Path(tmp), size, args.runs, args.panel)
     version = subprocess.check_output([args.binary, "--version"], text=True).strip()
     print(json.dumps(dict(version=version, runs=args.runs, results=results), indent=2))
 

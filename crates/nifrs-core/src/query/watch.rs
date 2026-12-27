@@ -72,6 +72,32 @@ const KIND: &str = "CASE
     WHEN source IN ('acss','cordis','ted') THEN 'indicator_changed'
     WHEN previous IS NULL THEN 'added' ELSE 'changed' END";
 
+/// Filtros do painel local. Zero inclui também registos sem valor monetário.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct WatchFilter {
+    pub nif: Option<String>,
+    pub source: Option<String>,
+    pub kind: Option<String>,
+    pub min_cents: Option<u64>,
+    pub days: Option<u32>,
+    pub offset: Option<usize>,
+}
+
+pub const MAX_WATCH_CENTS: u64 = 9_007_199_254_740_991;
+
+// O montante de referência é o maior valor atual entre as linhas da mesma
+// chave. Nunca somar parcelas pagas a um total aprovado ou contratado.
+const AMOUNT_CENTS: &str = "(SELECT max(CAST(round(100 * CASE source
+    WHEN 'base' THEN coalesce(j.value->>'preco_final',j.value->>'preco')
+    WHEN 'base_modificacoes' THEN j.value->>'preco'
+    WHEN 'prr' THEN coalesce(j.value->>'contratado',j.value->>'pago')
+    WHEN 'pt2030' THEN coalesce(j.value->>'aprovado',j.value->>'executado',j.value->>'pago')
+    WHEN 'pt2020' THEN coalesce(j.value->>'aprovado_operacao',j.value->>'executado_operacao')
+    WHEN 'eu_fts' THEN coalesce(j.value->>'contratado',j.value->>'consumido')
+    WHEN 'igf' THEN j.value->>'valor'
+    WHEN 'beneficios_fiscais' THEN j.value->>'valor'
+    END) AS INTEGER)) FROM json_each(current) j)";
+
 fn since(days: u32) -> Result<String> {
     if !(1..=36500).contains(&days) {
         return Err(NifrsError::Other("Usa 1 a 36500 dias".into()));
@@ -284,6 +310,14 @@ impl WatchList {
             != 0)
     }
 
+    /// Evita apagar uma subscrição substituída desde a abertura do painel.
+    pub fn remove_if_unchanged(&self, raw: &str, since: &str) -> Result<bool> {
+        Ok(self.0.execute(
+            "DELETE FROM watched WHERE nif=?1 AND since=?2",
+            params![normalize(raw)?, since],
+        )? != 0)
+    }
+
     pub fn add(&mut self, db: &Database, raw: &str) -> Result<bool> {
         let id = normalize(raw)?;
         let tx = self
@@ -291,9 +325,8 @@ impl WatchList {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let _read = db.read_snapshot()?;
         check_schema(db)?;
-        let name = entity_name(db, &id)?
-            .ok_or_else(|| NifrsError::Other("NIF ausente da base atual".into()))?;
-        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+        let name = entity_name(db, &id)?.ok_or(NifrsError::EntityNotFound)?;
+        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true);
         let added = tx.execute(
             "INSERT OR IGNORE INTO watched(nif,name,since) VALUES(?1,?2,?3)",
             params![id, name, now],
@@ -387,17 +420,146 @@ impl WatchList {
         })
     }
 
-    /// Lista, totais e detalhe usam a mesma transação e o mesmo instante de corte.
-    pub fn history(&self, raw: Option<&str>, days: u32, limit: usize) -> Result<Value> {
+    /// Uma preferência opcional por entidade. O histórico v1 continua legível
+    /// pelos executáveis anteriores e mantém os avisos que já estavam em fila.
+    pub fn set_threshold(&mut self, raw: &str, cents: u64) -> Result<bool> {
+        let nif = normalize(raw)?;
+        if cents > MAX_WATCH_CENTS {
+            return Err(NifrsError::Other("Montante demasiado elevado".into()));
+        }
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM watched WHERE nif=?1)",
+            [&nif],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Ok(false);
+        }
+        tx.execute_batch(&format!(
+            "CREATE TABLE IF NOT EXISTS watch_thresholds(
+                nif TEXT PRIMARY KEY REFERENCES watched ON DELETE CASCADE,
+                cents INTEGER NOT NULL CHECK(cents>0)
+             );
+             CREATE TRIGGER IF NOT EXISTS apply_watch_threshold AFTER INSERT ON notification_queue
+             WHEN EXISTS(SELECT 1 FROM changes JOIN watch_thresholds USING(nif)
+                WHERE id=NEW.change_id AND coalesce({AMOUNT_CENTS},0)<cents)
+             BEGIN DELETE FROM notification_queue WHERE change_id=NEW.change_id; END;"
+        ))?;
+        if cents == 0 {
+            tx.execute("DELETE FROM watch_thresholds WHERE nif=?1", [nif])?;
+        } else {
+            tx.execute(
+                "INSERT INTO watch_thresholds VALUES(?1,?2)
+                ON CONFLICT(nif) DO UPDATE SET cents=excluded.cents",
+                params![nif, cents],
+            )?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    fn has_table(&self, name: &str) -> Result<bool> {
+        Ok(self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?1)",
+            [name],
+            |r| r.get(0),
+        )?)
+    }
+
+    fn thresholds(&self) -> Result<BTreeMap<String, u64>> {
+        if !self.has_table("watch_thresholds")? {
+            return Ok(BTreeMap::new());
+        }
+        let mut stmt = self.0.prepare("SELECT nif,cents FROM watch_thresholds")?;
+        Ok(stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// O resumo, a série e a página de detalhe partilham a mesma leitura.
+    /// Só se descodificam os valores anteriores e atuais da página pedida.
+    pub fn dashboard(&self, filter: &WatchFilter, limit: usize) -> Result<Value> {
+        let days = filter.days.unwrap_or(7);
         let cutoff = since(days)?;
+        let id = filter.nif.as_deref().map(normalize).transpose()?;
+        let minimum = filter.min_cents.unwrap_or_default();
+        let offset = filter.offset.unwrap_or_default();
+        if minimum > MAX_WATCH_CENTS || !(1..=10000).contains(&limit) {
+            return Err(NifrsError::Other("Montante ou limite inválido".into()));
+        }
         let tx = self.0.unchecked_transaction()?;
-        let history = serde_json::json!({
-            "watched":self.list()?,
-            "summary":self.summary_since(raw,days,&cutoff)?,
-            "changes":self.changes_since(raw,&cutoff,limit)?,
+        let watched = self.list()?;
+        let names = watched
+            .iter()
+            .map(|w| (w.nif.as_str(), w.name.as_str()))
+            .collect::<BTreeMap<_, _>>();
+        let mut totals = BTreeMap::new();
+        let mut series = BTreeMap::<String, [usize; 3]>::new();
+        let mut changes = Vec::new();
+        let mut amounts = Vec::new();
+        let mut total = 0;
+        {
+            let mut query = tx.prepare(&format!(
+                "SELECT nif,source,item,detected_at,snapshot,previous,current,
+                {KIND} AS event_kind,{AMOUNT_CENTS} AS amount_cents
+                FROM changes WHERE (?1 IS NULL OR nif=?1) AND detected_at>=?2
+                AND (?3 IS NULL OR source=?3) AND (?4 IS NULL OR event_kind=?4)
+                AND (?5=0 OR amount_cents>=?5) ORDER BY id DESC"
+            ))?;
+            let mut rows = query.query(params![id, cutoff, filter.source, filter.kind, minimum])?;
+            while let Some(row) = rows.next()? {
+                let source: String = row.get(1)?;
+                let category = match source.as_str() {
+                    "base" | "base_modificacoes" => 0,
+                    "prr" | "pt2030" | "pt2020" | "eu_fts" | "igf" => 1,
+                    _ => 2,
+                };
+                let date: String = row.get(3)?;
+                series.entry(date.chars().take(10).collect()).or_default()[category] += 1;
+                let key = (row.get::<_, String>(0)?, source, row.get::<_, String>(7)?);
+                *totals.entry(key).or_insert(0usize) += 1;
+                if total >= offset && changes.len() < limit {
+                    changes.push(read_change(row)?);
+                    amounts.push(row.get::<_, Option<i64>>(8)?);
+                }
+                total += 1;
+            }
+        }
+        let groups = totals
+            .into_iter()
+            .map(|((nif, source, kind), count)| ChangeGroup {
+                name: names.get(nif.as_str()).copied().unwrap_or_default().into(),
+                nif,
+                source,
+                kind,
+                count,
+            })
+            .collect();
+        let mode = if self.has_table("notification_settings")? {
+            self.notification_mode()?
+        } else {
+            "off".into()
+        };
+        let result = serde_json::json!({
+            "watched":watched, "summary":WatchSummary{days,total,groups},
+            "series":series, "changes":changes, "amounts":amounts, "offset":offset,
+            "thresholds":self.thresholds()?, "mode":mode
         });
         tx.commit()?;
-        Ok(history)
+        Ok(result)
+    }
+
+    pub fn history(&self, raw: Option<&str>, days: u32, limit: usize) -> Result<Value> {
+        self.dashboard(
+            &WatchFilter {
+                nif: raw.map(str::to_owned),
+                days: Some(days),
+                ..Default::default()
+            },
+            limit,
+        )
     }
 
     pub fn changes(&self, raw: Option<&str>, days: u32, limit: usize) -> Result<Vec<Change>> {
@@ -416,23 +578,27 @@ impl WatchList {
         let mut rows = query.query(params![id, cutoff, limit])?;
         let mut out = Vec::new();
         while let Some(r) = rows.next()? {
-            out.push(Change {
-                kind: r.get(7)?,
-                nif: r.get(0)?,
-                source: r.get(1)?,
-                key: r.get(2)?,
-                detected_at: r.get(3)?,
-                snapshot: r.get(4)?,
-                previous: r
-                    .get::<_, Option<String>>(5)?
-                    .as_deref()
-                    .map(serde_json::from_str)
-                    .transpose()?,
-                current: serde_json::from_str(&r.get::<_, String>(6)?)?,
-            });
+            out.push(read_change(r)?);
         }
         Ok(out)
     }
+}
+
+fn read_change(r: &rusqlite::Row<'_>) -> Result<Change> {
+    Ok(Change {
+        kind: r.get(7)?,
+        nif: r.get(0)?,
+        source: r.get(1)?,
+        key: r.get(2)?,
+        detected_at: r.get(3)?,
+        snapshot: r.get(4)?,
+        previous: r
+            .get::<_, Option<String>>(5)?
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?,
+        current: serde_json::from_str(&r.get::<_, String>(6)?)?,
+    })
 }
 
 fn entity_name(db: &Database, id: &str) -> Result<Option<String>> {
@@ -882,5 +1048,101 @@ mod tests {
         assert_eq!(list.summary(None, 7).unwrap().total, 501);
         drop(list);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn thresholds_do_not_remove_history_or_rewrite_an_existing_queue() {
+        let db = fixture();
+        let mut list = WatchList::open(Path::new(":memory:")).unwrap();
+        list.add(&db, ID).unwrap();
+        list.set_notifications("on").unwrap();
+        assert!(!list.set_threshold("516010085", 500).unwrap());
+        assert!(list.set_threshold(ID, 1234).unwrap());
+        let next = |day, amount: f64| {
+            db.conn
+                .execute_batch(&format!(
+                    "UPDATE meta SET value='2026-01-0{day}T10:00:00Z' WHERE key='built_at';
+                UPDATE base_contratos SET preco_contratual={amount};
+                UPDATE entidades SET nome_principal='A{day}';"
+                ))
+                .unwrap();
+        };
+        next(2, 12.33);
+        assert_eq!(list.sync(&db).unwrap(), 2);
+        assert!(!list.deliver_pending(|_, _| panic!()).unwrap());
+        next(3, 12.34);
+        assert_eq!(list.sync(&db).unwrap(), 2);
+        list.set_threshold(ID, 9999).unwrap();
+        assert!(
+            list.deliver_pending(|n, e| {
+                assert_eq!((n, e), (1, 1));
+                Ok(())
+            })
+            .unwrap()
+        );
+        let filter = WatchFilter {
+            source: Some("base".into()),
+            kind: Some("contract_changed".into()),
+            min_cents: Some(1234),
+            ..Default::default()
+        };
+        let result = list.dashboard(&filter, 1).unwrap();
+        assert_eq!(result["summary"]["total"], 1);
+        assert_eq!(result["amounts"][0], 1234);
+        assert_eq!(result["thresholds"][ID], 9999);
+        assert_eq!(list.summary(None, 7).unwrap().total, 4);
+        list.set_threshold(ID, 0).unwrap();
+        next(4, 1.0);
+        list.sync(&db).unwrap();
+        assert!(
+            list.deliver_pending(|n, _| {
+                assert_eq!(n, 2);
+                Ok(())
+            })
+            .unwrap()
+        );
+        list.set_threshold(ID, 2000).unwrap();
+        list.remove(ID).unwrap();
+        assert!(list.thresholds().unwrap().is_empty());
+    }
+
+    #[test]
+    fn dashboard_filters_the_whole_period_before_pagination() {
+        let mut list = WatchList::open(Path::new(":memory:")).unwrap();
+        list.add(&fixture(), ID).unwrap();
+        list.0
+            .execute_batch(
+                r#"
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<205)
+            INSERT INTO changes(nif,source,item,detected_at,current)
+            SELECT '506811913','prr',i,strftime('%Y-%m-%dT%H:%M:%SZ','now'),
+                 '[{"contratado":140,"pago":20},{"contratado":300,"pago":200}]' FROM n;
+            INSERT INTO changes(nif,source,item,detected_at,current)
+            VALUES('506811913','acss','X',strftime('%Y-%m-%dT%H:%M:%SZ','now'),'[{"atos":90000}]');
+        "#,
+            )
+            .unwrap();
+        let mut filter = WatchFilter {
+            min_cents: Some(30000),
+            offset: Some(200),
+            ..Default::default()
+        };
+        let page = list.dashboard(&filter, 200).unwrap();
+        assert_eq!(page["summary"]["total"], 205);
+        assert_eq!(page["changes"].as_array().unwrap().len(), 5);
+        assert_eq!(page["changes"][0]["key"], "5");
+        assert_eq!(
+            page["series"]
+                .as_object()
+                .unwrap()
+                .values()
+                .map(|row| row[1].as_u64().unwrap())
+                .sum::<u64>(),
+            205
+        );
+        filter.min_cents = Some(30001);
+        assert_eq!(list.dashboard(&filter, 200).unwrap()["summary"]["total"], 0);
+        filter.min_cents = None;
+        filter.source = Some("acss".to_owned());
+        assert_eq!(list.dashboard(&filter, 200).unwrap()["summary"]["total"], 1);
     }
 }

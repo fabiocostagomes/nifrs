@@ -2,6 +2,13 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.15.0] — 2026-12-27
+
+- O [painel privado](docs/acompanhamento.md#histórico-privado-na-web) de `nifrs serve --watch` apresenta gráficos por data de deteção e fonte. Os filtros de entidade, período, fonte, tipo e montante aplicam-se ao histórico completo, com detalhe em páginas de 200 alterações.
+- `nifrs serve --watch-edit` permite adicionar e remover entidades, sincronizar a lista e configurar avisos no navegador. A consulta habitual continua só de leitura.
+- Cada entidade pode ter um mínimo para novos avisos. As restantes alterações continuam no histórico. Mantêm-se a base pública v11 e os históricos locais existentes.
+- O resumo filtrado pode ser guardado em CSV ou HTML. Os testes em Chrome verificam os dois modos, as exportações e a confirmação de remoção.
+
 ## [0.14.1] — 2026-12-27
 
 - `nifrs watch notify deliver` entrega avisos pendentes sem abrir a base principal. O [temporizador local opcional](docs/acompanhamento.md#entregar-avisos-sem-atualizar-a-base) verifica a fila todos os dias às 09h UTC. Assim, um resumo de domingo pode ser entregue na segunda-feira, mesmo com atualizações semanais ou mensais.

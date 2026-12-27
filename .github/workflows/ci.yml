@@ -45,4 +45,4 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/nifrs-web/node_modules" python3 -B scripts/check_watch.py target/debug/nifrs --web
 
       - name: Verificar contagens e idempotência do acompanhamento
-        run: python3 -B scripts/benchmark_watch.py --binary target/debug/nifrs --runs 1 --sizes 100
+        run: python3 -B scripts/benchmark_watch.py --binary target/debug/nifrs --panel --runs 1 --sizes 100
