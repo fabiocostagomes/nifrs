@@ -9,7 +9,7 @@ use rusqlite::{Connection, Statement, params};
 use zip::ZipArchive;
 
 use crate::error::{NifrsError, Result};
-use crate::ingest::common::{IngestStats, prepare_entity_stmts, upsert_entity};
+use crate::ingest::common::{EntityUpsertCache, IngestStats};
 use crate::nif::{NifParseOutcome, clean_entity_name, normalize_header, parse_collective_nif};
 
 const CORRECAO_ART92_CATEGORIA: &str = "Correção Art.º 92.º CIRC";
@@ -83,7 +83,7 @@ pub fn ingest_at_beneficios_xlsx(
 
     let tx = conn.transaction()?;
     {
-        let (mut stmt_ent, mut stmt_name) = prepare_entity_stmts(&tx)?;
+        let mut entity_cache = EntityUpsertCache::new(&tx)?;
         let mut stmt_tipo = tx.prepare(
             r#"
             INSERT INTO beneficios_fiscais_tipos (imposto, sub_imposto, categoria, beneficio)
@@ -115,8 +115,7 @@ pub fn ingest_at_beneficios_xlsx(
                 &mut tipo_cache,
                 &mut stmt_tipo,
                 &mut stmt_bf,
-                &mut stmt_ent,
-                &mut stmt_name,
+                &mut entity_cache,
                 &mut stats,
             )?;
         }
@@ -326,8 +325,7 @@ fn ingest_sheet_stream<R: Read>(
     tipo_cache: &mut HashMap<TipoKey, i64>,
     stmt_tipo: &mut Statement<'_>,
     stmt_bf: &mut Statement<'_>,
-    stmt_ent: &mut Statement<'_>,
-    stmt_name: &mut Statement<'_>,
+    entity_cache: &mut EntityUpsertCache<'_>,
     stats: &mut IngestStats,
 ) -> Result<()> {
     let mut reader = Reader::from_reader(BufReader::with_capacity(128 * 1024, entry));
@@ -454,8 +452,7 @@ fn ingest_sheet_stream<R: Read>(
                                     tipo_cache,
                                     stmt_tipo,
                                     stmt_bf,
-                                    stmt_ent,
-                                    stmt_name,
+                                    entity_cache,
                                     stats,
                                 )?;
                                 layout = Some(built);
@@ -498,8 +495,7 @@ fn ingest_sheet_stream<R: Read>(
                             tipo_cache,
                             stmt_tipo,
                             stmt_bf,
-                            stmt_ent,
-                            stmt_name,
+                            entity_cache,
                             stats,
                         )?;
                     }
@@ -669,8 +665,7 @@ fn process_data_row(
     tipo_cache: &mut HashMap<TipoKey, i64>,
     stmt_tipo: &mut Statement<'_>,
     stmt_bf: &mut Statement<'_>,
-    stmt_ent: &mut Statement<'_>,
-    stmt_name: &mut Statement<'_>,
+    entity_cache: &mut EntityUpsertCache<'_>,
     stats: &mut IngestStats,
 ) -> Result<()> {
     let raw_nif = row
@@ -682,9 +677,12 @@ fn process_data_row(
         return Ok(());
     }
 
-    // Ignora linhas de rodapé ("Total", "Total Geral", "TOTAL")
-    let lower_nif = raw_nif.to_lowercase();
-    if lower_nif.starts_with("total") {
+    // Ignora linhas de rodapé ("Total", "Total Geral", "TOTAL") sem alocar String
+    if raw_nif
+        .as_bytes()
+        .get(..5)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"total"))
+    {
         return Ok(());
     }
 
@@ -765,15 +763,7 @@ fn process_data_row(
 
     if inserted_any {
         let cleaned_name = clean_entity_name(&repair_cp1252_utf8_mojibake(raw_name));
-        upsert_entity(
-            stmt_ent,
-            stmt_name,
-            &nif,
-            kind,
-            &cleaned_name,
-            "at_beneficios_fiscais",
-            35,
-        )?;
+        entity_cache.upsert_clean(&nif, kind, &cleaned_name, "at_beneficios_fiscais", 35)?;
     }
 
     Ok(())

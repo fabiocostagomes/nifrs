@@ -4,8 +4,8 @@ use rusqlite::{Connection, params};
 
 use crate::error::{NifrsError, Result};
 use crate::ingest::common::{
-    IngestStats, build_header_map, cell_to_opt_date, cell_to_opt_f64, cell_to_opt_string, col_idx,
-    prepare_entity_stmts, read_first_xlsx_sheet, upsert_entity,
+    EntityUpsertCache, IngestStats, build_header_map, cell_to_opt_date, cell_to_opt_f64,
+    cell_to_opt_string, col_idx, read_first_xlsx_sheet,
 };
 use crate::nif::{NifParseOutcome, clean_entity_name, parse_collective_nif};
 
@@ -89,7 +89,7 @@ pub fn ingest_prr_entidades(conn: &mut Connection, path: &Path) -> Result<Ingest
     let mut stats = IngestStats::default();
     let tx = conn.transaction()?;
     {
-        let (mut stmt_ent, mut stmt_name) = prepare_entity_stmts(&tx)?;
+        let mut entity_cache = EntityUpsertCache::new(&tx)?;
         let mut stmt = tx.prepare(
             r#"
             INSERT INTO prr_entidades (
@@ -123,7 +123,7 @@ pub fn ingest_prr_entidades(conn: &mut Connection, path: &Path) -> Result<Ingest
                         cell_to_opt_f64(row, i_contr),
                         cell_to_opt_f64(row, i_pago),
                     ])?;
-                    upsert_entity(&mut stmt_ent, &mut stmt_name, &nif, kind, &ds, "prr", 20)?;
+                    entity_cache.upsert_clean(&nif, kind, &ds, "prr", 20)?;
                     stats.rows_kept += 1;
                 }
                 NifParseOutcome::FilteredPersonal => stats.rows_filtered_rgpd += 1,
@@ -174,7 +174,7 @@ pub fn ingest_prr_contratualizacao(conn: &mut Connection, path: &Path) -> Result
     let mut stats = IngestStats::default();
     let tx = conn.transaction()?;
     {
-        let (mut stmt_ent, mut stmt_name) = prepare_entity_stmts(&tx)?;
+        let mut entity_cache = EntityUpsertCache::new(&tx)?;
         let mut stmt = tx.prepare(
             r#"
             INSERT INTO prr_contratualizacao (
@@ -207,15 +207,7 @@ pub fn ingest_prr_contratualizacao(conn: &mut Connection, path: &Path) -> Result
                         cell_to_opt_f64(row, i_vp),
                         cell_to_opt_string(row, i_est),
                     ])?;
-                    upsert_entity(
-                        &mut stmt_ent,
-                        &mut stmt_name,
-                        &nif,
-                        kind,
-                        &ent,
-                        "prr_contr",
-                        22,
-                    )?;
+                    entity_cache.upsert_clean(&nif, kind, &ent, "prr_contr", 22)?;
                     stats.rows_kept += 1;
                 }
                 NifParseOutcome::FilteredPersonal => stats.rows_filtered_rgpd += 1,

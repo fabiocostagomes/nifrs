@@ -32,7 +32,10 @@ use crate::catalog::{
 use crate::error::Result;
 use crate::http::{DadosGovClient, RemoteMetadata, sha256_file};
 use crate::ingest::common::{IngestStats, record_source_sync};
-use crate::schema::{compact_database, finalize_canonical_and_fts, init_schema};
+use crate::schema::{
+    compact_database, configure_bulk_load_pragmas, create_indexes, finalize_canonical_and_fts,
+    init_tables,
+};
 
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
@@ -185,7 +188,8 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
     let _ = fs::remove_file(tmp_db.with_extension("tmp-shm"));
 
     let mut conn = Connection::open(&tmp_db)?;
-    init_schema(&conn)?;
+    configure_bulk_load_pragmas(&conn)?;
+    init_tables(&conn)?;
 
     let mut total_kept = 0u64;
     let mut total_rgpd = 0u64;
@@ -285,6 +289,9 @@ pub fn build_database(opts: &BuildOptions) -> Result<BuildReport> {
 
     eprintln!("==> A consolidar entidades canónicas e índice FTS5...");
     let total_entities = finalize_canonical_and_fts(&conn)?;
+
+    eprintln!("==> A criar índices secundários SQLite em lote...");
+    create_indexes(&conn)?;
 
     let built_at = Utc::now().to_rfc3339();
     conn.execute(

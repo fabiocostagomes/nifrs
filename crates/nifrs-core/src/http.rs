@@ -1,8 +1,9 @@
-use std::fs::{self, File};
-use std::io::{Read, Write};
-use std::path::Path;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::blocking::Client;
 use reqwest::tls::Version;
@@ -10,6 +11,98 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::error::{NifrsError, Result};
+
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Devolve o diretório pai de `path` (ou `"."` se `path` for um nome relativo sem pai).
+pub(crate) fn parent_dir_or_dot(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+/// Gera um nome de ficheiro temporário oculto exclusivo em `dir`.
+pub(crate) fn next_unique_temp_path(dir: &Path, prefix: &str) -> PathBuf {
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+    dir.join(format!(".{prefix}.{pid}.{nanos}.{seq}.tmp"))
+}
+
+/// Guarda RAII que elimina automaticamente um ficheiro temporário caso não seja persistido.
+pub(crate) struct TempFileGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl TempFileGuard {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Promove o ficheiro temporário para `dest` via `fs::rename`.
+    /// Se `rename` falhar, o ficheiro temporário é removido automaticamente no `Drop`.
+    pub(crate) fn persist_to(mut self, dest: &Path) -> io::Result<()> {
+        fs::rename(&self.path, dest)?;
+        self.armed = false;
+        Ok(())
+    }
+
+    /// Tenta promover o ficheiro temporário para `dest`; se falhar, desativa a remoção
+    /// automática no `Drop` para preservar a cópia em disco e devolve `(erro, caminho_preservado)`.
+    pub(crate) fn persist_or_keep(
+        mut self,
+        dest: &Path,
+    ) -> std::result::Result<(), (io::Error, PathBuf)> {
+        match fs::rename(&self.path, dest) {
+            Ok(()) => {
+                self.armed = false;
+                Ok(())
+            }
+            Err(err) => {
+                self.armed = false;
+                Err((err, self.path.clone()))
+            }
+        }
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Cria um ficheiro temporário exclusivo em `dir` com `create_new(true)` e limpeza automática.
+pub(crate) fn create_unique_temp_file(
+    dir: &Path,
+    prefix: &str,
+) -> io::Result<(File, TempFileGuard)> {
+    for _ in 0..64 {
+        let path = next_unique_temp_path(dir, prefix);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((file, TempFileGuard::new(path))),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        format!(
+            "Não foi possível criar ficheiro temporário exclusivo em {}",
+            dir.display()
+        ),
+    ))
+}
 
 /// Validadores HTTP leves devolvidos por `HEAD` para cache incremental.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -133,20 +226,19 @@ impl DadosGovClient {
 
     /// Descarrega um recurso em streaming para `dest`, calculando SHA-256 em paralelo.
     pub fn download_file(&self, url: &str, dest: &Path) -> Result<String> {
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp_path = dest.with_extension("download.tmp");
+        let parent = parent_dir_or_dot(dest);
+        fs::create_dir_all(parent)?;
         let mut last_err = None;
 
         for attempt in 0..self.max_retries {
-            match self.try_download_once(url, &tmp_path) {
+            let (tmp_file, guard) = create_unique_temp_file(parent, "nifrs-dl")?;
+            match self.try_download_once(url, tmp_file) {
                 Ok(hash) => {
-                    fs::rename(&tmp_path, dest)?;
+                    guard.persist_to(dest)?;
                     return Ok(hash);
                 }
                 Err(e) => {
-                    let _ = fs::remove_file(&tmp_path);
+                    drop(guard);
                     last_err = Some(e);
                     let wait = Duration::from_secs(2u64.saturating_pow(attempt as u32).min(16));
                     eprintln!(
@@ -166,11 +258,10 @@ impl DadosGovClient {
         Err(last_err.unwrap_or_else(|| NifrsError::Other(format!("Falha ao descarregar {url}"))))
     }
 
-    fn try_download_once(&self, url: &str, tmp_path: &Path) -> Result<String> {
+    fn try_download_once(&self, url: &str, mut out: File) -> Result<String> {
         let mut resp = self.client.get(url).send()?.error_for_status()?;
-        let mut out = File::create(tmp_path)?;
         let mut hasher = Sha256::new();
-        let mut buf = [0u8; 64 * 1024];
+        let mut buf = vec![0u8; 256 * 1024];
         let mut total_bytes = 0u64;
         loop {
             let n = resp.read(&mut buf)?;
@@ -195,7 +286,7 @@ impl DadosGovClient {
 pub fn sha256_file(path: &Path) -> Result<String> {
     let mut f = File::open(path)?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = vec![0u8; 256 * 1024];
     loop {
         let n = f.read(&mut buf)?;
         if n == 0 {
@@ -219,25 +310,54 @@ pub fn github_client() -> Result<Client> {
     Ok(client)
 }
 
-/// Descarrega de um cliente genérico (ex. GitHub Releases) para ficheiro temporário e devolve SHA-256.
-pub fn download_with_client(client: &Client, url: &str, dest: &Path) -> Result<String> {
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)?;
-    }
+/// Descarrega de um cliente genérico para um ficheiro temporário exclusivo em `dir`,
+/// impondo opcionalmente um teto `max_bytes` e devolvendo o guarda RAII, o SHA-256 e o total de bytes lidos.
+pub(crate) fn download_to_unique_temp(
+    client: &Client,
+    url: &str,
+    dir: &Path,
+    prefix: &str,
+    max_bytes: Option<u64>,
+) -> Result<(TempFileGuard, String, u64)> {
+    fs::create_dir_all(dir)?;
     let mut resp = client.get(url).send()?.error_for_status()?;
-    let tmp = dest.with_extension("download.tmp");
-    let mut file = File::create(&tmp)?;
+    let (mut file, guard) = create_unique_temp_file(dir, prefix)?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut total_bytes = 0u64;
     loop {
-        let n = resp.read(&mut buf)?;
+        let to_read = match max_bytes {
+            Some(limit) => limit
+                .saturating_sub(total_bytes)
+                .saturating_add(1)
+                .min(buf.len() as u64) as usize,
+            None => buf.len(),
+        };
+        let n = resp.read(&mut buf[..to_read])?;
         if n == 0 {
             break;
         }
+        let next_total = total_bytes.saturating_add(n as u64);
+        if let Some(limit) = max_bytes
+            && next_total > limit
+        {
+            return Err(NifrsError::Other(format!(
+                "Download excedeu o tamanho anunciado ({limit} bytes) para {url}"
+            )));
+        }
         file.write_all(&buf[..n])?;
         hasher.update(&buf[..n]);
+        total_bytes = next_total;
     }
     file.flush()?;
-    fs::rename(&tmp, dest)?;
-    Ok(hex::encode(hasher.finalize()))
+    drop(file);
+    Ok((guard, hex::encode(hasher.finalize()), total_bytes))
+}
+
+/// Descarrega de um cliente genérico (ex. GitHub Releases) para ficheiro temporário exclusivo e devolve SHA-256.
+pub fn download_with_client(client: &Client, url: &str, dest: &Path) -> Result<String> {
+    let parent = parent_dir_or_dot(dest);
+    let (guard, sha, _) = download_to_unique_temp(client, url, parent, "nifrs-dl", None)?;
+    guard.persist_to(dest)?;
+    Ok(sha)
 }

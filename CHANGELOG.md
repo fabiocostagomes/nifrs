@@ -2,6 +2,27 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [Por lançar]
+
+### Performance (`nifrs-core` + `nifrs-cli`)
+
+- **Motor de consultas BASE em passagem única (`nifrs-core::query::base_fast`):** consolida as 8–10 passagens SQL de `lookup_nif` e `entity_analytics` numa única leitura com somas compensadas (`KahanSum`), limiares CCP em aritmética decimal exata (`i128`), `BinaryHeap` limitado, `prepare_cached`, `PRAGMA mmap_size` e cache de `SchemaCaps` (`lookup_nif` de grandes entidades **5×–6,5×** mais rápido).
+- **Pesquisa, rankings e agregações:** pesquisa filtrada dirigida por fonte seletiva (`search --fonte startup` **152×** mais rápido), `LEFT JOIN entidades` diferido com fallback seguro para NIFs órfãos, `top bf` sem salto para `idx_bf_tipo` (**15×** mais rápido) e eliminação de trabalho duplicado em `compare_nifs` (**9,6×**) e `region_summary` (**8×**).
+- **Normalização e redação RGPD (`nif.rs`):** validação Mod 11 em stack (`[u8; 9]`), `clean_entity_name` em passagem única, caminho rápido ASCII em `fold_pt_text` (**7,6×**), `sanitize_cp1252_cow` e redação RGPD com suporte a espaços inseparáveis (`U+00A0`), espaços finos e travessões Unicode.
+- **Servidor HTTP (`nifrs serve`), TUI (`ratatui`) e perfil `release`:** compressão gzip (`tower-http`), cache `Bytes` zero-copy com *singleflight* cancel-safe e partilha de erros para `/api/v1/entities/{nif}` e `/analytics` (**-79%** de tráfego HTTP e revisitas em **~3 ms**), `render_entity_report` em `spawn_blocking`, redesenho sob procura na TUI (`0%` CPU em idle, `Arc<EntityProfile>` e debounce de 80 ms na navegação) e `[profile.release]` com `lto = "thin"`, `codegen-units = 1` e `strip = "symbols"` (binário **18 MB → 14 MB**).
+- **Esquema SQLite `v11` (100% retrocompatível com `v1`–`v10` via `SchemaCaps`):**
+  - Nova tabela materializada `base_nif_papel_ano_resumo WITHOUT ROWID` com rollup `ano = 0` reconstruído atomicamente via `SAVEPOINT`: rankings `top base` passam de segundos para **~5 ms** (**568×–888×** face ao baseline).
+  - `entidade_nomes WITHOUT ROWID` (eliminando `idx_entidade_nomes_nif`), remoção de `idx_bf_tipo`, índices cobridores em `pt2020_beneficiarios` e `base_anuncios` (`top base-anuncios` **28×** mais rápido) e omissão de `base_contrato_partes.designacao`, poupando **109 MB (-6,0%)** na base compacta.
+- **Pipeline de ingestão (`nifrs build`) e empacotamento (`create_bundle` / `nifrs update`):**
+  - Carga em massa com `PRAGMA journal_mode = MEMORY` + criação diferida dos índices secundários, desserializadores JSON tipados sem `serde_json::Value` nos contratos BASE, `EntityUpsertCache` com limite de memória e `finalize_canonical_and_fts` em passagem agrupada (**3,8×** mais rápido no pipeline de ingestão; `base_contratos` **6,5×**).
+  - Compressão Zstd multi-thread (`zstdmt`) e cálculo SHA-256 em passagem única (`create_bundle` a **~60 MB/s**), ficheiros temporários exclusivos (`create_new`) com limpeza RAII, publicação serializada e reversível de `(nifrs.sqlite.zst, manifest.json)` e limites estritos de tamanho no download e na descompressão.
+
+### Notas de compatibilidade e alterações semânticas
+
+- **Deduplicação de partes BASE:** contratos com o mesmo `(id_contrato, nif, papel)` repetido deixam de ser somados duas vezes nos totais e `num_adjudicatarios` utiliza `COUNT(DISTINCT nif)`.
+- **Desempate determinístico de nomes (`nome ASC`):** em reconstruções integrais para `v11`, empates exatos de prioridade e comprimento em `nome_principal` desempatam alfabeticamente (e `nomes_alternativos` usa ordenação determinística por `MIN(prioridade), length(nome), nome`), alterando a escolha de empates face à ordem física `rowid` da `v10`.
+- **`base_contrato_partes.designacao`:** mantida a `NULL` em novas bases `v11` (nunca era lida internamente; as designações continuam integralmente disponíveis em `entidades` e `entidade_nomes`).
+
 ## [0.10.0] — 2026-12-27
 
 ### Pesquisa por CAE e dados do INE

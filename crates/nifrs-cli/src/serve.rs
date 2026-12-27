@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
@@ -25,7 +26,8 @@ use nifrs_core::report::{ReportFormat, render_entity_report};
 use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
+use tower_http::compression::CompressionLayer;
 use tower_http::cors::CorsLayer;
 
 const VIES_CACHE_TTL_DEFINITIVE: Duration = Duration::from_secs(3600);
@@ -33,7 +35,7 @@ const VIES_CACHE_TTL_UNAVAILABLE: Duration = Duration::from_secs(60);
 const VIES_CACHE_MAX_ENTRIES: usize = 512;
 const DB_POOL_MAX_IDLE: usize = 8;
 const RESPONSE_CACHE_TTL: Duration = Duration::from_secs(300);
-const RESPONSE_CACHE_MAX_ENTRIES: usize = 128;
+const RESPONSE_CACHE_MAX_ENTRIES: usize = 256;
 
 /// Impressão digital leve do ficheiro SQLite para invalidar automaticamente ligações e cache
 /// quando `nifrs update` ou `nifrs build` substitui a base de dados em disco.
@@ -154,6 +156,14 @@ impl Drop for PooledDb {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum CacheKey {
     Status,
+    Entity {
+        nif: String,
+        limit: usize,
+    },
+    EntityAnalytics {
+        nif: String,
+        top: usize,
+    },
     SectorsList {
         limit: usize,
     },
@@ -181,13 +191,46 @@ enum CacheKey {
     },
 }
 
-struct ResponseCacheInner {
-    fingerprint: Option<DbFingerprint>,
-    entries: HashMap<CacheKey, (Instant, Arc<str>)>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum InflightOutcome {
+    Ok(Bytes),
+    NotFound,
+    Err(StatusCode, String),
 }
 
-/// Cache em memória para respostas JSON agregadas (`status`, `sectors`, `regions`, `rankings`),
-/// invalidada automaticamente quando o ficheiro SQLite muda ou expira o TTL.
+struct ResponseCacheInner {
+    fingerprint: Option<DbFingerprint>,
+    entries: HashMap<CacheKey, (Instant, Bytes)>,
+    next_inflight_id: u64,
+    inflight: HashMap<CacheKey, (u64, watch::Receiver<Option<InflightOutcome>>)>,
+}
+
+enum CacheProbe {
+    Hit(Bytes),
+    Wait(watch::Receiver<Option<InflightOutcome>>),
+    Leader {
+        id: u64,
+        tx: watch::Sender<Option<InflightOutcome>>,
+        rx: watch::Receiver<Option<InflightOutcome>>,
+    },
+}
+
+struct InflightCleanup {
+    cache: Arc<ResponseCache>,
+    key: CacheKey,
+    id: u64,
+}
+
+impl Drop for InflightCleanup {
+    fn drop(&mut self) {
+        self.cache.clear_inflight(&self.key, self.id);
+    }
+}
+
+/// Cache em memória para respostas JSON agregadas e perfis (`status`, `entities`, `analytics`,
+/// `sectors`, `regions`, `rankings`), com *singleflight* sem perda de notificações (`watch`),
+/// partilha de resultado/erro para pedidos concorrentes idênticos e invalidação automática quando
+/// o ficheiro SQLite muda ou expira o TTL.
 struct ResponseCache {
     ttl: Duration,
     max_entries: usize,
@@ -202,27 +245,71 @@ impl ResponseCache {
             inner: Mutex::new(ResponseCacheInner {
                 fingerprint: None,
                 entries: HashMap::new(),
+                next_inflight_id: 0,
+                inflight: HashMap::new(),
             }),
         }
     }
 
-    fn get(&self, key: &CacheKey, fp: Option<DbFingerprint>) -> Option<Arc<str>> {
+    #[cfg(test)]
+    fn get(&self, key: &CacheKey, fp: Option<DbFingerprint>) -> Option<Bytes> {
         let mut guard = self
             .inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if guard.fingerprint != fp {
             guard.entries.clear();
+            guard.inflight.clear();
             guard.fingerprint = fp;
             return None;
         }
         if let Some((ts, body)) = guard.entries.get(key) {
             if ts.elapsed() < self.ttl {
-                return Some(Arc::clone(body));
+                return Some(body.clone());
             }
             guard.entries.remove(key);
         }
         None
+    }
+
+    fn probe_or_claim(&self, key: &CacheKey, fp: Option<DbFingerprint>) -> CacheProbe {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.fingerprint != fp {
+            guard.entries.clear();
+            guard.inflight.clear();
+            guard.fingerprint = fp;
+        }
+        if let Some((ts, body)) = guard.entries.get(key) {
+            if ts.elapsed() < self.ttl {
+                return CacheProbe::Hit(body.clone());
+            }
+            guard.entries.remove(key);
+        }
+        if let Some((_, rx)) = guard.inflight.get(key) {
+            return CacheProbe::Wait(rx.clone());
+        }
+        guard.next_inflight_id = guard.next_inflight_id.wrapping_add(1);
+        let id = guard.next_inflight_id;
+        let (tx, rx) = watch::channel(None);
+        guard.inflight.insert(key.clone(), (id, rx.clone()));
+        CacheProbe::Leader { id, tx, rx }
+    }
+
+    fn clear_inflight(&self, key: &CacheKey, id: u64) {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard
+            .inflight
+            .get(key)
+            .is_some_and(|(cur_id, _)| *cur_id == id)
+        {
+            guard.inflight.remove(key);
+        }
     }
 
     fn insert(
@@ -230,7 +317,7 @@ impl ResponseCache {
         key: CacheKey,
         computed_fp: Option<DbFingerprint>,
         current_fp: Option<DbFingerprint>,
-        body: Arc<str>,
+        body: Bytes,
     ) {
         // Nunca publicar numa geração mais recente uma resposta calculada sobre um snapshot anterior
         if computed_fp != current_fp {
@@ -242,6 +329,7 @@ impl ResponseCache {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if guard.fingerprint != computed_fp {
             guard.entries.clear();
+            guard.inflight.clear();
             guard.fingerprint = computed_fp;
         }
         if guard.entries.len() >= self.max_entries {
@@ -382,6 +470,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/search", get(search_entities))
         .route("/api/v1/rankings", get(rankings))
         .route("/api/v1/compare", get(compare_entities))
+        .layer(CompressionLayer::new())
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -522,12 +611,117 @@ async fn health() -> impl IntoResponse {
     }))
 }
 
-fn json_raw_response(body: Arc<str>) -> Response {
+fn json_raw_response(body: Bytes) -> Response {
     (
         [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-        body.to_string(),
+        body,
     )
         .into_response()
+}
+
+async fn singleflight_optional_json<F>(
+    state: &AppState,
+    cache_key: CacheKey,
+    compute_bytes: F,
+) -> Result<Option<Response>, ApiError>
+where
+    F: FnOnce(&Database) -> Result<Option<Bytes>, ApiError> + Send + 'static,
+{
+    let mut compute_opt = Some(compute_bytes);
+    for _attempt in 0..2 {
+        let fp = state.db_pool.current_fingerprint();
+        let mut rx = match state.resp_cache.probe_or_claim(&cache_key, fp) {
+            CacheProbe::Hit(hit) => return Ok(Some(json_raw_response(hit))),
+            CacheProbe::Wait(rx) => rx,
+            CacheProbe::Leader { id, tx, rx } => {
+                let Some(compute_fn) = compute_opt.take() else {
+                    state.resp_cache.clear_inflight(&cache_key, id);
+                    return Err(ApiError::new(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "Falha interna ao calcular resposta em cache.".to_string(),
+                    ));
+                };
+                let pool = Arc::clone(&state.db_pool);
+                let cache = Arc::clone(&state.resp_cache);
+                let key_owned = cache_key.clone();
+                // Tarefa destacada: mesmo que o cliente líder cancele o pedido HTTP a meio,
+                // o `spawn_blocking` em curso conclui, atualiza a cache e responde aos restantes waiters.
+                tokio::spawn(async move {
+                    let _cleanup = InflightCleanup {
+                        cache: Arc::clone(&cache),
+                        key: key_owned.clone(),
+                        id,
+                    };
+                    let pool_for_block = Arc::clone(&pool);
+                    let join_res = tokio::task::spawn_blocking(move || {
+                        let db = pool_for_block.checkout().map_err(ApiError::from)?;
+                        let conn_fp = db.fingerprint;
+                        let body = compute_fn(&db)?;
+                        Ok::<(Option<DbFingerprint>, Option<Bytes>), ApiError>((conn_fp, body))
+                    })
+                    .await;
+
+                    let outcome = match join_res {
+                        Ok(Ok((conn_fp, Some(body)))) => {
+                            let fp_now = pool.current_fingerprint();
+                            cache.insert(key_owned.clone(), conn_fp, fp_now, body.clone());
+                            InflightOutcome::Ok(body)
+                        }
+                        Ok(Ok((_, None))) => InflightOutcome::NotFound,
+                        Ok(Err(api_err)) => InflightOutcome::Err(api_err.status, api_err.message),
+                        Err(join_err) => InflightOutcome::Err(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            join_err.to_string(),
+                        ),
+                    };
+                    cache.clear_inflight(&key_owned, id);
+                    let _ = tx.send(Some(outcome));
+                });
+                rx
+            }
+        };
+
+        if let Ok(val) = rx.wait_for(|v| v.is_some()).await {
+            return match val.as_ref().expect("watch aguardou Some") {
+                InflightOutcome::Ok(body) => Ok(Some(json_raw_response(body.clone()))),
+                InflightOutcome::NotFound => Ok(None),
+                InflightOutcome::Err(status, msg) => Err(ApiError::new(*status, msg.clone())),
+            };
+        }
+        // Só ocorre se o worker líder sofrer panic inesperado e largar `tx` sem enviar resultado:
+        // tenta mais uma vez com segurança.
+    }
+    Err(ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "A consulta concorrente foi interrompida antes de concluir.".to_string(),
+    ))
+}
+
+async fn cached_optional_json_query<T, F>(
+    state: &AppState,
+    cache_key: CacheKey,
+    not_found_msg: String,
+    compute: F,
+) -> Result<Response, ApiError>
+where
+    T: Serialize + Send + 'static,
+    F: FnOnce(&Database) -> nifrs_core::error::Result<Option<T>> + Send + 'static,
+{
+    match singleflight_optional_json(state, cache_key, move |db| {
+        let val_opt = compute(db).map_err(ApiError::from)?;
+        match val_opt {
+            Some(val) => {
+                let bytes = Bytes::from(serde_json::to_vec(&val).map_err(NifrsError::from)?);
+                Ok(Some(bytes))
+            }
+            None => Ok(None),
+        }
+    })
+    .await?
+    {
+        Some(resp) => Ok(resp),
+        None => Err(ApiError::new(StatusCode::NOT_FOUND, not_found_msg)),
+    }
 }
 
 async fn cached_json_query<T, F>(
@@ -540,34 +734,24 @@ where
     T: Serialize + Send + 'static,
     F: FnOnce(&Database) -> nifrs_core::error::Result<T> + Send + 'static,
 {
-    let fp = state.db_pool.current_fingerprint();
-    if let Some(hit) = state.resp_cache.get(&cache_key, fp) {
-        return Ok(json_raw_response(hit));
-    }
-
-    let pool = Arc::clone(&state.db_pool);
-    let (conn_fp, computed) = tokio::task::spawn_blocking(move || {
-        let db = pool.checkout()?;
-        let conn_fp = db.fingerprint;
-        let val = compute(&db)?;
-        let json_str = serde_json::to_string(&val)?;
-        Ok::<(Option<DbFingerprint>, String), NifrsError>((conn_fp, json_str))
+    match singleflight_optional_json(state, cache_key, move |db| {
+        let val = compute(db).map_err(|e| match e {
+            NifrsError::Other(msg) if bad_request_on_other => {
+                ApiError::new(StatusCode::BAD_REQUEST, msg)
+            }
+            other => ApiError::from(other),
+        })?;
+        let bytes = Bytes::from(serde_json::to_vec(&val).map_err(NifrsError::from)?);
+        Ok(Some(bytes))
     })
-    .await
-    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e| match e {
-        NifrsError::Other(msg) if bad_request_on_other => {
-            ApiError::new(StatusCode::BAD_REQUEST, msg)
-        }
-        other => ApiError::from(other),
-    })?;
-
-    let arc_body: Arc<str> = Arc::from(computed);
-    let fp_now = state.db_pool.current_fingerprint();
-    state
-        .resp_cache
-        .insert(cache_key, conn_fp, fp_now, Arc::clone(&arc_body));
-    Ok(json_raw_response(arc_body))
+    .await?
+    {
+        Some(resp) => Ok(resp),
+        None => Err(ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Resposta ausente inesperada para consulta obrigatória.".to_string(),
+        )),
+    }
 }
 
 async fn status(State(state): State<AppState>) -> Result<Response, ApiError> {
@@ -576,47 +760,48 @@ async fn status(State(state): State<AppState>) -> Result<Response, ApiError> {
 
 async fn lookup_entity(
     State(state): State<AppState>,
-    AxumPath(nif): AxumPath<String>,
+    AxumPath(raw_nif): AxumPath<String>,
     Query(q): Query<LookupQuery>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
+    let nif = match parse_collective_nif(&raw_nif) {
+        NifParseOutcome::Accepted { nif, .. } => nif,
+        NifParseOutcome::FilteredPersonal | NifParseOutcome::InvalidOrNonPt => {
+            return Err(ApiError::from(NifrsError::InvalidOrFilteredNif(raw_nif)));
+        }
+    };
     let limit = q.limit.unwrap_or(15).clamp(1, 200);
-    let pool = Arc::clone(&state.db_pool);
-    let nif_clone = nif.clone();
-
-    let found = tokio::task::spawn_blocking(move || pool.checkout()?.lookup_nif(&nif_clone, limit))
-        .await
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
-
-    match found {
-        Some(profile) => Ok(Json(profile)),
-        None => Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            format!("Nenhum registo encontrado para o NIF {nif}"),
-        )),
-    }
+    let cache_key = CacheKey::Entity {
+        nif: nif.clone(),
+        limit,
+    };
+    let not_found = format!("Nenhum registo encontrado para o NIF {raw_nif}");
+    cached_optional_json_query(&state, cache_key, not_found, move |db| {
+        db.lookup_nif(&nif, limit)
+    })
+    .await
 }
 
 async fn entity_analytics(
     State(state): State<AppState>,
-    AxumPath(nif): AxumPath<String>,
+    AxumPath(raw_nif): AxumPath<String>,
     Query(q): Query<AnalyticsQuery>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<Response, ApiError> {
+    let nif = match parse_collective_nif(&raw_nif) {
+        NifParseOutcome::Accepted { nif, .. } => nif,
+        NifParseOutcome::FilteredPersonal | NifParseOutcome::InvalidOrNonPt => {
+            return Err(ApiError::from(NifrsError::InvalidOrFilteredNif(raw_nif)));
+        }
+    };
     let top = q.top.unwrap_or(10).clamp(1, 50);
-    let pool = Arc::clone(&state.db_pool);
-    let nif_clone = nif.clone();
-
-    let found =
-        tokio::task::spawn_blocking(move || pool.checkout()?.entity_analytics(&nif_clone, top))
-            .await
-            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
-
-    match found {
-        Some(report) => Ok(Json(report)),
-        None => Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            format!("Nenhum registo encontrado para o NIF {nif}"),
-        )),
-    }
+    let cache_key = CacheKey::EntityAnalytics {
+        nif: nif.clone(),
+        top,
+    };
+    let not_found = format!("Nenhum registo encontrado para o NIF {raw_nif}");
+    cached_optional_json_query(&state, cache_key, not_found, move |db| {
+        db.entity_analytics(&nif, top)
+    })
+    .await
 }
 
 async fn entity_report(
@@ -631,19 +816,25 @@ async fn entity_report(
     let pool = Arc::clone(&state.db_pool);
     let nif_clone = nif.clone();
 
-    let found = tokio::task::spawn_blocking(move || pool.checkout()?.lookup_nif(&nif_clone, limit))
-        .await
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let rendered = tokio::task::spawn_blocking(move || {
+        let db = pool.checkout()?;
+        let found = db.lookup_nif(&nif_clone, limit)?;
+        Ok::<Option<(String, String)>, NifrsError>(found.map(|profile| {
+            let body = render_entity_report(&profile, fmt);
+            (profile.nif, body)
+        }))
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
-    let Some(profile) = found else {
+    let Some((resolved_nif, body)) = rendered else {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             format!("Nenhum registo encontrado para o NIF {nif}"),
         ));
     };
 
-    let filename = format!("nifrs-{}.{}", profile.nif, fmt.extension());
-    let body = render_entity_report(&profile, fmt);
+    let filename = format!("nifrs-{resolved_nif}.{}", fmt.extension());
     let disposition = format!("inline; filename=\"{filename}\"");
     let mut resp = (
         [
@@ -999,10 +1190,15 @@ mod tests {
 
         let cache = ResponseCache::new(Duration::from_secs(60), 16);
         let fp1 = pool.current_fingerprint();
-        cache.insert(CacheKey::Status, fp1, fp1, Arc::from("{\"ok\":1}"));
+        cache.insert(
+            CacheKey::Status,
+            fp1,
+            fp1,
+            Bytes::from_static(b"{\"ok\":1}"),
+        );
         assert_eq!(
             cache.get(&CacheKey::Status, fp1).as_deref(),
-            Some("{\"ok\":1}")
+            Some(b"{\"ok\":1}".as_slice())
         );
 
         // Chaves estruturadas não colidem com ':' nem confundem grafias distintas de sede ou papel PRR
@@ -1057,7 +1253,12 @@ mod tests {
         assert_ne!(fp1, fp2);
         assert_eq!(cache.get(&CacheKey::Status, fp2), None);
         // Resposta calculada sobre fp1 não pode ser publicada quando a geração atual já é fp2
-        cache.insert(CacheKey::Status, fp1, fp2, Arc::from("{\"stale\":true}"));
+        cache.insert(
+            CacheKey::Status,
+            fp1,
+            fp2,
+            Bytes::from_static(b"{\"stale\":true}"),
+        );
         assert_eq!(cache.get(&CacheKey::Status, fp2), None);
         {
             let db = pool.checkout().unwrap();
@@ -1065,5 +1266,122 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn singleflight_never_loses_wakeup_and_shares_errors_across_concurrent_waiters() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        rt.block_on(async {
+            // 1. Teste determinístico de lost-wakeup: o líder conclui e larga `tx` ANTES do waiter fazer `.await`
+            let cache = ResponseCache::new(Duration::from_secs(60), 16);
+            let fp = Some(DbFingerprint {
+                len: 100,
+                modified: None,
+                #[cfg(unix)]
+                ino: 1,
+            });
+            let (id, tx) = match cache.probe_or_claim(&CacheKey::Status, fp) {
+                CacheProbe::Leader { id, tx, .. } => (id, tx),
+                _ => panic!("esperava Leader"),
+            };
+            let mut waiter_rx = match cache.probe_or_claim(&CacheKey::Status, fp) {
+                CacheProbe::Wait(rx) => rx,
+                _ => panic!("esperava Wait"),
+            };
+            // Líder publica e conclui ANTES de qualquer `.await` no waiter
+            cache.insert(CacheKey::Status, fp, fp, Bytes::from_static(b"{\"ok\":1}"));
+            cache.clear_inflight(&CacheKey::Status, id);
+            let _ = tx.send(Some(InflightOutcome::Ok(Bytes::from_static(b"{\"ok\":1}"))));
+            drop(tx);
+
+            let got = tokio::time::timeout(
+                Duration::from_millis(200),
+                waiter_rx.wait_for(|v| v.is_some()),
+            )
+            .await
+            .expect("waiter não pode bloquear após conclusão do líder")
+            .expect("watch deve entregar resultado já publicado");
+            assert_eq!(
+                *got,
+                Some(InflightOutcome::Ok(Bytes::from_static(b"{\"ok\":1}")))
+            );
+
+            // 2. Pedidos concorrentes que dão 404 executam a consulta uma única vez, não poluem a cache
+            //    e preservam a mensagem 404 com o parâmetro original de cada pedido (ex.: `500391670` vs `PT500391670`)
+            let dir = std::env::temp_dir().join(format!(
+                "nifrs-serve-sf-test-{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            fs::create_dir_all(&dir).unwrap();
+            let db_path = dir.join("sf.sqlite");
+            {
+                let conn = rusqlite::Connection::open(&db_path).unwrap();
+                nifrs_core::schema::init_schema(&conn).unwrap();
+            }
+            let state = AppState {
+                db_pool: Arc::new(DbPool::new(db_path.clone(), 4)),
+                resp_cache: Arc::new(ResponseCache::new(Duration::from_secs(60), 16)),
+                vies_cache: Arc::new(Mutex::new(HashMap::new())),
+                external_sem: Arc::new(Semaphore::new(2)),
+            };
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let raw_inputs = [
+                "500391670",
+                "PT500391670",
+                "500 391 670",
+                "PT 500391670",
+                "500391670",
+                "PT500391670",
+            ];
+            let mut handles = Vec::new();
+            for raw in raw_inputs {
+                let st = state.clone();
+                let c = Arc::clone(&calls);
+                let expected_msg = format!("Nenhum registo encontrado para o NIF {raw}");
+                let msg_clone = expected_msg.clone();
+                handles.push(tokio::spawn(async move {
+                    let res = cached_optional_json_query::<serde_json::Value, _>(
+                        &st,
+                        CacheKey::Entity {
+                            nif: "500391670".into(),
+                            limit: 15,
+                        },
+                        msg_clone,
+                        move |_db| {
+                            c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            std::thread::sleep(Duration::from_millis(40));
+                            Ok(None)
+                        },
+                    )
+                    .await;
+                    (expected_msg, res)
+                }));
+            }
+            for h in handles {
+                let (expected_msg, res) = h.await.unwrap();
+                let err = res.unwrap_err();
+                assert_eq!(err.status, StatusCode::NOT_FOUND);
+                assert_eq!(err.message, expected_msg);
+            }
+            assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert_eq!(
+                state.resp_cache.get(
+                    &CacheKey::Entity {
+                        nif: "500391670".into(),
+                        limit: 15,
+                    },
+                    state.db_pool.current_fingerprint()
+                ),
+                None
+            );
+            let _ = fs::remove_dir_all(&dir);
+        });
     }
 }

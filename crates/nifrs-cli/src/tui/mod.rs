@@ -3,7 +3,6 @@ pub mod export;
 pub mod ui;
 
 use std::path::Path;
-use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyEventKind};
 use nifrs_core::query::Database;
@@ -26,20 +25,33 @@ fn run_event_loop(
     app: &mut App,
     db: &Database,
 ) -> nifrs_core::error::Result<()> {
+    let mut dirty = true;
     loop {
-        app.tick(db);
-        terminal.draw(|frame| ui::render(frame, app))?;
+        if app.tick(db) {
+            dirty = true;
+        }
+        if dirty {
+            terminal.draw(|frame| ui::render(frame, app))?;
+            dirty = false;
+        }
 
         if app.should_quit {
             break;
         }
 
-        // Poll curto (35ms) para responder suavemente ao debounce de pesquisa sem queimar CPU
-        if event::poll(Duration::from_millis(35))?
-            && let Event::Key(key) = event::read()?
-            && key.kind == KeyEventKind::Press
-        {
-            app.handle_key(key, db);
+        // Timeout dinâmico: curto quando há debounce pendente, longo em idle (0 redraws/s em repouso)
+        let poll_wait = app.next_poll_timeout();
+        if event::poll(poll_wait)? {
+            match event::read()? {
+                Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    app.handle_key(key, db);
+                    dirty = true;
+                }
+                Event::Resize(_, _) => {
+                    dirty = true;
+                }
+                _ => {}
+            }
         }
     }
     Ok(())
