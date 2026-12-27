@@ -94,7 +94,7 @@ nifrs update --full
 
 Consulta os tamanhos e as fontes de cada publicação em [data-latest](https://github.com/fabiocostagomes/nifrs/releases/tag/data-latest) e [data-full](https://github.com/fabiocostagomes/nifrs/releases/tag/data-full).
 
-Consulta também o [guia de distribuição](docs/distribuicao.md) para os manifestos locais de Windows e Arch Linux.
+Em Windows x64, podes usar os [manifestos locais do WinGet ou do Scoop](docs/distribuicao.md#windows-x64). O mesmo guia inclui a [construção do pacote para Arch Linux](docs/distribuicao.md#arch-linux).
 
 ### Opção 3 — Compilar a partir do código-fonte (Rust)
 ```bash

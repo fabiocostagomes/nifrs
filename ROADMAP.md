@@ -175,8 +175,9 @@
 ## Próximas validações
 
 - [ ] Verificar a primeira execução automática das duas variantes com as novas regras de sincronização.
-- [ ] Confirmar a cobertura e as condições de redistribuição por edição antes de incluir dados das fontes opcionais nas bases públicas.
-- [ ] Testar as instalações em Windows com os dois gestores antes de propor a inclusão nos respetivos catálogos.
+- [x] [Rever as condições das cinco fontes opcionais](docs/reutilizacao.md) e identificar as condições de atribuição e as restrições de cada uma.
+- [ ] Antes de distribuir novos indicadores, confirmar a edição, a cobertura e os direitos sobre os campos concretos. Manter a DGAL e a APA em consulta local até esclarecer as restrições.
+- [x] [Testar instalação, execução e remoção com WinGet e Scoop](https://github.com/fabiocostagomes/nifrs/actions/runs/52103333026) em Windows x64.
 - [ ] Estabilizar os contratos de integração após testes de atualização entre várias versões antes de declarar a versão 1.0.
 
 ## Distribuição e automação
