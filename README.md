@@ -75,7 +75,7 @@ nifrs build --from-source
 ## Utilização
 
 ```bash
-# Interface terminal interativa (TUI com 10 separadores, Fundos UE, análise, consórcios e export JSON/CSV)
+# Interface terminal interativa (TUI com 10 separadores, debounce + cache LRU, ajuda '?', micro-barras e export JSON/CSV/HTML)
 nifrs tui
 nifrs tui "agua fastio"
 

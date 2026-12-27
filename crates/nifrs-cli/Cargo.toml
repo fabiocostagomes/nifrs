@@ -22,12 +22,14 @@ workspace = true
 axum.workspace = true
 clap.workspace = true
 crossterm.workspace = true
-nifrs-core = { version = "0.8.0", path = "../nifrs-core" }
+nifrs-core = { version = "0.9.0", path = "../nifrs-core" }
 ratatui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
 
 [dev-dependencies]
 rusqlite.workspace = true

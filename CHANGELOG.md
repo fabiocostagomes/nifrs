@@ -2,6 +2,35 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.9.0] — 2026-12-26
+
+### Performance (`nifrs-core` + `nifrs serve`)
+- **Esquema SQLite `v9` com índices compostos e retrocompatibilidade total `v1`–`v8`:**
+  - Nova coluna pré-normalizada `entidades.sede_fold` (com flag `meta.sede_fold_ready = 1`) e índices parciais `idx_entidades_cae_nif` e `idx_entidades_sede_fold_nif`.
+  - Novos índices de cobertura em `base_contratos(ano, id_contrato, preco_contratual)`, `base_contrato_partes`, `beneficios_fiscais`, `subvencoes`, `prr_entidades` e `pt2030_entidades`.
+- **Consolidação de queries e afinação SQLite read-only:**
+  - `PRAGMA`s otimizados (`query_only=ON`, `temp_store=MEMORY`, `cache_size=-65536`, `mmap_size=268435456`) e deteção única de capacidades de esquema (`SchemaCaps`).
+  - `aggregate_cohort` consolidada numa única query (`WITH cohort AS MATERIALIZED` + `CROSS JOIN`), predicados B-tree por intervalo para prefixos CAE, `top base-mod` e `search --fonte base-mod` dirigidos a partir de `base_modificacoes` com `ROW_NUMBER()`, e junção de `load_base_signals_and_single_bidder`.
+  - Sanitização de caracteres de controlo CP1252 C1 (`\u{0080}`–`\u{009F}`) na ingestão e leitura.
+- **Pool de ligações read-only e cache HTTP em `nifrs serve`:**
+  - Pool stdlib `DbPool` (até 8 ligações persistentes mantendo page cache + mmap quentes) e `ResponseCache` (chaves estruturadas `CacheKey`, TTL 300s, até 128 entradas) com invalidação automática por impressão digital `(len, mtime, ino)` quando `nifrs update`/`build` substitui a base em disco.
+  - Ganhos medidos em base real de 1,6 GB (`348k` entidades): `sector 62` **3,98s → 162ms** frio / **0,6ms** cache (**24x–6600x**); `region Lisboa` **4,12s → 481ms** / **0,6ms**; `rankings?fonte=base-mod` **3,48s → 378ms** / **0,6ms**; `lookup_nif` **289ms → 167ms**; `analytics` **187ms → 100ms**.
+
+### Design & UX (Web UI, Relatório HTML/PDF A4, TUI e CLI)
+- **Web UI (`site/index.html` — DM Sans 100% offline, SIL OFL 1.1, zero CDNs):**
+  - Redesign minimalista monocromático de alto contraste (**Noir** & **Alabaster**, contraste WCAG AA ≥ 4,5:1, persistido em `localStorage`), fonte variável **DM Sans** (`dm-sans-latin.woff2` + `dm-sans-latin-ext.woff2`, servida localmente por `nifrs serve`) com números tabulares sem monospace.
+  - Subtração de ruído: header único de `54px` com os 4 modos integrados, sidebar de resultados condicional (visível apenas com 2+ correspondências), sugestões de NIF visíveis só no estado vazio, metadados numa linha tipográfica sem pills, ações condensadas em **`Relatório PDF` + `···`**, separadores e linhas vazias (`0`) ocultos automaticamente (com nota discreta no fundo) e rodapé reduzido a uma linha.
+  - Faixa métrica arquitetónica clicável em `Resumo` (separando estritamente `PRR · Beneficiário Final` de `PRR · Intermediação`), grelha multi-linha suíça em *Setores & Concelhos*, correção estrutural de tabelas, filtros uniformes com `Papel` e `Imposto (AT)` contextuais, e Mobile `390px` com `0px` de overflow horizontal (Comparação com 1.ª coluna sticky e destaque do líder por linha).
+  - Micro-visualizações SVG/CSS monocromáticas de precisão: barras de execução por papel PRR e por programa PT2030/PT2020/EU FTS, mix de procedimentos BASE (com deteção de contratos sem preço publicado), barras comparativas BPstat vs. marcador SNF com delta em `pp`, gráfico SVG agrupado de Finanças Municipais INE (Receitas vs. Despesas, distinguindo «sem dados» de zero) + barra de composição fiscal (`IMT/IMI/Derrama/IUC`), e barras proporcionais inline em Rankings/Parceiros/Concelhos/CAEs.
+- **Relatório HTML/PDF A4 e Markdown (`nifrs-core::report`):**
+  - Fonte **DM Sans** embutida offline em base64 (CSP `font-src data:; img-src 'none'`), filete preto editorial de `2px` no topo, faixa KPI arquitetónica, paginação A4 nativa (`@page { size: A4 }`, remoção de `section { break-inside: avoid-page }`, proteção `tr { break-inside: avoid }` e `thead { display: table-header-group }`), paridade completa de Sinais BASE no HTML e gráficos SVG inline monocromáticos.
+  - Removida tag HTML `<tr>` que era emitida por engano na tabela Markdown; formatação pt-PT unificada (vírgula decimal, sem `-0,0%`); licença `DM-SANS-OFL.txt` incluída nos binários de distribuição (`.tar.gz` e `.zip`).
+- **TUI (`ratatui`):**
+  - Pesquisa com **debounce de 120 ms** (tanto FTS como carregamento de perfil) e **cache LRU de 64 perfis** em memória para revisitas instantâneas (`0 ms`).
+  - Badges de contagem nos 10 separadores (modo compacto e ultra-compacto automático em terminais estreitos `80×24`), papel BASE dominante (incluindo entidades só com anúncios), período BASE dinâmico por intervalos reais, `Scrollbar` com altura exata (`Paragraph::line_count`), atalhos `g`/`G`/`Home`/`End`/`PgUp`/`PgDn`, modal de ajuda `?`, exportação segura sem sobrescrever ficheiros (`e`/`c`/`r`), e micro-barras Unicode (`█░`/`━┃─`) preservando percentagens reais acima de `100%` ou negativas.
+- **CLI (`format.rs`):**
+  - Cores ANSI conscientes de TTY e `NO_COLOR` (zero crates extra), divisórias Unicode finas (`━`/`─`), larguras de colunas dinâmicas para valores de milhares de milhões, formatação pt-PT unificada, sanitização CP1252 e tabela `nifrs compare` verdadeiramente lado-a-lado para 2–4 NIFs (com destaque do maior valor por linha).
+
 ## [0.8.0] — 2026-12-26
 
 ### Adicionado

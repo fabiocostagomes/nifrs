@@ -27,13 +27,15 @@ fn run_event_loop(
     db: &Database,
 ) -> nifrs_core::error::Result<()> {
     loop {
+        app.tick(db);
         terminal.draw(|frame| ui::render(frame, app))?;
 
         if app.should_quit {
             break;
         }
 
-        if event::poll(Duration::from_millis(100))?
+        // Poll curto (35ms) para responder suavemente ao debounce de pesquisa sem queimar CPU
+        if event::poll(Duration::from_millis(35))?
             && let Event::Key(key) = event::read()?
             && key.kind == KeyEventKind::Press
         {

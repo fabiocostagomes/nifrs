@@ -1,9 +1,15 @@
+use std::cell::Cell;
+use std::collections::{HashMap, VecDeque};
 use std::env;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nifrs_core::query::{Database, DatabaseStatus, EntityProfile, SearchHit};
 
-use crate::tui::export::{export_csv, export_json};
+use crate::tui::export::{export_csv, export_json, export_report_html};
+
+const PROFILE_CACHE_CAPACITY: usize = 64;
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -53,9 +59,24 @@ impl DetailTab {
             Self::FundosUe => "5 Fundos UE",
             Self::Base => "6 BASE",
             Self::Igf => "7 IGF",
-            Self::BeneficiosFiscais => "8 Benef. Fiscais",
+            Self::BeneficiosFiscais => "8 Benef. Fisc.",
             Self::Analise => "9 Análise",
             Self::Fontes => "0 Fontes",
+        }
+    }
+
+    pub fn short_title(self) -> &'static str {
+        match self {
+            Self::Resumo => "1 Res",
+            Self::Prr => "2 PRR",
+            Self::Pt2030 => "3 2030",
+            Self::Pt2020 => "4 2020",
+            Self::FundosUe => "5 UE",
+            Self::Base => "6 BASE",
+            Self::Igf => "7 IGF",
+            Self::BeneficiosFiscais => "8 BF",
+            Self::Analise => "9 Anál",
+            Self::Fontes => "0 Font",
         }
     }
 
@@ -83,9 +104,19 @@ pub struct App {
     pub selected: usize,
     pub profile: Option<EntityProfile>,
     pub detail_scroll: u16,
+    /// Máximo de linhas roláveis no último frame (preenchido pelo renderer para `G`/`End` e clamp)
+    pub max_detail_scroll: Cell<u16>,
     pub status: DatabaseStatus,
     pub toast: Option<String>,
+    pub show_help: bool,
     pub should_quit: bool,
+    /// Prazo de debounce para executar a pesquisa FTS após digitar
+    pending_search_at: Option<Instant>,
+    /// Prazo de debounce para carregar o perfil selecionado
+    pending_profile_at: Option<Instant>,
+    /// Cache LRU em memória de perfis já consultados (revisitas em 0 ms)
+    profile_cache: HashMap<String, EntityProfile>,
+    cache_order: VecDeque<String>,
 }
 
 impl App {
@@ -100,13 +131,19 @@ impl App {
             selected: 0,
             profile: None,
             detail_scroll: 0,
+            max_detail_scroll: Cell::new(0),
             status,
             toast: None,
+            show_help: false,
             should_quit: false,
+            pending_search_at: None,
+            pending_profile_at: None,
+            profile_cache: HashMap::new(),
+            cache_order: VecDeque::new(),
         };
 
         if !app.query.trim().is_empty() {
-            app.run_search(db);
+            app.run_search(db, true);
             if !app.hits.is_empty() {
                 app.focus = Focus::Results;
             }
@@ -114,10 +151,87 @@ impl App {
         Ok(app)
     }
 
-    pub fn run_search(&mut self, db: &Database) {
+    /// Período coberto pelos contratos detalhados do Portal BASE presentes na base local,
+    /// agrupando apenas anos consecutivos (ex.: `2024, 2026` ou `2024–2026`).
+    pub fn base_period_label(&self) -> String {
+        let mut years: Vec<u16> = self
+            .status
+            .sources
+            .iter()
+            .filter_map(|s| s.fonte.strip_prefix("base_contratos_"))
+            .filter_map(|y| y.parse::<u16>().ok())
+            .collect();
+        years.sort_unstable();
+        years.dedup();
+        if years.is_empty() {
+            return "período disponível".to_string();
+        }
+        let mut ranges: Vec<String> = Vec::new();
+        let mut start = years[0];
+        let mut prev = years[0];
+        for &y in &years[1..] {
+            if y == prev + 1 {
+                prev = y;
+            } else {
+                ranges.push(if start == prev {
+                    start.to_string()
+                } else {
+                    format!("{start}–{prev}")
+                });
+                start = y;
+                prev = y;
+            }
+        }
+        ranges.push(if start == prev {
+            start.to_string()
+        } else {
+            format!("{start}–{prev}")
+        });
+        ranges.join(", ")
+    }
+
+    pub fn is_profile_pending(&self) -> bool {
+        self.pending_search_at.is_some() || self.pending_profile_at.is_some()
+    }
+
+    fn schedule_search(&mut self) {
+        self.toast = None;
+        self.detail_scroll = 0;
+        self.pending_profile_at = None;
+        if self.query.trim().is_empty() {
+            self.pending_search_at = None;
+            self.hits.clear();
+            self.selected = 0;
+            self.profile = None;
+            return;
+        }
+        self.pending_search_at = Some(Instant::now() + SEARCH_DEBOUNCE);
+    }
+
+    /// Chamado pelo event loop para concluir pesquisas FTS e carregamentos após o debounce.
+    pub fn tick(&mut self, db: &Database) {
+        let now = Instant::now();
+        if let Some(deadline) = self.pending_search_at
+            && now >= deadline
+        {
+            self.pending_search_at = None;
+            self.run_search(db, true);
+            return;
+        }
+        if let Some(deadline) = self.pending_profile_at
+            && now >= deadline
+        {
+            self.pending_profile_at = None;
+            self.load_selected_profile(db);
+        }
+    }
+
+    pub fn run_search(&mut self, db: &Database, immediate_profile: bool) {
         self.toast = None;
         self.selected = 0;
         self.detail_scroll = 0;
+        self.pending_search_at = None;
+        self.pending_profile_at = None;
 
         let trimmed = self.query.trim();
         if trimmed.is_empty() {
@@ -129,7 +243,23 @@ impl App {
         match db.search_entities(trimmed, 50) {
             Ok(hits) => {
                 self.hits = hits;
-                self.load_selected_profile(db);
+                if let Some(first_nif) = self.hits.first().map(|h| h.nif.clone()) {
+                    if let Some(cached) = self.cache_get(&first_nif) {
+                        // Cache hit: atualiza instantaneamente em 0 ms sem aguardar debounce
+                        self.apply_profile(Some(cached));
+                    } else if immediate_profile {
+                        self.load_selected_profile(db);
+                    } else {
+                        // Limpa perfil anterior para nunca apresentar dados de outro NIF durante o debounce
+                        if self.profile.as_ref().map(|p| p.nif.as_str()) != Some(first_nif.as_str())
+                        {
+                            self.profile = None;
+                        }
+                        self.pending_profile_at = Some(Instant::now() + SEARCH_DEBOUNCE);
+                    }
+                } else {
+                    self.profile = None;
+                }
             }
             Err(e) => {
                 self.hits.clear();
@@ -139,25 +269,69 @@ impl App {
         }
     }
 
+    fn apply_profile(&mut self, prof: Option<EntityProfile>) {
+        if let Some(p) = &prof {
+            let per_adj = p.portal_base.como_adjudicatario.total_no_periodo;
+            let per_buy = p.portal_base.como_adjudicante.total_no_periodo;
+            if per_adj > 0 || per_buy > 0 {
+                self.base_role = if per_buy > per_adj {
+                    BaseRoleFilter::Adjudicante
+                } else {
+                    BaseRoleFilter::Adjudicatario
+                };
+            } else if let Some(h) = &p.portal_base.resumo_historico {
+                self.base_role = if h.tot_adjudicante > h.tot_adjudicatario {
+                    BaseRoleFilter::Adjudicante
+                } else {
+                    BaseRoleFilter::Adjudicatario
+                };
+            } else if p.portal_base.anuncios.total_anuncios > 0 {
+                self.base_role = BaseRoleFilter::Adjudicante;
+            } else {
+                self.base_role = BaseRoleFilter::Adjudicatario;
+            }
+        }
+        self.profile = prof;
+    }
+
+    fn cache_get(&mut self, nif: &str) -> Option<EntityProfile> {
+        let prof = self.profile_cache.get(nif).cloned()?;
+        self.cache_order.retain(|k| k != nif);
+        self.cache_order.push_back(nif.to_string());
+        Some(prof)
+    }
+
+    fn cache_insert(&mut self, prof: &EntityProfile) {
+        let nif = prof.nif.clone();
+        if self.profile_cache.contains_key(&nif) {
+            self.cache_order.retain(|k| k != &nif);
+        } else if self.profile_cache.len() >= PROFILE_CACHE_CAPACITY
+            && let Some(evicted) = self.cache_order.pop_front()
+        {
+            self.profile_cache.remove(&evicted);
+        }
+        self.cache_order.push_back(nif.clone());
+        self.profile_cache.insert(nif, prof.clone());
+    }
+
     pub fn load_selected_profile(&mut self, db: &Database) {
         self.detail_scroll = 0;
+        self.pending_profile_at = None;
         let Some(hit) = self.hits.get(self.selected) else {
             self.profile = None;
             return;
         };
-        match db.lookup_nif(&hit.nif, 50) {
+        let target_nif = hit.nif.clone();
+        if let Some(cached) = self.cache_get(&target_nif) {
+            self.apply_profile(Some(cached));
+            return;
+        }
+        match db.lookup_nif(&target_nif, 50) {
             Ok(prof) => {
-                // Seleciona automaticamente o papel BASE com mais contratos para melhor UX
                 if let Some(p) = &prof {
-                    if p.portal_base.como_adjudicatario.total_no_periodo == 0
-                        && p.portal_base.como_adjudicante.total_no_periodo > 0
-                    {
-                        self.base_role = BaseRoleFilter::Adjudicante;
-                    } else {
-                        self.base_role = BaseRoleFilter::Adjudicatario;
-                    }
+                    self.cache_insert(p);
                 }
-                self.profile = prof;
+                self.apply_profile(prof);
             }
             Err(e) => {
                 self.profile = None;
@@ -173,22 +347,43 @@ impl App {
             return;
         }
 
+        // Modal de ajuda: fecha com Esc, ? ou q
+        if self.show_help {
+            if matches!(
+                key.code,
+                KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') | KeyCode::Enter
+            ) {
+                self.show_help = false;
+            }
+            return;
+        }
+
         if self.focus == Focus::Search {
             match key.code {
                 KeyCode::Esc => {
+                    if self.pending_search_at.is_some() {
+                        self.run_search(db, true);
+                    } else if self.pending_profile_at.is_some() {
+                        self.load_selected_profile(db);
+                    }
                     self.focus = Focus::Results;
                 }
                 KeyCode::Enter => {
-                    self.run_search(db);
+                    self.run_search(db, true);
                     if !self.hits.is_empty() {
                         self.focus = Focus::Results;
                     }
                 }
                 KeyCode::Backspace => {
                     self.query.pop();
-                    self.run_search(db);
+                    self.schedule_search();
                 }
                 KeyCode::Down => {
+                    if self.pending_search_at.is_some() {
+                        self.run_search(db, true);
+                    } else if self.pending_profile_at.is_some() {
+                        self.load_selected_profile(db);
+                    }
                     if !self.hits.is_empty() {
                         self.focus = Focus::Results;
                     }
@@ -199,7 +394,7 @@ impl App {
                 }
                 KeyCode::Char(c) => {
                     self.query.push(c);
-                    self.run_search(db);
+                    self.schedule_search();
                 }
                 _ => {}
             }
@@ -209,6 +404,7 @@ impl App {
         // Modo navegação (Results ou Detail)
         match key.code {
             KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Char('?') => self.show_help = true,
             KeyCode::Char('/') => {
                 self.focus = Focus::Search;
                 self.toast = None;
@@ -250,7 +446,8 @@ impl App {
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 if self.focus == Focus::Detail {
-                    self.detail_scroll = self.detail_scroll.saturating_add(1);
+                    let max_s = self.max_detail_scroll.get();
+                    self.detail_scroll = self.detail_scroll.saturating_add(1).min(max_s);
                 } else if !self.hits.is_empty() && self.selected + 1 < self.hits.len() {
                     self.selected += 1;
                     self.load_selected_profile(db);
@@ -258,20 +455,62 @@ impl App {
             }
             KeyCode::Up | KeyCode::Char('k') => {
                 if self.focus == Focus::Detail {
-                    self.detail_scroll = self.detail_scroll.saturating_sub(1);
+                    let max_s = self.max_detail_scroll.get();
+                    self.detail_scroll = self.detail_scroll.min(max_s).saturating_sub(1);
                 } else if self.selected > 0 {
                     self.selected -= 1;
                     self.load_selected_profile(db);
                 }
             }
             KeyCode::PageDown => {
-                self.detail_scroll = self.detail_scroll.saturating_add(10);
+                if self.focus == Focus::Results && !self.hits.is_empty() {
+                    let next = (self.selected + 10).min(self.hits.len() - 1);
+                    if next != self.selected {
+                        self.selected = next;
+                        self.load_selected_profile(db);
+                    }
+                } else {
+                    let max_s = self.max_detail_scroll.get();
+                    self.detail_scroll =
+                        self.detail_scroll.min(max_s).saturating_add(12).min(max_s);
+                }
             }
             KeyCode::PageUp => {
-                self.detail_scroll = self.detail_scroll.saturating_sub(10);
+                if self.focus == Focus::Results && !self.hits.is_empty() {
+                    let prev = self.selected.saturating_sub(10);
+                    if prev != self.selected {
+                        self.selected = prev;
+                        self.load_selected_profile(db);
+                    }
+                } else {
+                    let max_s = self.max_detail_scroll.get();
+                    self.detail_scroll = self.detail_scroll.min(max_s).saturating_sub(12);
+                }
+            }
+            KeyCode::Home | KeyCode::Char('g') => {
+                if self.focus == Focus::Results && !self.hits.is_empty() {
+                    if self.selected != 0 {
+                        self.selected = 0;
+                        self.load_selected_profile(db);
+                    }
+                } else {
+                    self.detail_scroll = 0;
+                }
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                if self.focus == Focus::Results && !self.hits.is_empty() {
+                    let last = self.hits.len() - 1;
+                    if self.selected != last {
+                        self.selected = last;
+                        self.load_selected_profile(db);
+                    }
+                } else {
+                    self.detail_scroll = self.max_detail_scroll.get();
+                }
             }
             KeyCode::Char('e') => self.do_export_json(db),
             KeyCode::Char('c') => self.do_export_csv(db),
+            KeyCode::Char('r') => self.do_export_report_html(db),
             _ => {}
         }
     }
@@ -281,21 +520,27 @@ impl App {
         self.detail_scroll = 0;
     }
 
-    fn do_export_json(&mut self, db: &Database) {
+    fn load_for_export(&mut self, db: &Database, limit: usize) -> Option<EntityProfile> {
         let Some(nif) = self.profile.as_ref().map(|p| p.nif.clone()) else {
             self.toast = Some("Seleciona primeiro uma entidade para exportar.".into());
-            return;
+            return None;
         };
-        let full = match db.lookup_nif(&nif, 1_000_000) {
-            Ok(Some(p)) => p,
+        match db.lookup_nif(&nif, limit) {
+            Ok(Some(p)) => Some(p),
             Ok(None) => {
                 self.toast = Some("Entidade não encontrada para exportação.".into());
-                return;
+                None
             }
             Err(e) => {
-                self.toast = Some(format!("Erro ao carregar entidade completa: {e}"));
-                return;
+                self.toast = Some(format!("Erro ao carregar entidade para exportação: {e}"));
+                None
             }
+        }
+    }
+
+    fn do_export_json(&mut self, db: &Database) {
+        let Some(full) = self.load_for_export(db, 1_000_000) else {
+            return;
         };
         let cwd = env::current_dir().unwrap_or_else(|_| ".".into());
         match export_json(&full, &cwd) {
@@ -309,20 +554,8 @@ impl App {
     }
 
     fn do_export_csv(&mut self, db: &Database) {
-        let Some(nif) = self.profile.as_ref().map(|p| p.nif.clone()) else {
-            self.toast = Some("Seleciona primeiro uma entidade para exportar.".into());
+        let Some(full) = self.load_for_export(db, 1_000_000) else {
             return;
-        };
-        let full = match db.lookup_nif(&nif, 1_000_000) {
-            Ok(Some(p)) => p,
-            Ok(None) => {
-                self.toast = Some("Entidade não encontrada para exportação.".into());
-                return;
-            }
-            Err(e) => {
-                self.toast = Some(format!("Erro ao carregar entidade completa: {e}"));
-                return;
-            }
         };
         let cwd = env::current_dir().unwrap_or_else(|_| ".".into());
         match export_csv(&full, &cwd) {
@@ -333,5 +566,142 @@ impl App {
                 self.toast = Some(format!("Erro ao exportar CSV: {e}"));
             }
         }
+    }
+
+    fn do_export_report_html(&mut self, db: &Database) {
+        let Some(profile) = self.load_for_export(db, 25) else {
+            return;
+        };
+        let cwd = env::current_dir().unwrap_or_else(|_| ".".into());
+        match export_report_html(&profile, &cwd) {
+            Ok(path) => {
+                self.toast = Some(format!("Relatório HTML/PDF exportado: {}", path.display()));
+            }
+            Err(e) => {
+                self.toast = Some(format!("Erro ao exportar relatório HTML: {e}"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl App {
+    /// Construtor auxiliar para testes headless sem precisar de abrir SQLite em disco.
+    pub(crate) fn from_test_parts(
+        query: String,
+        hits: Vec<SearchHit>,
+        profile: Option<EntityProfile>,
+        status: DatabaseStatus,
+    ) -> Self {
+        let mut app = Self {
+            query,
+            focus: Focus::Results,
+            tab: DetailTab::Resumo,
+            base_role: BaseRoleFilter::Adjudicatario,
+            hits,
+            selected: 0,
+            profile: None,
+            detail_scroll: 0,
+            max_detail_scroll: Cell::new(0),
+            status,
+            toast: None,
+            show_help: false,
+            should_quit: false,
+            pending_search_at: None,
+            pending_profile_at: None,
+            profile_cache: HashMap::new(),
+            cache_order: VecDeque::new(),
+        };
+        app.apply_profile(profile);
+        app
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyEventState;
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent {
+            code,
+            modifiers: KeyModifiers::NONE,
+            kind: crossterm::event::KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        }
+    }
+
+    #[test]
+    fn debounces_search_caches_profiles_and_handles_help_and_navigation() {
+        let dir = std::env::temp_dir().join(format!("nifrs-tui-app-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let db_path = dir.join("tui.sqlite");
+        let _ = std::fs::remove_file(&db_path);
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            nifrs_core::schema::init_schema(&conn).unwrap();
+            conn.execute(
+                "INSERT INTO entidades (nif, kind, nome_principal, sede) VALUES ('500391670', 'pessoa_coletiva', 'AGUA DO FASTIO SA', 'Terras de Bouro')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO entidades (nif, kind, nome_principal, sede) VALUES ('500051070', 'administracao_publica', 'MUNICIPIO DE LISBOA', 'Lisboa')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO base_entidades_resumo (nif, designacao, num_contratos, tot_adjudicatario, tot_valor_adjudicatario, tot_adjudicante, tot_valor_adjudicante) VALUES ('500051070', 'MUNICIPIO DE LISBOA', 100, 2, 1000.0, 98, 500000.0)",
+                [],
+            )
+            .unwrap();
+            nifrs_core::schema::finalize_canonical_and_fts(&conn).unwrap();
+        }
+
+        let db = Database::open_readonly(&db_path).unwrap();
+        let mut app = App::new(&db, None).unwrap();
+
+        // Escrever na pesquisa não executa FTS nem lookup sincronamente (usa debounce de 120 ms)
+        for ch in "lisboa".chars() {
+            app.handle_key(key(KeyCode::Char(ch)), &db);
+        }
+        assert!(app.is_profile_pending());
+        assert!(app.hits.is_empty());
+        assert!(app.profile.is_none());
+
+        // Enter força pesquisa e carregamento imediato, selecionando papel Adjudicante dominante
+        app.handle_key(key(KeyCode::Enter), &db);
+        assert!(!app.is_profile_pending());
+        assert_eq!(app.hits.len(), 1);
+        assert_eq!(app.focus, Focus::Results);
+        assert_eq!(
+            app.profile.as_ref().map(|p| p.nif.as_str()),
+            Some("500051070")
+        );
+        assert_eq!(app.base_role, BaseRoleFilter::Adjudicante);
+
+        // Mudar pesquisa com debounce para outra entidade não mantém perfil stale durante carregamento
+        app.query = "500391670".into();
+        app.run_search(&db, false);
+        assert!(app.is_profile_pending());
+        assert!(app.profile.is_none());
+
+        // Modal de ajuda abre com '?' e fecha com Esc
+        app.focus = Focus::Results;
+        app.handle_key(key(KeyCode::Char('?')), &db);
+        assert!(app.show_help);
+        app.handle_key(key(KeyCode::Esc), &db);
+        assert!(!app.show_help);
+
+        // Nova pesquisa pelo NIF já em cache serve instantaneamente (0 ms, sem pending)
+        app.query = "500051070".into();
+        app.run_search(&db, false);
+        assert!(!app.is_profile_pending());
+        assert_eq!(
+            app.profile.as_ref().map(|p| p.nif.as_str()),
+            Some("500051070")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
