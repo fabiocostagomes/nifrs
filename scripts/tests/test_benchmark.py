@@ -8,6 +8,12 @@ def report(ms, digest="ok", db="same"):
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_require_the_same_queries(self):
+        baseline = report(10)
+        baseline["cases"]["indicators 508085888"] = {}
+        with self.assertRaisesRegex(ValueError, "consultas"):
+            compare(baseline, report(10), 25)
+
     def test_different_snapshots_are_not_comparable(self):
         with self.assertRaises(ValueError):
             compare(report(100), report(101, db="other"), 25)

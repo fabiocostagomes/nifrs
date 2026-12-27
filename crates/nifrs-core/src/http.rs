@@ -313,6 +313,83 @@ pub fn github_client() -> Result<Client> {
     Ok(client)
 }
 
+/// Distinguir uma falha ao ler a resposta de uma falha ao escrever no disco.
+struct RemoteBody {
+    response: reqwest::blocking::Response,
+    interrupted: bool,
+}
+
+impl Read for RemoteBody {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let read = self.response.read(buf);
+        self.interrupted = read.is_err();
+        read
+    }
+}
+
+/// Cada tentativa começa de novo, incluindo o ficheiro temporário e o SHA-256.
+/// Falhas locais, dados inválidos e erros HTTP permanentes são devolvidos de imediato.
+pub(crate) fn get_with_retries<T>(
+    client: &Client,
+    url: &str,
+    mut consume: impl FnMut(&mut dyn Read) -> Result<T>,
+) -> Result<T> {
+    for attempt in 0..3 {
+        let mut delay = 1u64 << attempt;
+        let error = match client.get(url).send() {
+            Ok(response) if response.status().is_success() => {
+                let mut body = RemoteBody {
+                    response,
+                    interrupted: false,
+                };
+                match consume(&mut body) {
+                    Err(e) if body.interrupted => e,
+                    result => return result,
+                }
+            }
+            Ok(response) => {
+                let transient = matches!(
+                    response.status().as_u16(),
+                    408 | 429 | 500 | 502 | 503 | 504
+                );
+                let retry_after = response.headers().get(reqwest::header::RETRY_AFTER);
+                if let Some(header) = retry_after {
+                    // Um prazo longo ou absoluto fica para uma execução posterior.
+                    delay = header
+                        .to_str()
+                        .ok()
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .unwrap_or(u64::MAX)
+                        .max(delay);
+                }
+                let status = response.status();
+                let error = match response.error_for_status() {
+                    Err(e) => NifrsError::Http(e),
+                    Ok(_) => {
+                        return Err(NifrsError::Other(format!(
+                            "Resposta HTTP inesperada ({status})"
+                        )));
+                    }
+                };
+                if !transient || delay > 30 {
+                    return Err(error);
+                }
+                error
+            }
+            Err(e) if e.is_timeout() || e.is_connect() || (e.is_request() && !e.is_redirect()) => {
+                NifrsError::Http(e)
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if attempt == 2 {
+            return Err(error);
+        }
+        eprintln!("  Transferência interrompida. Nova tentativa em {delay} s.");
+        thread::sleep(Duration::from_secs(delay));
+    }
+    unreachable!()
+}
+
 /// Descarrega de um cliente genérico para um ficheiro temporário exclusivo em `dir`,
 /// impondo opcionalmente um teto `max_bytes` e devolvendo o guarda RAII, o SHA-256 e o total de bytes lidos.
 pub(crate) fn download_to_unique_temp(
@@ -323,38 +400,39 @@ pub(crate) fn download_to_unique_temp(
     max_bytes: Option<u64>,
 ) -> Result<(TempFileGuard, String, u64)> {
     fs::create_dir_all(dir)?;
-    let mut resp = client.get(url).send()?.error_for_status()?;
-    let (mut file, guard) = create_unique_temp_file(dir, prefix)?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 256 * 1024];
-    let mut total_bytes = 0u64;
-    loop {
-        let to_read = match max_bytes {
-            Some(limit) => limit
-                .saturating_sub(total_bytes)
-                .saturating_add(1)
-                .min(buf.len() as u64) as usize,
-            None => buf.len(),
-        };
-        let n = resp.read(&mut buf[..to_read])?;
-        if n == 0 {
-            break;
+    get_with_retries(client, url, |resp| {
+        let (mut file, guard) = create_unique_temp_file(dir, prefix)?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut total_bytes = 0u64;
+        loop {
+            let to_read = match max_bytes {
+                Some(limit) => limit
+                    .saturating_sub(total_bytes)
+                    .saturating_add(1)
+                    .min(buf.len() as u64) as usize,
+                None => buf.len(),
+            };
+            let n = resp.read(&mut buf[..to_read])?;
+            if n == 0 {
+                break;
+            }
+            let next_total = total_bytes.saturating_add(n as u64);
+            if let Some(limit) = max_bytes
+                && next_total > limit
+            {
+                return Err(NifrsError::Other(format!(
+                    "Download excedeu o tamanho anunciado ({limit} bytes) para {url}"
+                )));
+            }
+            file.write_all(&buf[..n])?;
+            hasher.update(&buf[..n]);
+            total_bytes = next_total;
         }
-        let next_total = total_bytes.saturating_add(n as u64);
-        if let Some(limit) = max_bytes
-            && next_total > limit
-        {
-            return Err(NifrsError::Other(format!(
-                "Download excedeu o tamanho anunciado ({limit} bytes) para {url}"
-            )));
-        }
-        file.write_all(&buf[..n])?;
-        hasher.update(&buf[..n]);
-        total_bytes = next_total;
-    }
-    file.flush()?;
-    drop(file);
-    Ok((guard, hex::encode(hasher.finalize()), total_bytes))
+        file.flush()?;
+        drop(file);
+        Ok((guard, hex::encode(hasher.finalize()), total_bytes))
+    })
 }
 
 /// Descarrega de um cliente genérico (ex. GitHub Releases) para ficheiro temporário exclusivo e devolve SHA-256.

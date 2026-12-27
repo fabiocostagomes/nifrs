@@ -186,13 +186,21 @@
 - [x] Medir e apresentar a correspondência dos NIF por fonte e detetar quebras de cobertura.
 - [x] [Estudar os dados públicos do SIOE da DGAEP](docs/dgaep.md) para classificar entidades e identificar a sua integração orgânica.
 
+## v0.13.1 — Recuperação e compatibilidade
+
+- [x] [Retomar a publicação de uma edição validada](docs/automacao.md#validações-e-recuperação) após uma interrupção e testar cada fase da troca dos anexos.
+- [x] Repetir transferências após falhas transitórias e proteger os ficheiros locais quando falha a instalação.
+- [x] Medir duas consultas de indicadores, com e sem correspondências nas três fontes públicas.
+- [x] Testar a atualização a partir das versões 0.10.0, 0.11.0, 0.11.1, 0.12.0, 0.12.1 e 0.13.0.
+- [x] Simular a passagem de 2026 para 2027 e a chegada separada dos novos ficheiros nas duas variantes.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.
 - [x] [Rever as condições das cinco fontes opcionais](docs/reutilizacao.md) e identificar as condições de atribuição e as restrições de cada uma.
 - [ ] Confirmar as condições de reutilização e um acesso repetível ao SIOE antes de integrar a DGAEP. Manter os indicadores de pagamentos da DGAL e de produtores da APA em consulta local até esclarecer as restrições.
 - [x] [Testar instalação, execução e remoção com WinGet e Scoop](https://github.com/fabiocostagomes/nifrs/actions/runs/52103333026) em Windows x64.
-- [ ] Estabilizar os contratos de integração após testes de atualização entre várias versões antes de declarar a versão 1.0.
+- [ ] Estabilizar e documentar os contratos da CLI, da API e do MCP antes de declarar a versão 1.0.
 
 ## Distribuição e automação
 

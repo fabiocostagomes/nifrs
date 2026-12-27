@@ -33,3 +33,8 @@ jobs:
 
       - name: Validar automação dos snapshots e comparação de desempenho
         run: PYTHONPATH=scripts python3 -B -m unittest discover -s scripts/tests -v
+
+      - name: Simular atualizações e falhas de transferência em loopback
+        run: |
+          cargo build --locked --bin nifrs
+          python3 -B scripts/check_update.py target/debug/nifrs target/debug/nifrs

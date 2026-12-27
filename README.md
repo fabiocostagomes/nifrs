@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.13.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Para receber os indicadores da ACSS, do CORDIS e do TED, corre `nifrs update` ou, se usas o histórico completo, `nifrs update --full`. As bases v11 anteriores continuam a funcionar. Confirma a cobertura com `nifrs status` e a integridade com `nifrs doctor`.
+**Atualização para a v0.13.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Podes continuar a usar a base da v0.13.0. Se ainda não tens os indicadores da ACSS, do CORDIS e do TED, corre `nifrs update` ou, para o histórico completo, `nifrs update --full`. Em caso de interrupção da transferência, o nifrs faz até três tentativas e mantém a base anterior até validar a nova. Confirma a cobertura com `nifrs status` e a integridade com `nifrs doctor`.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash

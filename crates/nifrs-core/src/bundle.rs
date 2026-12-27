@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{NifrsError, Result};
 use crate::http::{
-    TempFileGuard, create_unique_temp_file, download_to_unique_temp, github_client,
-    next_unique_temp_path, parent_dir_or_dot, sha256_file,
+    TempFileGuard, create_unique_temp_file, download_to_unique_temp, get_with_retries,
+    github_client, next_unique_temp_path, parent_dir_or_dot, sha256_file,
 };
 use crate::query::{Database, IndicatorCoverage, SourceSyncInfo};
 use crate::schema::SCHEMA_VERSION;
@@ -461,11 +461,11 @@ pub fn update_from_release(release_base_url: &str, dest_db: &Path) -> Result<Upd
     let client = github_client()?;
 
     let manifest_url = format!("{base}/{MANIFEST_FILENAME}");
-    let manifest: SnapshotManifest = client
-        .get(&manifest_url)
-        .send()?
-        .error_for_status()?
-        .json()?;
+    let manifest: SnapshotManifest = get_with_retries(&client, &manifest_url, |body| {
+        let mut bytes = Vec::new();
+        body.read_to_end(&mut bytes)?;
+        Ok(serde_json::from_slice(&bytes)?)
+    })?;
 
     if dest_db.is_file() {
         let current_sha = sha256_file(dest_db)?;

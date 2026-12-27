@@ -16,6 +16,8 @@ from snapshot_release import sha256
 CASES = (
     "506362299",
     "analyze 506362299",
+    "indicators 508085888",
+    "indicators 506811913",
     "search --fonte startup",
     "top base",
     "top base --ano 2025",
@@ -48,6 +50,8 @@ def measure(binary, db, case, repeats):
 def compare(previous, current, percent):
     if previous["sqlite_sha256"] != current["sqlite_sha256"]:
         raise ValueError("As bases são diferentes. Medir a referência na mesma base.")
+    if previous["cases"].keys() != current["cases"].keys():
+        raise ValueError("As consultas mudaram. Repetir a medição de referência com o mesmo script.")
     failures = []
     for case, new in current["cases"].items():
         old = previous["cases"][case]

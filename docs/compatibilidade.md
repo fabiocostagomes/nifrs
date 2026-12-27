@@ -15,7 +15,7 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 
 ## Verificação
 
-`scripts/check-release.sh` verifica as rotas locais, compara o estado com o binário anterior, confronta os indicadores da CLI, da API e do MCP e compara as 12 consultas de referência. Os testes usam uma base oficial com os dados do município de Ponte de Lima e arrancam o serviço em loopback numa porta temporária. As rotas VIES e INE com acesso à rede ficam de fora. Para repetir apenas a integração, executa o comando seguinte.
+`scripts/check-release.sh` verifica as rotas locais, compara o estado com o binário anterior, confronta os indicadores da CLI, da API e do MCP e compara as 14 consultas de referência. Os testes usam uma base oficial com os dados do município de Ponte de Lima e arrancam o serviço em loopback numa porta temporária. As rotas VIES e INE com acesso à rede ficam de fora. Para repetir apenas a integração, executa o comando seguinte.
 
 ```bash
 python3 -B scripts/check_interfaces.py target/release/nifrs data/nifrs.sqlite "$(command -v nifrs)"

@@ -1889,6 +1889,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn new_year_only_changes_the_snapshot_when_a_resource_arrives() {
+        let dir = std::env::temp_dir().join(format!("nifrs-turn-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let families = [
+            "base_contratos2026.zip",
+            "base_modificacoes2026.json",
+            "base_anuncios2026.json",
+            "subv_2026.ods",
+            "doacoes_2026.ods",
+            "at_bf_2026.xlsx",
+            "eu_fts_2026.csv",
+            "at_consignacao_2026.xlsx",
+        ];
+        for name in families
+            .into_iter()
+            .chain(["base_contratos2012.zip", "base_contratos2028.zip"])
+        {
+            fs::write(dir.join(name), b"2026").unwrap();
+        }
+        for full in [false, true] {
+            let plan = |year| {
+                let mut opts = BuildOptions::through_year(full, year);
+                opts.cache_dir = dir.clone();
+                opts.from_source = false;
+                resolve_from_local_cache(&opts).unwrap()
+            };
+            let previous = plan(2026);
+            assert_eq!(previous.len(), families.len() + usize::from(full));
+            let hash = inputs_sha256(&previous).unwrap();
+            assert_eq!(inputs_sha256(&plan(2027)).unwrap(), hash);
+            for name in families {
+                let path = dir.join(name.replace("2026", "2027"));
+                fs::write(&path, b"2027").unwrap();
+                let current = plan(2027);
+                assert_eq!(current.len(), previous.len() + 1);
+                assert!(
+                    previous
+                        .iter()
+                        .all(|p| current.iter().any(|c| c.meta.fonte_key == p.meta.fonte_key))
+                );
+                assert_ne!(inputs_sha256(&current).unwrap(), hash);
+                assert_eq!(inputs_sha256(&plan(2026)).unwrap(), hash);
+                fs::remove_file(path).unwrap();
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn rollover_keeps_published_years_and_only_imports_available_files() {
         let dir = std::env::temp_dir().join(format!("nifrs-years-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();

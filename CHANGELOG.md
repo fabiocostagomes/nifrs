@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.13.1] — 2026-12-27
+
+A versão mantém o esquema SQLite v11. Quem já usa os dados da v0.13.0 só precisa de atualizar o executável.
+
+- `nifrs update` volta a tentar obter o manifesto ou o pacote quando há uma falha transitória. Só instala uma nova base depois de verificar a integridade e o conteúdo.
+- A [publicação das bases](docs/automacao.md#validações-e-recuperação) guarda a edição validada antes de iniciar o envio para uma publicação existente. Após uma interrupção, a próxima execução verifica os identificadores e os SHA-256 e reaproveita os anexos completos.
+- A instalação local conserva a cópia anterior à primeira tentativa até concluir a operação. Uma alteração concorrente à publicação suspende a recuperação.
+- A validação inclui falhas de rede e de publicação, atualizações a partir de várias versões, 14 consultas de desempenho e a chegada gradual dos ficheiros anuais de 2027.
+
 ## [0.13.0] — 2026-12-27
 
 As bases compacta e completa passam a incluir [indicadores públicos](docs/indicadores.md) da ACSS, do CORDIS e do TED. O esquema SQLite v11 continua compatível. Atualiza os dados com `nifrs update` ou `nifrs update --full` para consultar as novas fontes.

@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.13.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.13.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Preparar os indicadores públicos
 
@@ -57,11 +57,25 @@ O ensaio consulta a publicação e pode atualizar a cache. Para testar toda a co
 
 O script confirma os tamanhos e SHA-256 da base e do pacote, executa `PRAGMA quick_check` e verifica os metadados, os resumos BASE e as contagens de entidades e do índice FTS5. Recusa uma base vazia ou recursos repetidos. Uma descida nas contagens gera aviso. A ausência de uma fonte anterior ou uma queda superior a 10% nas entidades, linhas lidas ou linhas mantidas por recurso suspende a publicação. A mesma regra vale para o número de NIF elegíveis e com correspondência em cada extrato público. Usa `ALLOW_COVERAGE_LOSS=true` apenas após confirmar uma redução intencional na comparação dos manifestos. Esta opção mantém as verificações de integridade e o controlo independente da cache na preparação dos extratos.
 
-Os avisos de antiguidade são informativos. O limite é de 90 dias para o BASE corrente, PRR, PT2030 e GLEIF LEI e de 450 dias para INE, BPstat, DGAL, Startup e GLEIF ELF. Para séries anuais, verifica-se a última edição depois de 90 dias do fim do ano no BASE ou 365 dias nas restantes séries.
+Os avisos de antiguidade são informativos. O limite é de 90 dias para o BASE corrente, PRR, PT2030, GLEIF LEI, ACSS, CORDIS e TED e de 450 dias para INE, BPstat, DGAL, Startup e GLEIF ELF. Para séries anuais, verifica-se a última edição depois de 90 dias do fim do ano no BASE ou 365 dias nas restantes séries.
 
 Na primeira publicação, os anexos são verificados num rascunho. Nas seguintes, o script envia novos anexos com o prefixo `pending-`, confirma os SHA-256 no GitHub e guarda os anteriores com o prefixo `previous-pending-`. Troca primeiro o pacote, depois o manifesto. Se a atualização ou a instalação local falhar, tenta repor os anexos, as notas e os ficheiros anteriores.
 
-O GitHub troca um anexo de cada vez. Durante esse breve intervalo, uma atualização pode falhar e deve ser repetida. Se uma interrupção abrupta ou uma segunda falha impedir a reposição, suspende os temporizadores, identifica o par anterior pelo mesmo prefixo e confirma os SHA-256 antes de repor os nomes `nifrs.sqlite.zst` e `manifest.json`. Confere as notas e os ficheiros locais e executa um ensaio antes de reativar os temporizadores. Uma primeira publicação interrompida pode deixar um rascunho por rever.
+### Se a publicação for interrompida
+
+Desde a v0.13.1, ao atualizar uma publicação existente, o script guarda a edição validada numa pasta `.nifrs-publish-*` junto da base de saída. O ficheiro `publication.json` identifica a publicação de origem, os destinos, as opções de seleção e os ficheiros esperados. Antes da primeira troca de nomes, `swap.json` guarda os identificadores dos novos anexos. Mantém essa pasta e as cópias `.nifrs-install-*` até ao fim da recuperação.
+
+1. Volta a executar o mesmo serviço na mesma máquina ou aguarda a próxima execução do temporizador. O publicador verifica primeiro se existe uma edição pendente. Um ensaio com `DRY_RUN=true` valida os ficheiros pendentes sem alterar a publicação nem as bases locais.
+2. O publicador repete as verificações de integridade e cobertura, confirma a identidade da publicação e reutiliza os anexos completos. Um anexo interrompido é enviado novamente desde o início. Se a troca já começou, o publicador identifica cada ficheiro pelo ID e pelo SHA-256 antes de continuar. Os ficheiros anteriores mantêm-se disponíveis até a instalação local terminar.
+3. A execução que conclui a recuperação termina nessa edição. A próxima execução normal procura alterações nas fontes. Se os IDs, os destinos ou a seleção mudaram, confere o diário e a pasta pendente antes de intervir. Uma publicação criada pela primeira vez e interrompida em rascunho continua a exigir revisão manual.
+
+O GitHub troca um anexo de cada vez. Durante esse breve intervalo, uma atualização pode falhar. Se não existir um registo de recuperação válido, suspende os temporizadores e confirma os SHA-256 do pacote e do manifesto da mesma edição antes de repor os nomes `nifrs.sqlite.zst` e `manifest.json`. Confere as notas e os ficheiros locais e executa um ensaio antes de reativar os temporizadores.
+
+### Transferências
+
+`nifrs update` faz até três tentativas por recurso quando a ligação falha ou o servidor devolve HTTP 408, 429, 500, 502, 503 ou 504. As esperas são de um e dois segundos. Uma indicação `Retry-After` em segundos pode aumentá-las até 30 segundos. Para prazos superiores ou uma data absoluta, volta a tentar mais tarde. Cada tentativa usa um novo ficheiro temporário. Um erro de integridade, como um SHA-256 incorreto, interrompe a instalação.
+
+No publicador, leituras da API e envios para nomes temporários também admitem até três tentativas em falhas transitórias. Uma resposta perdida ao mudar um nome exige consultar o estado dos anexos antes de repetir a operação.
 
 ## Temporizadores
 
@@ -87,7 +101,7 @@ cargo build --locked --release --bin nifrs
 python3 -B scripts/benchmark.py --baseline referencia.json --output atual.json
 ```
 
-Cada uma das 12 consultas tem uma execução de aquecimento e cinco medições, incluindo o arranque da CLI. O script compara os SHA-256 da base e dos resultados JSON e devolve erro se o resultado mudar ou se a mediana aumentar mais de 25% **e** mais de 5 ms. Ajusta `--runs` e `--threshold` (percentagem) se necessário. A CI testa a lógica de comparação. As medições com dados reais são locais.
+Cada uma das 14 consultas tem uma execução de aquecimento e cinco medições, incluindo o arranque da CLI. O script compara os SHA-256 da base e dos resultados JSON e devolve erro se o resultado mudar ou se a mediana aumentar mais de 25% **e** mais de 5 ms. Ajusta `--runs` e `--threshold` (percentagem) se necessário. As consultas incluem `indicators 508085888` e `indicators 506811913`. Se a lista de consultas mudou, mede de novo a referência com o mesmo script. A CI testa a lógica de comparação. As medições com dados reais são locais.
 
 ### Tempo e memória da construção
 
@@ -111,3 +125,9 @@ Na medição local de 27 de dezembro de 2026, num i5-4278U com 8 GB de RAM, a co
 ## Antes de publicar os binários
 
 Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o executável instalado com o novo binário em sete repetições por consulta. O script simula uma atualização entre versões num servidor local descartável, incluindo erros de tamanho, SHA-256 e contagem de entidades. Valida ainda a formatação, Clippy, os testes, a integridade da base e a [compatibilidade das interfaces](compatibilidade.md). Guarda os dois relatórios em `target/benchmark-*` e termina com erro se houver regressões. Podes indicar `PREVIOUS_NIFRS`, `BENCH_DB` e `BENCH_RUNS`. Mantém as bases reais fora da CI pública.
+
+Podes passar caminhos de versões adicionais ao script. Cada executável cria uma base de teste isolada, atualizada pelo novo binário. O executável indicado por `PREVIOUS_NIFRS` serve de referência para os testes de desempenho. A CI usa duas bases sintéticas criadas com a compilação corrente e simula um erro temporário, uma interrupção a meio da transferência, um recurso inexistente e a falha persistente do servidor.
+
+```bash
+PREVIOUS_NIFRS=/caminho/0.13.0/nifrs ./scripts/check-release.sh /caminho/0.12.1/nifrs /caminho/0.11.1/nifrs
+```

@@ -213,6 +213,7 @@ class PublicationTests(unittest.TestCase):
             self.expected[name] = remote.sha256(self.path / name)
             self.entries[idx] = dict(name=name, id=idx, state="uploaded", digest="sha256:old")
         self.notes = "old"
+        (self.path / "notes").write_text("new")
         self.original = self.release()
         self.fault = None
         self.renames = 0

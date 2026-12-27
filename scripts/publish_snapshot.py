@@ -10,12 +10,13 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import uuid
 from contextlib import ExitStack, closing, contextmanager
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from refresh_indicators import refresh
-from snapshot_release import BUNDLE, MANIFEST, previous_manifest, publish, release, sha256
+from snapshot_release import BUNDLE, MANIFEST, assets, previous_manifest, publish, release, save_record, sha256, verify
 
 BIN = "target/release/nifrs"
 YEARS = ("BASE", "IGF", "BF", "EU_FTS", "CONSIGNACAO")
@@ -139,31 +140,43 @@ def build_args(tag, cache, db, folder, baseline):
     return args
 
 
+def install_dir(dest, transaction):
+    key = hashlib.sha256(os.fsencode(dest.name)).hexdigest()[:16]
+    return dest.parent / f".nifrs-install-{transaction}{key}"
+
+
 @contextmanager
-def install(source, dest, copy=False):
-    """Trocar um ficheiro local, mantendo o anterior até ao fim da operação."""
+def install(source, dest, copy=False, transaction=None, already_installed=False):
+    """Manter a cópia anterior à primeira tentativa, mesmo depois de uma interrupção."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=".nifrs-install-"))
-    previous, pending = tmp / "previous", tmp / "pending"
-    keep_backup = False
-    try:
+    tmp = install_dir(dest, transaction or uuid.uuid4().hex)
+    tmp.mkdir(mode=0o700, exist_ok=True)
+    if tmp.is_symlink():
+        raise RuntimeError(f"Pasta de instalação inesperada em {tmp}")
+    previous, pending, absent = tmp / "previous", tmp / "pending", tmp / "absent"
+    if not previous.exists() and not absent.exists():
         if dest.exists():
             os.link(dest, previous)
-        if copy or source.stat().st_dev != tmp.stat().st_dev:
-            shutil.copyfile(source, pending)
         else:
-            os.link(source, pending)
-        pending.replace(dest)
-        try:
-            yield
-        except BaseException:
-            if previous.exists():
-                keep_backup = True
-                previous.replace(dest)
-                keep_backup = False
+            absent.touch()
+    keep_backup = False
+    try:
+        if not already_installed:
+            pending.unlink(missing_ok=True)
+            if copy or source.stat().st_dev != tmp.stat().st_dev:
+                shutil.copyfile(source, pending)
             else:
-                dest.unlink(missing_ok=True)
-            raise
+                os.link(source, pending)
+            pending.replace(dest)
+        yield
+    except BaseException:
+        if previous.exists():
+            keep_backup = True
+            previous.replace(dest)
+            keep_backup = False
+        else:
+            dest.unlink(missing_ok=True)
+        raise
     finally:
         if keep_backup:
             warn(f"Falha na reposição de {dest}. Cópia preservada em {previous}")
@@ -181,7 +194,7 @@ def variant(sources):
             ("2012", "2015", "2007"): "data-full"}.get(tuple(starts))
 
 
-def sync_local(stack, db, manifest, tag):
+def sync_local(stack, db, manifest, tag, transaction=None):
     if not enabled("SYNC_LOCAL_DB"):
         return
     home = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
@@ -210,12 +223,15 @@ def sync_local(stack, db, manifest, tag):
             print(f"{tag}: preservada a seleção de fontes da base local.")
             return
         if sha256(dest) == manifest["sqlite_sha256"]:
+            if transaction and install_dir(dest, transaction).is_dir():
+                stack.enter_context(install(db, dest, transaction=transaction, already_installed=True))
+                return dest
             return
     elif tag != "data-latest":
         return
     if not db.is_file() or sha256(db) != manifest["sqlite_sha256"]:
         raise RuntimeError("Não foi possível verificar a base local para sincronização")
-    stack.enter_context(install(db, dest, copy=True))
+    stack.enter_context(install(db, dest, copy=True, transaction=transaction))
     # Ainda dentro do ExitStack, com a cópia anterior e o bloqueio disponíveis.
     if sha256(dest) != manifest["sqlite_sha256"]:
         raise RuntimeError(f"Cópia incompleta em {dest}")
@@ -273,7 +289,32 @@ def run(tag, cache, out, bundle, work):
     publish_candidate(tag, out, bundle, work, old, previous)
 
 
-def publish_candidate(tag, out, bundle, work, old, previous):
+def pending_dir(tag, out):
+    key = hashlib.sha256(tag.encode()).hexdigest()[:16]
+    return out.parent / f".nifrs-publish-{key}"
+
+
+def destinations(tag, out, bundle):
+    return {"tag": tag, "out": str(out.absolute()), "bundle": str(bundle.absolute()),
+            "years": [os.getenv(key + "_YEARS") for key in YEARS], "explicit": enabled("ONLY_EXPLICIT")}
+
+
+def resume(tag, out, bundle, work):
+    """Só recuperar a edição já validada para esta variante e estes destinos."""
+    if work.is_symlink() or not (work / "publication.json").is_file():
+        raise RuntimeError(f"Estado de publicação inválido em {work}")
+    record = json.loads((work / "publication.json").read_text())
+    if record["destinations"] != destinations(tag, out, bundle):
+        raise RuntimeError(f"A seleção de fontes ou destinos mudou. Conferir {work}")
+    old = record["old"]
+    baseline = work / "previous.json"
+    previous = json.loads(baseline.read_bytes())
+    verify(assets(old), {MANIFEST: sha256(baseline), BUNDLE: previous["zst_sha256"]})
+    print(f"{tag}: a retomar a publicação interrompida em {work}.")
+    publish_candidate(tag, out, bundle, work, old, previous, record)
+
+
+def publish_candidate(tag, out, bundle, work, old, previous, record=None):
     """Verificar a edição completa antes da primeira alteração aos destinos."""
     db, folder = work / "nifrs.sqlite", work / "bundle"
     today = dt.datetime.now(dt.timezone.utc).date()
@@ -285,19 +326,53 @@ def publish_candidate(tag, out, bundle, work, old, previous):
     check_diagnosis(tag, db, candidate)
     expected = validate(db, folder, candidate)
     notes = work / "notes.md"
-    with notes.open("wb") as stream:
-        subprocess.run(["scripts/snapshot-notes.sh", folder / MANIFEST, tag], stdout=stream, check=True)
+    if record:
+        if record["expected"] != expected or sha256(notes) != record["notes_sha256"]:
+            raise RuntimeError(f"Os ficheiros da publicação pendente mudaram em {work}")
+    else:
+        with notes.open("wb") as stream:
+            subprocess.run(["scripts/snapshot-notes.sh", folder / MANIFEST, tag], stdout=stream, check=True)
     if enabled("DRY_RUN"):
         print(f"{tag}: validação concluída, sem publicar ou instalar.")
         return
+
+    if old and not record:
+        # A pasta só se torna recuperável depois de todas as validações, antes
+        # do primeiro envio. Uma saída abrupta não destrói os ficheiros preparados.
+        record = {"old": {"id": old["id"], "body": old["body"],
+                          "assets": [assets(old)[name] for name in (BUNDLE, MANIFEST)]},
+                  "prefix": f"pending-{uuid.uuid4().hex}-", "destinations": destinations(tag, out, bundle),
+                  "expected": expected, "notes_sha256": sha256(notes)}
+        save_record(work / "publication.json", record)
+        pending = pending_dir(tag, out)
+        if pending.exists():
+            raise RuntimeError(f"Já existe uma publicação pendente em {pending}")
+        work.rename(pending)
+        work = pending
+        db, folder, notes = work / "nifrs.sqlite", work / "bundle", work / "notes.md"
+
+    transaction = record["prefix"] if record else None
+    options = dict(prefix=transaction, journal=work / "swap.json") if record else {}
     with ExitStack() as stack:
-        with publish(tag, old, folder, notes, expected):
-            stack.enter_context(install(db, out))
-            stack.enter_context(install(folder / BUNDLE, bundle / BUNDLE))
-            stack.enter_context(install(folder / MANIFEST, bundle / MANIFEST))
+        with publish(tag, old, folder, notes, expected, **options):
+            stack.enter_context(install(db, out, transaction=transaction))
+            for name in (BUNDLE, MANIFEST):
+                stack.enter_context(install(folder / name, bundle / name, transaction=transaction))
             check_replica(tag, out, candidate)
-            dest = sync_local(stack, out, candidate, tag)
+            dest = sync_local(stack, out, candidate, tag, transaction)
     sync_watch(dest)
+    if record:
+        # Se o último DELETE ou a confirmação falhar, manter o registo da
+        # instalação concluída. A próxima execução pode terminar a limpeza.
+        current = release(tag)
+        remote = assets(current)
+        verify(remote, expected)
+        if (current["id"] != old["id"] or current["body"] != notes.read_text()
+                or any(name.startswith(("previous-" + transaction, transaction)) for name in remote)):
+            raise RuntimeError(f"Publicação por confirmar. Mantida a recuperação em {work}")
+        # Retirar a pasta da fila atomicamente antes de apagar as cópias de trabalho.
+        with tempfile.TemporaryDirectory(dir=out.parent, prefix=".nifrs-done-") as done:
+            work.rename(Path(done) / "finished")
     print(f"{tag}: publicação verificada e cópias locais atualizadas.")
 
 
@@ -313,6 +388,10 @@ def main():
     # As duas variantes partilham a cache, incluindo ficheiros auxiliares.
     with (cache / ".publish.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        pending = pending_dir(tag, out)
+        if pending.exists() or pending.is_symlink():
+            resume(tag, out, bundle, pending)
+            return
         refresh(cache)
         with tempfile.TemporaryDirectory(dir=out.parent, prefix=".nifrs-") as work:
             run(tag, cache, out, bundle, Path(work))

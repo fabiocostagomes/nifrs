@@ -5,12 +5,32 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections import Counter
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from check_interfaces import mcp
-from snapshot_release import sha256
+from snapshot_release import BUNDLE, MANIFEST, sha256
+
+
+class Fixture(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        name = self.path.lstrip("/")
+        self.server.calls[name] += 1
+        faults = self.server.failures.get(name, [])
+        if not faults:
+            return super().do_GET()
+        fault = faults.pop(0)
+        if fault == "cut":
+            content = (Path(self.directory) / name).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content[:len(content) // 2])
+            self.close_connection = True
+        else:
+            self.send_error(fault)
 
 
 def build(binary, root, name):
@@ -33,7 +53,8 @@ def build(binary, root, name):
     return db
 
 
-def check(binary, dest, bundle, url):
+def check(binary, dest, bundle, server, test_retries):
+    url = f"http://127.0.0.1:{server.server_port}"
     cmd = [binary, "--json", "--db", dest, "update", "--release-url", url]
     expected = sha256(dest)
     path = bundle / "manifest.json"
@@ -51,10 +72,23 @@ def check(binary, dest, bundle, url):
             raise RuntimeError(f"Falha ao preservar a base anterior com {change or 'pacote truncado'}")
     archive.write_bytes(content)
     path.write_text(json.dumps(manifest))
+    if test_retries:
+        for filename, code, attempts in [(MANIFEST, 404, 1), (BUNDLE, 503, 3)]:
+            server.calls.clear()
+            server.failures = {filename: [code] * 4}
+            result = subprocess.run(cmd, capture_output=True, timeout=20)
+            if (not result.returncode or server.calls[filename] != attempts or sha256(dest) != expected
+                    or list(dest.parent.glob(".nifrs-*.tmp"))):
+                raise RuntimeError(f"Falha no limite de tentativas para {filename} (HTTP {code})")
+        server.calls.clear()
+        server.failures = {MANIFEST: [503], BUNDLE: ["cut"]}
     for updated in (True, False):
-        report = json.loads(subprocess.check_output(cmd))
+        report = json.loads(subprocess.check_output(cmd, timeout=30))
         if report["updated"] != updated or sha256(dest) != manifest["sqlite_sha256"]:
             raise RuntimeError("Falha na recuperação ou na segunda atualização")
+    if test_retries and (server.calls[MANIFEST] != 3 or server.calls[BUNDLE] != 2
+                         or list(dest.parent.glob(".nifrs-*.tmp"))):
+        raise RuntimeError("Falha na recuperação após um erro HTTP ou uma ligação interrompida")
     subprocess.run([binary, "--db", dest, "doctor", "--deep"], check=True, stdout=subprocess.DEVNULL)
     sample = json.loads(subprocess.check_output([binary, "--db", dest, "--json", "indicators", "516010085"]))
     if {s["source"] for s in sample["extra"] if s["origin"] == "public"} != {"acss", "cordis", "ted"}:
@@ -65,17 +99,24 @@ def check(binary, dest, bundle, url):
         raise RuntimeError("O MCP diverge da CLI ou do manifesto após a atualização")
 
 
-def main(binary, previous):
+def main(binary, *versions):
+    if not versions:
+        raise SystemExit("Indica o executável atual e pelo menos uma versão de origem.")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        dest = build(previous, root, "Anterior")
         bundle = build(binary, root, "Atual").parent / "bundle"
-        handler = partial(SimpleHTTPRequestHandler, directory=str(bundle))
+        handler = partial(Fixture, directory=str(bundle))
         with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            server.calls = Counter()
+            server.failures = {}
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                check(binary, dest, bundle, f"http://127.0.0.1:{server.server_port}")
+                for i, previous in enumerate(versions):
+                    dest = build(previous, root, f"Anterior-{i}")
+                    check(binary, dest, bundle, server, i == 0)
+                    print("Atualização verificada a partir de", subprocess.check_output(
+                        [previous, "--version"], text=True).strip())
             finally:
                 server.shutdown()
                 thread.join()
