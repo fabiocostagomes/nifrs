@@ -457,6 +457,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/dm-sans-latin.woff2", get(web_font_latin))
         .route("/dm-sans-latin-ext.woff2", get(web_font_latin_ext))
         .route("/health", get(health))
+        .route("/api/v1/openapi.json", get(openapi))
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
         .route("/api/v1/entities/{nif}/indicators", get(indicators))
@@ -494,6 +495,7 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
 
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(addr).await?;
+        let addr = listener.local_addr()?;
         eprintln!(
             "nifrs v{} API a escutar em http://{} ({} entidades, {} fontes)",
             nifrs_core::VERSION,
@@ -504,6 +506,8 @@ pub fn run_serve(db_path: &Path, host: &str, port: u16) -> nifrs_core::error::Re
         eprintln!("Endpoints:");
         eprintln!("  GET http://{addr}/ui  (interface web offline)");
         eprintln!("  GET http://{addr}/health");
+        eprintln!("  GET http://{addr}/api/v1/openapi.json");
+        eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}/indicators");
         eprintln!("  GET http://{addr}/api/v1/status");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}?limit=15");
         eprintln!("  GET http://{addr}/api/v1/entities/{{nif}}/analytics?top=10");
@@ -588,7 +592,9 @@ async fn index() -> impl IntoResponse {
         "endpoints": [
             "/ui",
             "/health",
+            "/api/v1/openapi.json",
             "/api/v1/status",
+            "/api/v1/entities/{nif}/indicators",
             "/api/v1/entities/{nif}?limit=15",
             "/api/v1/entities/{nif}/analytics?top=10",
             "/api/v1/entities/{nif}/report?format=html|md&limit=15",
@@ -604,6 +610,13 @@ async fn index() -> impl IntoResponse {
             "/api/v1/compare?nifs={nif1},{nif2}"
         ]
     }))
+}
+
+async fn openapi() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
+        include_str!("openapi.json"),
+    )
 }
 
 async fn health() -> impl IntoResponse {

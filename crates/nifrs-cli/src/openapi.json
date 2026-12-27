@@ -1,0 +1,513 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "nifrs",
+    "version": "1.0",
+    "description": "Consulta de dados públicos de entidades coletivas portuguesas. Os objetos podem conter campos adicionais."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Estado do processo",
+        "parameters": [],
+        "responses": {
+          "200": {"description": "Estado do processo", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Health"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "openapi",
+        "summary": "Descrição da API",
+        "parameters": [],
+        "responses": {
+          "200": {"description": "Descrição da API", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Specification"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "operationId": "status",
+        "summary": "Base instalada, cobertura e idade das fontes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Base instalada, cobertura e idade das fontes",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Status"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/entities/{nif}": {
+      "get": {
+        "operationId": "entity",
+        "summary": "Ficha de entidade coletiva",
+        "parameters": [{"$ref": "#/components/parameters/nifPath"}, {"$ref": "#/components/parameters/limit"}],
+        "responses": {
+          "200": {"description": "Ficha de entidade coletiva", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Entity"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/entities/{nif}/analytics": {
+      "get": {
+        "operationId": "analytics",
+        "summary": "Análise de contratação, parceiros e setor",
+        "parameters": [{"$ref": "#/components/parameters/nifPath"}, {"$ref": "#/components/parameters/top"}],
+        "responses": {
+          "200": {
+            "description": "Análise de contratação, parceiros e setor",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Analytics"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/entities/{nif}/indicators": {
+      "get": {
+        "operationId": "indicators",
+        "summary": "Contratos anuais, prazos de assinatura e dados opcionais",
+        "parameters": [{"$ref": "#/components/parameters/nifPath"}],
+        "responses": {
+          "200": {
+            "description": "Contratos anuais, prazos de assinatura e dados opcionais",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Indicators"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/entities/{nif}/report": {
+      "get": {
+        "operationId": "report",
+        "summary": "Dossiê para impressão ou edição",
+        "parameters": [{"$ref": "#/components/parameters/nifPath"}, {"$ref": "#/components/parameters/format"}, {"$ref": "#/components/parameters/limit"}],
+        "responses": {
+          "200": {
+            "description": "Dossiê para impressão ou edição",
+            "content": {"text/html": {"schema": {"type": "string"}}, "text/markdown": {"schema": {"type": "string"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/entities/{nif}/vies": {
+      "get": {
+        "operationId": "vies",
+        "summary": "Validação de IVA no VIES pela rede",
+        "parameters": [{"$ref": "#/components/parameters/nifPath"}],
+        "responses": {
+          "200": {
+            "description": "Validação de IVA no VIES pela rede",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Vies"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/entities/{nif}/ine-cae": {
+      "get": {
+        "operationId": "ineCae",
+        "summary": "Consulta de CAE no INE pela rede",
+        "parameters": [{"$ref": "#/components/parameters/nifPath"}],
+        "responses": {
+          "200": {"description": "Consulta de CAE no INE pela rede", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ine"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/sectors/{cae}/ine/{revisao}": {
+      "get": {
+        "operationId": "convertCae",
+        "summary": "Conversão de CAE no INE pela rede",
+        "parameters": [{"$ref": "#/components/parameters/cae5"}, {"$ref": "#/components/parameters/revisaoPath"}],
+        "responses": {
+          "200": {
+            "description": "Conversão de CAE no INE pela rede",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Conversion"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/sectors": {
+      "get": {
+        "operationId": "sectors",
+        "summary": "Setores com mais entidades",
+        "parameters": [{"$ref": "#/components/parameters/limit"}, {"$ref": "#/components/parameters/top"}],
+        "responses": {
+          "200": {"description": "Setores com mais entidades", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Sectors"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/regions": {
+      "get": {
+        "operationId": "regions",
+        "summary": "Concelhos com mais entidades",
+        "parameters": [{"$ref": "#/components/parameters/limit"}, {"$ref": "#/components/parameters/top"}],
+        "responses": {
+          "200": {"description": "Concelhos com mais entidades", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Regions"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/sectors/{cae}": {
+      "get": {
+        "operationId": "sector",
+        "summary": "Resumo por prefixo CAE",
+        "parameters": [{"$ref": "#/components/parameters/caePath"}, {"$ref": "#/components/parameters/top"}, {"$ref": "#/components/parameters/limit"}],
+        "responses": {
+          "200": {"description": "Resumo por prefixo CAE", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Sector"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/regions/{sede}": {
+      "get": {
+        "operationId": "region",
+        "summary": "Resumo por concelho",
+        "parameters": [{"$ref": "#/components/parameters/sedePath"}, {"$ref": "#/components/parameters/top"}, {"$ref": "#/components/parameters/limit"}],
+        "responses": {
+          "200": {"description": "Resumo por concelho", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Region"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "operationId": "search",
+        "summary": "Pesquisa por nome ou por pelo menos um filtro",
+        "parameters": [
+          {"$ref": "#/components/parameters/q"},
+          {"$ref": "#/components/parameters/sede"},
+          {"$ref": "#/components/parameters/cae"},
+          {"$ref": "#/components/parameters/cpv"},
+          {"$ref": "#/components/parameters/pme"},
+          {"$ref": "#/components/parameters/startup"},
+          {"$ref": "#/components/parameters/fonte"},
+          {"$ref": "#/components/parameters/limit"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Pesquisa por nome ou por pelo menos um filtro",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Hits"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/compare": {
+      "get": {
+        "operationId": "compare",
+        "summary": "Comparação de 2 a 10 NIFs distintos separados por vírgula",
+        "parameters": [{"$ref": "#/components/parameters/nifs"}],
+        "responses": {
+          "200": {
+            "description": "Comparação de 2 a 10 NIFs distintos separados por vírgula",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Comparison"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/rankings": {
+      "get": {
+        "operationId": "rankings",
+        "summary": "Rankings por fonte e filtros",
+        "parameters": [
+          {"$ref": "#/components/parameters/rankingSource"},
+          {"$ref": "#/components/parameters/ano"},
+          {"$ref": "#/components/parameters/imposto"},
+          {"$ref": "#/components/parameters/papel"},
+          {"$ref": "#/components/parameters/sede"},
+          {"$ref": "#/components/parameters/cae"},
+          {"$ref": "#/components/parameters/pme"},
+          {"$ref": "#/components/parameters/startup"},
+          {"$ref": "#/components/parameters/limit"}
+        ],
+        "responses": {
+          "200": {"description": "Rankings por fonte e filtros", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Rankings"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "nifPath": {"name": "nif", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9]{9}$"}},
+      "limit": {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200}},
+      "top": {"name": "top", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 50}},
+      "format": {"name": "format", "in": "query", "required": false, "schema": {"type": "string", "enum": ["html", "md"], "default": "md"}},
+      "cae5": {"name": "cae", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9]{5}$"}},
+      "revisaoPath": {"name": "revisao", "in": "path", "required": true, "schema": {"type": "integer", "enum": [3, 4]}},
+      "caePath": {"name": "cae", "in": "path", "required": true, "schema": {"type": "string"}},
+      "sedePath": {"name": "sede", "in": "path", "required": true, "schema": {"type": "string"}},
+      "q": {"name": "q", "in": "query", "required": false, "schema": {"type": "string"}},
+      "sede": {"name": "sede", "in": "query", "required": false, "schema": {"type": "string"}},
+      "cae": {"name": "cae", "in": "query", "required": false, "schema": {"type": "string"}},
+      "cpv": {"name": "cpv", "in": "query", "required": false, "schema": {"type": "string"}},
+      "pme": {"name": "pme", "in": "query", "required": false, "schema": {"type": "boolean"}},
+      "startup": {"name": "startup", "in": "query", "required": false, "schema": {"type": "boolean"}},
+      "fonte": {"name": "fonte", "in": "query", "required": false, "schema": {"type": "string"}},
+      "nifs": {"name": "nifs", "in": "query", "required": true, "schema": {"type": "string"}},
+      "rankingSource": {
+        "name": "fonte",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "default": "bf", "enum": ["bf", "base", "base-mod", "base-anuncios", "prr", "pt2030", "pt2020", "eu-fts", "igf"]}
+      },
+      "ano": {"name": "ano", "in": "query", "required": false, "schema": {"type": "integer"}},
+      "imposto": {"name": "imposto", "in": "query", "required": false, "schema": {"type": "string"}},
+      "papel": {"name": "papel", "in": "query", "required": false, "schema": {"type": "string"}}
+    },
+    "schemas": {
+      "Health": {"type": "object", "required": ["status", "version"], "properties": {"status": {"type": "string"}, "version": {"type": "string"}}},
+      "Error": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string"}}},
+      "Status": {
+        "type": "object",
+        "required": [
+          "db_path",
+          "db_size_bytes",
+          "total_entities",
+          "built_at",
+          "variant",
+          "schema_version",
+          "snapshot_age_days",
+          "source_age_days",
+          "warnings",
+          "sources"
+        ],
+        "properties": {
+          "db_path": {"type": "string"},
+          "db_size_bytes": {"type": "integer"},
+          "total_entities": {"type": "integer"},
+          "built_at": {"type": ["string", "null"]},
+          "variant": {"type": "string"},
+          "schema_version": {"type": ["integer", "null"]},
+          "snapshot_age_days": {"type": ["integer", "null"]},
+          "source_age_days": {"type": "object", "additionalProperties": {"type": ["integer", "null"]}},
+          "warnings": {"type": "array", "items": {"type": "string"}},
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["fonte", "entidade_oficial", "sha256", "resource_url", "rows_kept"],
+              "properties": {
+                "fonte": {"type": "string"},
+                "entidade_oficial": {"type": "string"},
+                "sha256": {"type": "string"},
+                "resource_url": {"type": "string"},
+                "rows_kept": {"type": "integer"}
+              }
+            }
+          }
+        }
+      },
+      "Entity": {
+        "type": "object",
+        "required": ["nif", "nome_principal", "kind", "sede", "cae", "nomes_alternativos", "pme", "pais"],
+        "properties": {
+          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
+          "nome_principal": {"type": "string"},
+          "kind": {"type": "string"},
+          "sede": {"type": ["string", "null"]},
+          "cae": {"type": ["string", "null"]},
+          "nomes_alternativos": {"type": "array", "items": {"type": "string"}},
+          "pme": {"type": ["boolean", "null"]},
+          "pais": {"type": ["string", "null"]}
+        }
+      },
+      "Analytics": {
+        "type": "object",
+        "required": ["nif", "nome_principal", "kind", "sede", "cae", "analise"],
+        "properties": {
+          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
+          "nome_principal": {"type": "string"},
+          "kind": {"type": "string"},
+          "sede": {"type": ["string", "null"]},
+          "cae": {"type": ["string", "null"]},
+          "analise": {"type": "object"}
+        }
+      },
+      "Indicators": {
+        "type": "object",
+        "required": ["nif", "annual", "notices", "excluded", "signing", "extra"],
+        "properties": {
+          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
+          "annual": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["year", "role", "contracts", "amount"],
+              "properties": {"year": {"type": "integer"}, "role": {"type": "string"}, "contracts": {"type": "integer"}, "amount": {"type": "number"}}
+            }
+          },
+          "notices": {"type": "integer"},
+          "excluded": {"type": "integer"},
+          "signing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["procedure", "notices", "median_days"],
+              "properties": {"procedure": {"type": "string"}, "notices": {"type": "integer"}, "median_days": {"type": "number"}}
+            }
+          },
+          "extra": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["source", "edition", "url", "values"],
+              "properties": {"source": {"type": "string"}, "edition": {"type": "string"}, "url": {"type": "string"}, "values": {"type": ["object", "array"]}}
+            }
+          }
+        }
+      },
+      "Vies": {
+        "type": "object",
+        "required": ["nif", "country_code", "vat_number", "status"],
+        "properties": {
+          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
+          "country_code": {"type": "string"},
+          "vat_number": {"type": "string"},
+          "status": {"type": "string"},
+          "valid": {"type": "boolean"}
+        }
+      },
+      "Ine": {
+        "type": "object",
+        "required": ["nif", "nome", "cae", "revisao", "fonte"],
+        "properties": {
+          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
+          "nome": {"type": "string"},
+          "cae": {"type": "string"},
+          "revisao": {"type": "integer"},
+          "fonte": {"type": "string"}
+        }
+      },
+      "Conversion": {
+        "type": "object",
+        "required": ["origem", "revisao", "revisao_destino", "correspondencias", "fonte"],
+        "properties": {
+          "origem": {"type": "object"},
+          "revisao": {"type": "integer"},
+          "revisao_destino": {"type": "integer"},
+          "correspondencias": {"type": "array", "items": {"type": "object"}},
+          "fonte": {"type": "string"}
+        }
+      },
+      "Sectors": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["total_entidades", "entidades_pme", "base_adjudicatario_eur", "cae_divisao", "designacao"],
+          "properties": {
+            "total_entidades": {"type": "integer"},
+            "entidades_pme": {"type": "integer"},
+            "base_adjudicatario_eur": {"type": "number"},
+            "cae_divisao": {"type": "string"},
+            "designacao": {"type": "string"}
+          }
+        }
+      },
+      "Regions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["total_entidades", "entidades_pme", "base_adjudicatario_eur", "sede"],
+          "properties": {
+            "total_entidades": {"type": "integer"},
+            "entidades_pme": {"type": "integer"},
+            "base_adjudicatario_eur": {"type": "number"},
+            "sede": {"type": "string"}
+          }
+        }
+      },
+      "Sector": {
+        "type": "object",
+        "required": ["cae_prefixo", "designacao_divisao", "totais", "top_sedes", "top_entidades"],
+        "properties": {
+          "cae_prefixo": {"type": "string"},
+          "designacao_divisao": {"type": "string"},
+          "totais": {"type": "object"},
+          "top_sedes": {"type": "array", "items": {"type": "object"}},
+          "top_entidades": {"type": "array", "items": {"type": "object"}}
+        }
+      },
+      "Region": {
+        "type": "object",
+        "required": ["sede_pesquisada", "sede_canonica", "correspondencia", "totais", "top_caes", "top_entidades"],
+        "properties": {
+          "sede_pesquisada": {"type": "string"},
+          "sede_canonica": {"type": "string"},
+          "correspondencia": {"type": "string"},
+          "totais": {"type": "object"},
+          "top_caes": {"type": "array", "items": {"type": "object"}},
+          "top_entidades": {"type": "array", "items": {"type": "object"}}
+        }
+      },
+      "Hits": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["nif", "nome_principal", "kind", "sede", "cae", "is_startup", "is_consignacao_irs"],
+          "properties": {
+            "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
+            "nome_principal": {"type": "string"},
+            "kind": {"type": "string"},
+            "sede": {"type": ["string", "null"]},
+            "cae": {"type": ["string", "null"]},
+            "is_startup": {"type": "boolean"},
+            "is_consignacao_irs": {"type": "boolean"}
+          }
+        }
+      },
+      "Rankings": {
+        "type": "object",
+        "required": ["fonte", "metrica", "entries"],
+        "properties": {
+          "fonte": {"type": "string"},
+          "metrica": {"type": "string"},
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["nif", "nome_principal", "kind", "sede", "cae", "rank"],
+              "properties": {
+                "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
+                "nome_principal": {"type": "string"},
+                "kind": {"type": "string"},
+                "sede": {"type": ["string", "null"]},
+                "cae": {"type": ["string", "null"]},
+                "rank": {"type": "integer"}
+              }
+            }
+          }
+        }
+      },
+      "Comparison": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["nif", "found"],
+          "properties": {"nif": {"type": "string", "pattern": "^[0-9]{9}$"}, "found": {"type": "boolean"}, "summary": {"type": "object"}}
+        }
+      },
+      "Specification": {
+        "type": "object",
+        "required": ["openapi", "info", "paths"],
+        "properties": {"openapi": {"type": "string"}, "info": {"type": "object"}, "paths": {"type": "object"}}
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Falha de validação, consulta ou serviço externo",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}, "text/plain": {"schema": {"type": "string"}}}
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+# Compatibilidade das integrações
+
+A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da API HTTP e a versão do esquema SQLite evoluem separadamente. A [especificação OpenAPI 3.1](../crates/nifrs-cli/src/openapi.json) cobre as rotas JSON e os relatórios. Para a obter diretamente da versão instalada, executa `nifrs serve` e abre [a descrição local](http://127.0.0.1:8080/api/v1/openapi.json).
+
+- Trata o NIF como uma cadeia de nove dígitos. Uma consulta direta de ficha inexistente devolve HTTP 404. Na comparação, verifica `found` antes de usar `summary`.
+- Os campos obrigatórios de cada resposta estão em `required`. Aceita campos adicionais. Um campo opcional pode estar ausente. Um valor nulo indica ausência de informação. Os montantes são em euros e os prazos em dias.
+- Uma evolução compatível pode acrescentar campos e novas rotas. A remoção de campos obrigatórios e as mudanças de tipo ou significado exigem uma nova versão da API ou um período de migração documentado. Antes da versão 1.0 do programa, este compromisso abrange os campos documentados na especificação. As tabelas SQLite internas podem mudar.
+- Usa `--json` na CLI. Os textos, o HTML e a disposição do terminal podem mudar. Os erros de argumentos HTTP podem vir em texto simples e os erros da aplicação incluem `error` em JSON.
+- No MCP, lê `result.isError` e o texto de `result.content`. As ferramentas `entity_indicators`, `data_sources_status` e `database_diagnostics` devolvem JSON no texto. A última executa o diagnóstico rápido. Usa `nifrs doctor --deep` na CLI para verificar todo o SQLite.
+- A validação VIES e as duas consultas individuais ao INE contactam serviços externos. As restantes consultas funcionam offline. A lista `watch` e o seu histórico ficam reservados à CLI. Os dados importados voluntariamente para `*.indicators.sqlite` tornam-se consultáveis pela API e pelo MCP. Mantém o servidor em `127.0.0.1` se só quiseres acesso local. Os dossiês HTML e Markdown incluem apenas as séries e os prazos calculados a partir da base principal.
+
+## Verificação
+
+`scripts/check-release.sh` verifica as rotas locais, compara o estado com o binário anterior, confronta os indicadores da CLI, da API e do MCP e compara as 12 consultas de referência. Os testes usam uma base oficial com os dados do município de Ponte de Lima e arrancam o serviço em loopback numa porta temporária. As rotas VIES e INE com acesso à rede ficam de fora. Para repetir apenas a integração, executa o comando seguinte.
+
+```bash
+python3 -B scripts/check_interfaces.py target/release/nifrs data/nifrs.sqlite "$(command -v nifrs)"
+```

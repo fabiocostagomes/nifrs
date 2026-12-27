@@ -209,6 +209,11 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         "inputSchema":{"type":"object","properties":{"nif":{"type":"string"}},"required":["nif"]}
                     },
                     {
+                        "name": "database_diagnostics",
+                        "description": "Verifica localmente o esquema, as contagens e o índice FTS5. Inclui os avisos de cobertura.",
+                        "inputSchema": {"type":"object", "properties":{}, "additionalProperties": false}
+                    },
+                    {
                         "name": "data_sources_status",
                         "description": "Devolve a proveniência, datas de atualização, licenças e contagem de registos de todas as fontes oficiais (dados.gov.pt e Autoridade Tributária) presentes na base de dados local do nifrs.",
                         "inputSchema": {
@@ -499,6 +504,14 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 .ok_or("Indica o NIF.")?;
             let report = db.indicators(nif).map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
+        }
+        "database_diagnostics" => {
+            let report = db.diagnose(false).map_err(|e| e.to_string())?;
+            Ok(
+                json!({"ok":true,"variant":report.variant,"schema_version":report.schema_version,
+                "total_entities":report.database.total_entities,"warnings":report.warnings})
+                .to_string(),
+            )
         }
         "data_sources_status" => {
             let st = db.status_report().map_err(|e| e.to_string())?;
