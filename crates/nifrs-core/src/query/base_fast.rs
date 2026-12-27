@@ -767,9 +767,12 @@ impl Database {
         struct SplitClusterAcc {
             count: u64,
             sum_eur: KahanSum,
-            sum_cents: i128,
+            sum_micro_eur: i128,
         }
-        // Acumulação por (papel, contraparte, ano, empreitada) com soma exata em cêntimos inteiros
+        // Acumulação por (papel, contraparte, ano, empreitada) em micro-euros inteiros (10^-6 EUR):
+        // elimina deriva binária f64 em somas exatas de cêntimos (ex.: 2364.78+16652.33+982.89 = 20000.00)
+        // preservando simultaneamente frações de cêntimo (ex.: 10000.004+10000.004 = 20000.008).
+        const CCP_MICRO_EUR_SCALE: f64 = 1_000_000.0;
         let mut split_clusters: HashMap<(u8, String, i64, bool), SplitClusterAcc> = HashMap::new();
 
         for (role_idx, (my_papel, partner_papel)) in [
@@ -842,19 +845,18 @@ impl Database {
                 if info.ad_eligible
                     && let Some(ano) = info.ano
                 {
-                    let limiar_cents: i128 = if info.is_empreitada {
-                        3_000_000
+                    let limiar_eur = if info.is_empreitada {
+                        30_000.0
                     } else {
-                        2_000_000
+                        20_000.0
                     };
-                    let preco_cents = (info.preco * 100.0).round() as i128;
-                    if preco_cents < limiar_cents {
+                    if info.preco < limiar_eur {
                         let entry = split_clusters
                             .entry((role_idx as u8, pnif, ano, info.is_empreitada))
                             .or_default();
                         entry.count += 1;
                         entry.sum_eur.add(info.preco);
-                        entry.sum_cents += preco_cents;
+                        entry.sum_micro_eur += (info.preco * CCP_MICRO_EUR_SCALE).round() as i128;
                     }
                 }
             }
@@ -902,12 +904,16 @@ impl Database {
                 .collect();
         }
 
-        // Prepara clusters de ajustes diretos acima do limiar CCP (comparação exata em cêntimos inteiros)
+        // Prepara clusters de ajustes diretos acima do limiar CCP (comparação exata em micro-euros inteiros)
         let mut raw_clusters: Vec<(f64, u64, u8, String, i64, bool)> = split_clusters
             .into_iter()
             .filter_map(|((role_u8, pnif, ano, is_emp), acc)| {
-                let limiar_cents: i128 = if is_emp { 3_000_000 } else { 2_000_000 };
-                if acc.count >= 2 && acc.sum_cents > limiar_cents {
+                let limiar_micro_eur: i128 = if is_emp {
+                    30_000_000_000
+                } else {
+                    20_000_000_000
+                };
+                if acc.count >= 2 && acc.sum_micro_eur > limiar_micro_eur {
                     Some((acc.sum_eur.total(), acc.count, role_u8, pnif, ano, is_emp))
                 } else {
                     None

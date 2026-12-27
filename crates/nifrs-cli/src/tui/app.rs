@@ -506,6 +506,9 @@ impl App {
             KeyCode::Char('9') => self.set_tab(DetailTab::Analise),
             KeyCode::Char('0') => self.set_tab(DetailTab::Fontes),
             KeyCode::Char('a') if self.tab == DetailTab::Base => {
+                if self.pending_profile_at.is_some() {
+                    self.load_selected_profile(db);
+                }
                 self.base_role = match self.base_role {
                     BaseRoleFilter::Adjudicatario => BaseRoleFilter::Adjudicante,
                     BaseRoleFilter::Adjudicante => BaseRoleFilter::Adjudicatario,
@@ -774,6 +777,24 @@ mod tests {
             app.profile.as_ref().map(|p| p.nif.as_str()),
             Some("500051070")
         );
+
+        // Na aba BASE, premir 'a' durante carregamento diferido de entidade fora da cache
+        // conclui o carregamento primeiro e preserva a escolha do papel feita pelo utilizador.
+        app.query = "500391670".into();
+        app.run_search(&db, false);
+        assert!(app.is_profile_pending());
+        app.tab = DetailTab::Base;
+        app.focus = Focus::Results;
+        app.handle_key(key(KeyCode::Char('a')), &db);
+        assert!(!app.is_profile_pending());
+        assert_eq!(
+            app.profile.as_ref().map(|p| p.nif.as_str()),
+            Some("500391670")
+        );
+        // 500391670 tem papel default Adjudicatario; premir 'a' alterna para Adjudicante e mantém-no
+        assert_eq!(app.base_role, BaseRoleFilter::Adjudicante);
+        assert!(!app.tick(&db));
+        assert_eq!(app.base_role, BaseRoleFilter::Adjudicante);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

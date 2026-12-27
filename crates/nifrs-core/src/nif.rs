@@ -237,15 +237,21 @@ pub fn clean_entity_name(raw: &str) -> String {
         }
     }
 
-    // Remove prefixo tipo "1 - " ou "12 - " que surge em múltiplos adjudicatários do BASE
-    if let Some(pos) = collapsed.find(" - ") {
-        let prefix = &collapsed[..pos];
+    // Remove prefixos numéricos de lote tipo "1 - " ou encadeados "1 - 2 - " (idempotente)
+    let mut s = collapsed.as_str();
+    while let Some(pos) = s.find(" - ") {
+        let prefix = &s[..pos];
         if !prefix.is_empty() && prefix.len() <= 3 && prefix.bytes().all(|b| b.is_ascii_digit()) {
-            let rest = collapsed[pos + 3..].trim();
+            let rest = s[pos + 3..].trim();
             if !rest.is_empty() {
-                return rest.to_string();
+                s = rest;
+                continue;
             }
         }
+        break;
+    }
+    if s.len() != collapsed.len() {
+        return s.to_string();
     }
 
     collapsed
@@ -555,6 +561,10 @@ mod tests {
             clean_entity_name("1 - MEO - SERVIÇOS DE COMUNICAÇÕES E MULTIMÉDIA, S.A."),
             "MEO - SERVIÇOS DE COMUNICAÇÕES E MULTIMÉDIA, S.A."
         );
+        // Prefixos numéricos encadeados são removidos de forma idempotente numa só chamada
+        let chained = clean_entity_name("1 - 2 - Empresa");
+        assert_eq!(chained, "Empresa");
+        assert_eq!(clean_entity_name(&chained), "Empresa");
         assert_eq!(
             clean_entity_name("  FUNDAÇÃO   GASPAR FRUTUOSO, FP "),
             "FUNDAÇÃO GASPAR FRUTUOSO, FP"

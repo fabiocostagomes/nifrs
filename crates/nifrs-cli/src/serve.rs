@@ -194,6 +194,7 @@ enum CacheKey {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum InflightOutcome {
     Ok(Bytes),
+    NotFound,
     Err(StatusCode, String),
 }
 
@@ -618,19 +619,19 @@ fn json_raw_response(body: Bytes) -> Response {
         .into_response()
 }
 
-async fn singleflight_json<F>(
+async fn singleflight_optional_json<F>(
     state: &AppState,
     cache_key: CacheKey,
     compute_bytes: F,
-) -> Result<Response, ApiError>
+) -> Result<Option<Response>, ApiError>
 where
-    F: FnOnce(&Database) -> Result<Bytes, ApiError> + Send + 'static,
+    F: FnOnce(&Database) -> Result<Option<Bytes>, ApiError> + Send + 'static,
 {
     let mut compute_opt = Some(compute_bytes);
     for _attempt in 0..2 {
         let fp = state.db_pool.current_fingerprint();
         let mut rx = match state.resp_cache.probe_or_claim(&cache_key, fp) {
-            CacheProbe::Hit(hit) => return Ok(json_raw_response(hit)),
+            CacheProbe::Hit(hit) => return Ok(Some(json_raw_response(hit))),
             CacheProbe::Wait(rx) => rx,
             CacheProbe::Leader { id, tx, rx } => {
                 let Some(compute_fn) = compute_opt.take() else {
@@ -656,16 +657,17 @@ where
                         let db = pool_for_block.checkout().map_err(ApiError::from)?;
                         let conn_fp = db.fingerprint;
                         let body = compute_fn(&db)?;
-                        Ok::<(Option<DbFingerprint>, Bytes), ApiError>((conn_fp, body))
+                        Ok::<(Option<DbFingerprint>, Option<Bytes>), ApiError>((conn_fp, body))
                     })
                     .await;
 
                     let outcome = match join_res {
-                        Ok(Ok((conn_fp, body))) => {
+                        Ok(Ok((conn_fp, Some(body)))) => {
                             let fp_now = pool.current_fingerprint();
                             cache.insert(key_owned.clone(), conn_fp, fp_now, body.clone());
                             InflightOutcome::Ok(body)
                         }
+                        Ok(Ok((_, None))) => InflightOutcome::NotFound,
                         Ok(Err(api_err)) => InflightOutcome::Err(api_err.status, api_err.message),
                         Err(join_err) => InflightOutcome::Err(
                             StatusCode::INTERNAL_SERVER_ERROR,
@@ -681,7 +683,8 @@ where
 
         if let Ok(val) = rx.wait_for(|v| v.is_some()).await {
             return match val.as_ref().expect("watch aguardou Some") {
-                InflightOutcome::Ok(body) => Ok(json_raw_response(body.clone())),
+                InflightOutcome::Ok(body) => Ok(Some(json_raw_response(body.clone()))),
+                InflightOutcome::NotFound => Ok(None),
                 InflightOutcome::Err(status, msg) => Err(ApiError::new(*status, msg.clone())),
             };
         }
@@ -704,17 +707,21 @@ where
     T: Serialize + Send + 'static,
     F: FnOnce(&Database) -> nifrs_core::error::Result<Option<T>> + Send + 'static,
 {
-    singleflight_json(state, cache_key, move |db| {
+    match singleflight_optional_json(state, cache_key, move |db| {
         let val_opt = compute(db).map_err(ApiError::from)?;
         match val_opt {
             Some(val) => {
                 let bytes = Bytes::from(serde_json::to_vec(&val).map_err(NifrsError::from)?);
-                Ok(bytes)
+                Ok(Some(bytes))
             }
-            None => Err(ApiError::new(StatusCode::NOT_FOUND, not_found_msg)),
+            None => Ok(None),
         }
     })
-    .await
+    .await?
+    {
+        Some(resp) => Ok(resp),
+        None => Err(ApiError::new(StatusCode::NOT_FOUND, not_found_msg)),
+    }
 }
 
 async fn cached_json_query<T, F>(
@@ -727,7 +734,7 @@ where
     T: Serialize + Send + 'static,
     F: FnOnce(&Database) -> nifrs_core::error::Result<T> + Send + 'static,
 {
-    singleflight_json(state, cache_key, move |db| {
+    match singleflight_optional_json(state, cache_key, move |db| {
         let val = compute(db).map_err(|e| match e {
             NifrsError::Other(msg) if bad_request_on_other => {
                 ApiError::new(StatusCode::BAD_REQUEST, msg)
@@ -735,9 +742,16 @@ where
             other => ApiError::from(other),
         })?;
         let bytes = Bytes::from(serde_json::to_vec(&val).map_err(NifrsError::from)?);
-        Ok(bytes)
+        Ok(Some(bytes))
     })
-    .await
+    .await?
+    {
+        Some(resp) => Ok(resp),
+        None => Err(ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Resposta ausente inesperada para consulta obrigatória.".to_string(),
+        )),
+    }
 }
 
 async fn status(State(state): State<AppState>) -> Result<Response, ApiError> {
@@ -1296,7 +1310,8 @@ mod tests {
                 Some(InflightOutcome::Ok(Bytes::from_static(b"{\"ok\":1}")))
             );
 
-            // 2. Pedidos concorrentes que dão 404 executam a consulta uma única vez e não poluem a cache
+            // 2. Pedidos concorrentes que dão 404 executam a consulta uma única vez, não poluem a cache
+            //    e preservam a mensagem 404 com o parâmetro original de cada pedido (ex.: `500391670` vs `PT500391670`)
             let dir = std::env::temp_dir().join(format!(
                 "nifrs-serve-sf-test-{}",
                 std::time::SystemTime::now()
@@ -1317,30 +1332,43 @@ mod tests {
                 external_sem: Arc::new(Semaphore::new(2)),
             };
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let raw_inputs = [
+                "500391670",
+                "PT500391670",
+                "500 391 670",
+                "PT 500391670",
+                "500391670",
+                "PT500391670",
+            ];
             let mut handles = Vec::new();
-            for _ in 0..6 {
+            for raw in raw_inputs {
                 let st = state.clone();
                 let c = Arc::clone(&calls);
+                let expected_msg = format!("Nenhum registo encontrado para o NIF {raw}");
+                let msg_clone = expected_msg.clone();
                 handles.push(tokio::spawn(async move {
-                    cached_optional_json_query::<serde_json::Value, _>(
+                    let res = cached_optional_json_query::<serde_json::Value, _>(
                         &st,
                         CacheKey::Entity {
                             nif: "500391670".into(),
                             limit: 15,
                         },
-                        "Não encontrado".into(),
+                        msg_clone,
                         move |_db| {
                             c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                             std::thread::sleep(Duration::from_millis(40));
                             Ok(None)
                         },
                     )
-                    .await
+                    .await;
+                    (expected_msg, res)
                 }));
             }
             for h in handles {
-                let err = h.await.unwrap().unwrap_err();
+                let (expected_msg, res) = h.await.unwrap();
+                let err = res.unwrap_err();
                 assert_eq!(err.status, StatusCode::NOT_FOUND);
+                assert_eq!(err.message, expected_msg);
             }
             assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
             assert_eq!(

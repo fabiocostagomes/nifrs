@@ -3,6 +3,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -211,6 +212,55 @@ pub struct SnapshotManifest {
     pub sources: Vec<SourceSyncInfo>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileGeneration {
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+fn file_generation(meta: &fs::Metadata) -> FileGeneration {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    FileGeneration {
+        #[cfg(unix)]
+        dev: meta.dev(),
+        #[cfg(unix)]
+        ino: meta.ino(),
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    }
+}
+
+/// Gera um nome de ficheiro de lock curto (32 bytes) e determinístico por ficheiro de destino,
+/// evitando `ENAMETOOLONG` mesmo com nomes longos perto de `NAME_MAX` (255 bytes).
+fn update_lock_path(parent_dir: &Path, dest_db: &Path) -> PathBuf {
+    let mut hasher = Sha256::new();
+    match dest_db.file_name() {
+        Some(name) => hasher.update(name.as_encoded_bytes()),
+        None => hasher.update(b"nifrs.sqlite"),
+    }
+    let digest = hex::encode(hasher.finalize());
+    parent_dir.join(format!(".nifrs-upd-{}.lock", &digest[..16]))
+}
+
+fn ensure_same_generation(
+    expected: &FileGeneration,
+    actual: &FileGeneration,
+    db_path: &Path,
+) -> Result<()> {
+    if expected != actual {
+        return Err(NifrsError::Other(format!(
+            "A base de dados de origem {} foi alterada ou substituída durante o empacotamento; repete a operação sobre um snapshot estável",
+            db_path.display()
+        )));
+    }
+    Ok(())
+}
+
 /// Reverte a publicação de `zst_path` quando a substituição de `manifest.json` falha.
 /// Se a reposição da cópia de segurança também falhar, preserva o backup em disco e
 /// devolve um erro composto com ambos os motivos e o caminho de recuperação.
@@ -244,20 +294,36 @@ pub fn create_bundle(
     out_dir: &Path,
 ) -> Result<(PathBuf, PathBuf, SnapshotManifest)> {
     fs::create_dir_all(out_dir)?;
+
+    // Abre primeiro o descritor de ficheiro e mantém uma transação de leitura SQLite ativa
+    // durante a recolha de metadados e a compressão, validando que ambos pertencem exatamente
+    // à mesma geração imutável do ficheiro `db_path`.
+    let raw_src_file = File::open(db_path)?;
+    let expected_gen = file_generation(&raw_src_file.metadata()?);
     let db = Database::open_readonly(db_path)?;
+    let _read_snap = db.read_snapshot()?;
+    ensure_same_generation(
+        &expected_gen,
+        &file_generation(&fs::metadata(db_path)?),
+        db_path,
+    )?;
+
     let status = db.sources_status()?;
     let schema_version = db.schema_version()?.unwrap_or(SCHEMA_VERSION);
-    drop(db);
+    // Agora o SHARED lock da transação de leitura está garantidamente ativo; confirma que a
+    // geração do ficheiro continua idêntica à do descritor `raw_src_file` antes de comprimir.
+    ensure_same_generation(
+        &expected_gen,
+        &file_generation(&fs::metadata(db_path)?),
+        db_path,
+    )?;
 
     let zst_path = out_dir.join(BUNDLE_FILENAME);
     let manifest_path = out_dir.join(MANIFEST_FILENAME);
     let (tmp_zst_file, tmp_zst_guard) = create_unique_temp_file(out_dir, BUNDLE_FILENAME)?;
 
     let (sqlite_sha256, sqlite_size_bytes, zst_sha256, zst_size_bytes) = {
-        let mut src = HashingReader::new(BufReader::with_capacity(
-            STREAM_BUF_CAP,
-            File::open(db_path)?,
-        ));
+        let mut src = HashingReader::new(BufReader::with_capacity(STREAM_BUF_CAP, raw_src_file));
         let dst = HashingWriter::new(BufWriter::with_capacity(STREAM_BUF_CAP, tmp_zst_file));
 
         // Nível 9 + Zstd multi-thread: ótima compressão aproveitando todos os núcleos disponíveis
@@ -282,10 +348,27 @@ pub fn create_bundle(
             encoder.write_all(&buf[..n])?;
         }
         let dst = encoder.finish()?;
+        let src_meta_after = src.inner.get_ref().metadata()?;
+        ensure_same_generation(&expected_gen, &file_generation(&src_meta_after), db_path)?;
+        ensure_same_generation(
+            &expected_gen,
+            &file_generation(&fs::metadata(db_path)?),
+            db_path,
+        )?;
+
         let (sqlite_sha256, sqlite_size_bytes) = src.finish();
+        if sqlite_size_bytes != expected_gen.len {
+            return Err(NifrsError::Other(format!(
+                "Tamanho lido de {} ({sqlite_size_bytes} bytes) diverge da geração inicial ({} bytes)",
+                db_path.display(),
+                expected_gen.len
+            )));
+        }
         let (zst_sha256, zst_size_bytes) = dst.finish()?;
         (sqlite_sha256, sqlite_size_bytes, zst_sha256, zst_size_bytes)
     };
+    drop(_read_snap);
+    drop(db);
 
     let manifest = SnapshotManifest {
         schema_version,
@@ -390,14 +473,7 @@ pub fn update_from_release(release_base_url: &str, dest_db: &Path) -> Result<Upd
     drop(tmp_zst_guard);
     unpack_res?;
 
-    let lock_name = format!(
-        ".{}.nifrs-update.lock",
-        dest_db
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("nifrs.sqlite")
-    );
-    let lock_path = parent_dir.join(lock_name);
+    let lock_path = update_lock_path(parent_dir, dest_db);
     with_publish_lock(&lock_path, || {
         tmp_db_guard.persist_to(dest_db)?;
         Ok(())
@@ -696,6 +772,52 @@ mod tests {
         // O backup tem de permanecer preservado e intacto em disco após o Drop do guard.
         assert!(backup_path.is_file(), "backup foi apagado indevidamente");
         assert_eq!(sha256_file(&backup_path).unwrap(), expected_sha);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_lock_path_is_short_deterministic_and_distinct_for_long_db_names() {
+        let dir = Path::new("/tmp/nifrs-lock-test");
+        let long_a = dir.join(format!("{}.sqlite", "a".repeat(235)));
+        let long_b = dir.join(format!("{}.sqlite", "b".repeat(235)));
+
+        let lock_a1 = update_lock_path(dir, &long_a);
+        let lock_a2 = update_lock_path(dir, &long_a);
+        let lock_b = update_lock_path(dir, &long_b);
+
+        assert_eq!(lock_a1, lock_a2);
+        assert_ne!(lock_a1, lock_b);
+        let name_len = lock_a1.file_name().unwrap().len();
+        assert_eq!(
+            name_len, 32,
+            "nome do lock deve ser curto e fixo (32 bytes)"
+        );
+    }
+
+    #[test]
+    fn ensure_same_generation_detects_replaced_source_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "nifrs-bundle-gen-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("live.sqlite");
+        let replacement = dir.join("replacement.sqlite");
+        make_test_db(&db_path, "500391670", "GERACAO 1 SA");
+        make_test_db(&replacement, "501373357", "GERACAO 2 SA MAIS LONGA");
+
+        let f1 = File::open(&db_path).unwrap();
+        let gen1 = file_generation(&f1.metadata().unwrap());
+        fs::rename(&replacement, &db_path).unwrap();
+        let gen2 = file_generation(&fs::metadata(&db_path).unwrap());
+
+        let err = ensure_same_generation(&gen1, &gen2, &db_path).unwrap_err();
+        assert!(err.to_string().contains("alterada ou substituída"));
+        drop(f1);
 
         let _ = fs::remove_dir_all(&dir);
     }

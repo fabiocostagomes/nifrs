@@ -228,14 +228,10 @@ impl DadosGovClient {
     pub fn download_file(&self, url: &str, dest: &Path) -> Result<String> {
         let parent = parent_dir_or_dot(dest);
         fs::create_dir_all(parent)?;
-        let prefix = dest
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("nifrs-download");
         let mut last_err = None;
 
         for attempt in 0..self.max_retries {
-            let (tmp_file, guard) = create_unique_temp_file(parent, prefix)?;
+            let (tmp_file, guard) = create_unique_temp_file(parent, "nifrs-dl")?;
             match self.try_download_once(url, tmp_file) {
                 Ok(hash) => {
                     guard.persist_to(dest)?;
@@ -361,11 +357,7 @@ pub(crate) fn download_to_unique_temp(
 /// Descarrega de um cliente genérico (ex. GitHub Releases) para ficheiro temporário exclusivo e devolve SHA-256.
 pub fn download_with_client(client: &Client, url: &str, dest: &Path) -> Result<String> {
     let parent = parent_dir_or_dot(dest);
-    let prefix = dest
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("nifrs-download");
-    let (guard, sha, _) = download_to_unique_temp(client, url, parent, prefix, None)?;
+    let (guard, sha, _) = download_to_unique_temp(client, url, parent, "nifrs-dl", None)?;
     guard.persist_to(dest)?;
     Ok(sha)
 }

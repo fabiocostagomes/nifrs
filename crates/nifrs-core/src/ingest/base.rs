@@ -2001,7 +2001,7 @@ mod tests {
                       {"AliasPais": "ESP", "NIPCEntidade": "B12345678", "Entidade": "Estrangeira"}
                     ],
                     "adjudicante": [{"nifEntContrato": "600000001", "descEntContrato": "Entidade Pública"}],
-                    "adjudicatarios": [{"nifEntContrato": "500391670", "descEntContrato": "1 - Fornecedor SA", "adjudicatarioPME": "Sim"}]
+                    "adjudicatarios": [{"nifEntContrato": "500391670", "descEntContrato": "1 - 2 - Fornecedor SA", "adjudicatarioPME": "Sim"}]
                   },
                   {
                     "idcontrato": "9002",
@@ -2092,6 +2092,16 @@ mod tests {
             )
             .unwrap();
         assert_eq!(conv_name, "Convidada Alfa [NIF-RGPD]");
+
+        // Prefixos numéricos encadeados ("1 - 2 - Fornecedor SA") são removidos até "Fornecedor SA"
+        let supp_name: String = conn
+            .query_row(
+                "SELECT nome_principal FROM entidades WHERE nif = '500391670'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(supp_name, "Fornecedor SA");
 
         // designacao em base_contrato_partes fica NULL (guardada em entidades/entidade_nomes)
         let null_desig: i64 = conn

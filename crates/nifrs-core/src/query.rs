@@ -43,7 +43,7 @@ struct SchemaCaps {
     has_pt2020_natureza: bool,
     has_prr_nota: bool,
     use_sede_fold: bool,
-    use_base_resumo: bool,
+    has_base_resumo_table: bool,
 }
 
 impl SchemaCaps {
@@ -111,17 +111,8 @@ impl SchemaCaps {
                 [],
                 |r| r.get(0),
             )?;
-        let use_base_resumo = tables.contains("base_nif_papel_ano_resumo")
-            && tables.contains("meta")
-            && conn
-                .query_row(
-                    "SELECT value FROM meta WHERE key = 'base_resumo_ready'",
-                    [],
-                    |r| r.get::<_, String>(0),
-                )
-                .optional()?
-                .as_deref()
-                == Some("1");
+        let has_base_resumo_table =
+            tables.contains("base_nif_papel_ano_resumo") && tables.contains("meta");
         Ok(Self {
             v10,
             has_ine_setor: tables.contains("ine_setor_cae"),
@@ -144,8 +135,23 @@ impl SchemaCaps {
             has_pt2020_natureza: has_col("pt2020_operacoes", "natureza_investimento")?,
             has_prr_nota: has_col("prr_projetos", "nota_final_candidatura")?,
             use_sede_fold: has_sede_fold_col && sede_fold_ready,
-            use_base_resumo,
+            has_base_resumo_table,
         })
+    }
+}
+
+/// Guarda RAII para uma transação de leitura SQLite (`BEGIN` / `COMMIT`), garantindo um
+/// snapshot consistente entre a validação de marcadores em `meta` e as consultas subsequentes.
+pub(crate) struct ReadSnapshotGuard<'a> {
+    conn: &'a Connection,
+    started_tx: bool,
+}
+
+impl Drop for ReadSnapshotGuard<'_> {
+    fn drop(&mut self) {
+        if self.started_tx {
+            let _ = self.conn.execute_batch("COMMIT");
+        }
     }
 }
 
@@ -156,6 +162,34 @@ pub struct Database {
 }
 
 impl Database {
+    /// Abre um snapshot de leitura consistente (transação `BEGIN` se a ligação estiver em autocommit).
+    pub(crate) fn read_snapshot(&self) -> Result<ReadSnapshotGuard<'_>> {
+        if self.conn.is_autocommit() {
+            self.conn.execute_batch("BEGIN")?;
+            Ok(ReadSnapshotGuard {
+                conn: &self.conn,
+                started_tx: true,
+            })
+        } else {
+            Ok(ReadSnapshotGuard {
+                conn: &self.conn,
+                started_tx: false,
+            })
+        }
+    }
+
+    /// Revalida em tempo real se `base_nif_papel_ano_resumo` está pronto e consistente nesta geração.
+    pub(crate) fn is_base_resumo_ready(&self) -> Result<bool> {
+        if !self.caps.has_base_resumo_table {
+            return Ok(false);
+        }
+        let val = self
+            .conn
+            .prepare_cached("SELECT value FROM meta WHERE key = 'base_resumo_ready'")?
+            .query_row([], |r| r.get::<_, String>(0))
+            .optional()?;
+        Ok(val.as_deref() == Some("1"))
+    }
     pub fn open_readonly(path: &Path) -> Result<Self> {
         if !path.is_file() {
             return Err(NifrsError::DatabaseNotFound(path.display().to_string()));
@@ -2475,9 +2509,21 @@ impl Database {
 
     /// Calcula rankings agregados de entidades por fonte oficial com filtros opcionais.
     pub fn top_entities(&self, filter: &RankingFilter) -> Result<RankingResult> {
-        let (res, had_orphan) = self.top_entities_inner(filter, false)?;
+        // Para rankings BASE em bases com tabela materializada, revalida `base_resumo_ready` dentro
+        // da mesma transação de leitura para não servir resumos obsoletos em ligações já abertas.
+        let _snap = if filter.source == RankingSource::Base
+            && self.caps.has_base_resumo_table
+            && filter.ano.is_none_or(|a| a > 0)
+        {
+            Some(self.read_snapshot()?)
+        } else {
+            None
+        };
+        let use_base_resumo = _snap.is_some() && self.is_base_resumo_ready()?;
+
+        let (res, had_orphan) = self.top_entities_inner(filter, false, use_base_resumo)?;
         if had_orphan {
-            return Ok(self.top_entities_inner(filter, true)?.0);
+            return Ok(self.top_entities_inner(filter, true, use_base_resumo)?.0);
         }
         Ok(res)
     }
@@ -2486,6 +2532,7 @@ impl Database {
         &self,
         filter: &RankingFilter,
         force_inner_join: bool,
+        use_base_resumo: bool,
     ) -> Result<(RankingResult, bool)> {
         let limit = filter.limit.clamp(1, 200);
         let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
@@ -2629,7 +2676,7 @@ impl Database {
                 params_vec.push(rusqlite::types::Value::Text(papel.to_lowercase()));
                 let papel_idx = params_vec.len();
 
-                let sql_body = if self.caps.use_base_resumo && filter.ano.is_none_or(|a| a > 0) {
+                let sql_body = if use_base_resumo && filter.ano.is_none_or(|a| a > 0) {
                     // Caminho rápido O(LIMIT) / PK-lookup sobre a tabela materializada `base_nif_papel_ano_resumo`
                     // (`ano = 0` contém o rollup exato de todos os anos, incluindo contratos com `c.ano IS NULL`).
                     let ano_key = filter.ano.unwrap_or(0);
@@ -6388,7 +6435,14 @@ mod tests {
                     ('EX5', 2024, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 16652.33, 0),
                     ('EX6', 2024, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 982.89, 0),
                     -- 2) Contrato com adjudicatário duplicado em base_contrato_partes + co-adjudicatário
-                    ('DUP1', 2025, 'Concurso público', 'Aquisição de serviços', 10000.0, 0);
+                    ('DUP1', 2025, 'Concurso público', 'Aquisição de serviços', 10000.0, 0),
+                    -- 3) Frações de cêntimo:
+                    --    2023: 10000.004 + 10000.004 = 20000.008 > 20000.0 (deve disparar alerta CCP)
+                    --    2022: 19999.996 (< 20000.0, elegível) + 1.0 = 20000.996 > 20000.0 (deve disparar alerta CCP)
+                    ('FR1', 2023, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 10000.004, 0),
+                    ('FR2', 2023, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 10000.004, 0),
+                    ('FR3', 2022, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 19999.996, 0),
+                    ('FR4', 2022, 'Ajuste Direto Regime Geral', 'Aquisição de serviços', 1.0, 0);
 
                 INSERT INTO base_contrato_partes (id_contrato, nif, papel) VALUES
                     ('EX1', '500391670', 'adjudicatario'), ('EX1', '600000001', 'adjudicante'),
@@ -6401,7 +6455,11 @@ mod tests {
                     ('DUP1', '500391670', 'adjudicatario'),
                     ('DUP1', '500391670', 'adjudicatario'),
                     ('DUP1', '501373357', 'adjudicatario'),
-                    ('DUP1', '600000001', 'adjudicante');
+                    ('DUP1', '600000001', 'adjudicante'),
+                    ('FR1', '501373357', 'adjudicatario'), ('FR1', '600000001', 'adjudicante'),
+                    ('FR2', '501373357', 'adjudicatario'), ('FR2', '600000001', 'adjudicante'),
+                    ('FR3', '501373357', 'adjudicatario'), ('FR3', '600000001', 'adjudicante'),
+                    ('FR4', '501373357', 'adjudicatario'), ('FR4', '600000001', 'adjudicante');
 
                 -- 3) NIF órfão em subvencoes (valor 100 > entidade válida 50) + papel com espaços
                 INSERT INTO subvencoes (ano, tipo, nif_concedente, nif_beneficiario, valor) VALUES
@@ -6441,7 +6499,7 @@ mod tests {
             .find(|c| c.id_contrato == "DUP1")
             .unwrap();
         assert_eq!(dup1.num_adjudicatarios, 2);
-        // 16358.37 + 2857.25 + 784.38 == 20000.00 exato -> zero alertas CCP
+        // 16358.37 + 2857.25 + 784.38 == 20000.00 e 2364.78 + 16652.33 + 982.89 == 20000.00 -> zero alertas CCP
         let ad_alerts = prof
             .analise
             .indicadores_contratacao
@@ -6449,6 +6507,31 @@ mod tests {
             .map(|i| i.ajustes_diretos_acima_limiar.len())
             .unwrap_or(0);
         assert_eq!(ad_alerts, 0);
+
+        // Frações de cêntimo preservadas: 10000.004 + 10000.004 = 20000.008 (apresentado 20000.01)
+        // e 19999.996 (< 20000.0, elegível) + 1.0 = 20000.996 (apresentado 20001.00)
+        let prof_frac = db.lookup_nif("501373357", 10).unwrap().unwrap();
+        let frac_alerts = &prof_frac
+            .analise
+            .indicadores_contratacao
+            .as_ref()
+            .expect("esperava indicadores de contratação")
+            .ajustes_diretos_acima_limiar;
+        assert_eq!(
+            frac_alerts.len(),
+            2,
+            "ambos os clusters com frações de cêntimo devem alertar"
+        );
+        assert!(
+            frac_alerts
+                .iter()
+                .any(|c| c.ano == 2023 && (c.valor_total - 20000.01).abs() < 1e-6)
+        );
+        assert!(
+            frac_alerts
+                .iter()
+                .any(|c| c.ano == 2022 && (c.valor_total - 20001.00).abs() < 1e-6)
+        );
 
         // Ranking IGF com limit=1 e NIF órfão de maior valor deve devolver a entidade válida
         let rk_igf = db
@@ -6545,7 +6628,7 @@ mod tests {
         }
 
         let db_v11 = Database::open_readonly(&db_path).unwrap();
-        assert!(db_v11.caps.use_base_resumo);
+        assert!(db_v11.is_base_resumo_ready().unwrap());
 
         // Cria uma segunda ligação simulando snapshot v10 (sem base_resumo_ready) para provar paridade 100%
         let legacy_path = dir.join("p2_legacy.sqlite");
@@ -6558,7 +6641,7 @@ mod tests {
                 .unwrap();
         }
         let db_v10 = Database::open_readonly(&legacy_path).unwrap();
-        assert!(!db_v10.caps.use_base_resumo);
+        assert!(!db_v10.is_base_resumo_ready().unwrap());
 
         let filters = vec![
             // Sem ano (deve incluir C3 com ano = NULL -> 175k para 500391670) + limit=1 com NIF órfão de 999k
@@ -6904,21 +6987,67 @@ mod tests {
         let (_, _, manifest) = crate::bundle::create_bundle(&legacy_path, &bundle_dir).unwrap();
         assert_eq!(manifest.schema_version, 10);
 
-        // M4: nova ingestão de contratos BASE invalida `base_resumo_ready`
+        // M4 + revalidação em leitores já abertos: nova ingestão de contratos BASE invalida `base_resumo_ready`
+        // e uma `Database` aberta ANTES da ingestão passa imediatamente a usar o caminho direto (vendo o novo contrato).
         {
+            let ranking_all = RankingFilter {
+                source: RankingSource::Base,
+                ano: None,
+                imposto: None,
+                papel: Some("adjudicatario".into()),
+                sede: None,
+                cae: None,
+                pme: None,
+                only_startup: false,
+                limit: 10,
+            };
+            let before_val = db_v11
+                .top_entities(&ranking_all)
+                .unwrap()
+                .entries
+                .into_iter()
+                .find(|e| e.nif == "500391670")
+                .unwrap()
+                .valor_principal;
+
             let zip_path = dir.join("extra_2026.zip");
             let f = std::fs::File::create(&zip_path).unwrap();
             let mut zw = zip::ZipWriter::new(f);
             zw.start_file("contratos.json", zip::write::SimpleFileOptions::default())
                 .unwrap();
             use std::io::Write;
-            zw.write_all(b"[]").unwrap();
+            zw.write_all(
+                br#"[{
+                    "idcontrato": "EXTRA50",
+                    "Ano": 2026,
+                    "precoContratual": 50.0,
+                    "adjudicante": [{"nifEntContrato": "600000001", "descEntContrato": "MUNICIPIO"}],
+                    "adjudicatarios": [{"nifEntContrato": "500391670", "descEntContrato": "ALFA"}]
+                }]"#,
+            )
+            .unwrap();
             zw.finish().unwrap();
 
             let mut conn = Connection::open(&db_path).unwrap();
             crate::ingest::base::ingest_base_contratos_zip(&mut conn, &zip_path, 2026).unwrap();
+
+            // A instância `db_v11` já aberta tem de detetar a invalidação e refletir os +50 EUR imediatamente
+            assert!(!db_v11.is_base_resumo_ready().unwrap());
+            let after_val_open_reader = db_v11
+                .top_entities(&ranking_all)
+                .unwrap()
+                .entries
+                .into_iter()
+                .find(|e| e.nif == "500391670")
+                .unwrap()
+                .valor_principal;
+            assert!(
+                (after_val_open_reader - (before_val + 50.0)).abs() < 1e-9,
+                "leitor já aberto devolveu valor obsoleto: antes={before_val}, depois={after_val_open_reader}"
+            );
+
             let db_after = Database::open_readonly(&db_path).unwrap();
-            assert!(!db_after.caps.use_base_resumo);
+            assert!(!db_after.is_base_resumo_ready().unwrap());
         }
 
         let _ = std::fs::remove_dir_all(&dir);
