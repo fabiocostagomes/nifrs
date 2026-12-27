@@ -2,6 +2,7 @@
 //! **HTML autónomo imprimível em PDF A4** (`.html`), reutilizável na CLI, API HTTP, MCP e Web UI.
 
 use std::fmt::Write as _;
+use std::sync::OnceLock;
 
 use crate::error::{NifrsError, Result};
 use crate::nif::sanitize_cp1252_control_chars;
@@ -9,6 +10,42 @@ use crate::query::{
     BaseContractItem, BaseProcurementSignals, BpstatBenchmarkInfo, EntityProfile,
     IneFinancasMunicipaisSummary, PartnerSummary, ProcurementIndicators,
 };
+
+const DM_SANS_LATIN_WOFF2: &[u8] = include_bytes!("../assets/dm-sans-latin.woff2");
+
+fn dm_sans_font_face_css() -> &'static str {
+    static CSS: OnceLock<String> = OnceLock::new();
+    CSS.get_or_init(|| {
+        let b64 = encode_base64(DM_SANS_LATIN_WOFF2);
+        format!(
+            "@font-face{{font-family:'DM Sans';font-style:normal;font-weight:400 700;font-display:swap;src:url(data:font/woff2;base64,{b64}) format('woff2');}}"
+        )
+    })
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportFormat {
@@ -944,7 +981,7 @@ fn write_md_financas_municipais(out: &mut String, sec_num: u32, fm: &IneFinancas
 // =============================================================================
 
 fn render_html(p: &EntityProfile) -> String {
-    let mut out = String::with_capacity(24576);
+    let mut out = String::with_capacity(110_000);
     let title = format!("{} (NIF {}) — Dossiê nifrs", p.nome_principal, p.nif);
     let snapshot_date = p
         .built_at
@@ -961,51 +998,46 @@ fn render_html(p: &EntityProfile) -> String {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{}</title>
 <style>
+  {}
   @page {{ size: A4; margin: 14mm 13mm 15mm 13mm; }}
   :root {{
-    --ink: #0f172a;
-    --secondary: #334155;
-    --muted: #64748b;
-    --line: #e2e8f0;
-    --edge: #cbd5e1;
+    --ink: #0a0a0b;
+    --secondary: #52525b;
+    --muted: #71717a;
+    --subtle: #a1a1aa;
+    --line: #e4e4e7;
+    --edge: #d4d4d8;
     --bg: #ffffff;
-    --tint: #f8fafc;
-    --tint-strong: #f1f5f9;
-    --accent: #0f766e;
-    --accent-soft: #f0fdfa;
-    --blue: #2563eb;
-    --amber: #d97706;
-    --amber-soft: #fffbeb;
-    --rose: #dc2626;
-    --violet: #7c3aed;
+    --tint: #fafafa;
+    --bar-1: #0a0a0b;
+    --bar-2: #52525b;
+    --bar-3: #a1a1aa;
+    --bar-4: #d4d4d8;
+    --danger: #b91c1c;
+    --sans: "DM Sans", "SF Pro Display", "Inter", "Adwaita Sans", "Helvetica Neue", -apple-system, sans-serif;
     --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   }}
   * {{ box-sizing: border-box; }}
-  html {{ background: #f1f5f9; }}
+  html {{ background: #f4f4f5; }}
   body {{
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: var(--sans);
     color: var(--ink);
     background: var(--bg);
     margin: 24px auto;
-    max-width: 980px;
+    max-width: 960px;
     padding: 0;
-    line-height: 1.48;
-    font-size: 13.5px;
+    line-height: 1.5;
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
-    border-radius: 10px;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 12px 32px rgba(15, 23, 42, 0.06);
-    overflow: hidden;
+    border-top: 2px solid var(--ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 16px 40px rgba(0, 0, 0, 0.05);
+    -webkit-font-smoothing: antialiased;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }}
-  .top-ribbon {{
-    height: 5px;
-    background: linear-gradient(90deg, var(--accent) 0%, #14b8a6 55%, var(--blue) 100%);
-  }}
-  .wrap {{ padding: 28px 34px 30px; }}
+  .wrap {{ padding: 30px 36px 32px; }}
   header {{
-    border-bottom: 1.5px solid var(--ink);
-    padding-bottom: 16px;
+    padding-bottom: 18px;
     margin-bottom: 20px;
     display: flex;
     justify-content: space-between;
@@ -1014,26 +1046,28 @@ fn render_html(p: &EntityProfile) -> String {
     flex-wrap: wrap;
   }}
   .eyebrow {{
-    font: 600 10px/1.3 var(--mono);
-    letter-spacing: 0.11em;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--accent);
+    color: var(--muted);
     margin-bottom: 6px;
   }}
   h1 {{
-    margin: 0 0 8px;
-    font-size: 23px;
-    line-height: 1.2;
-    letter-spacing: -0.02em;
+    margin: 0 0 6px;
+    font-size: 26px;
+    font-weight: 500;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
     color: var(--ink);
   }}
   h2 {{
-    font-size: 15px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    margin: 26px 0 10px;
-    padding-bottom: 5px;
-    border-bottom: 1.5px solid var(--line);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    margin: 28px 0 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--ink);
     color: var(--ink);
     display: flex;
     align-items: baseline;
@@ -1042,45 +1076,39 @@ fn render_html(p: &EntityProfile) -> String {
     page-break-after: avoid;
   }}
   .sec-num {{
-    font: 600 11px/1 var(--mono);
-    color: var(--accent);
-    letter-spacing: 0.04em;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    letter-spacing: 0.03em;
   }}
   h3 {{
-    font-size: 12.5px;
-    font-weight: 650;
+    font-size: 11px;
+    font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.055em;
-    margin: 18px 0 8px;
+    letter-spacing: 0.06em;
+    margin: 20px 0 8px;
     color: var(--secondary);
     break-after: avoid;
     page-break-after: avoid;
   }}
   p {{ margin: 6px 0; }}
-  .badges {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }}
-  .badge {{
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border: 1px solid var(--edge);
-    border-radius: 4px;
-    font-size: 11.5px;
-    line-height: 1.4;
-    background: var(--tint);
+  .meta-line {{
+    font-size: 12px;
     color: var(--secondary);
-    white-space: nowrap;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
   }}
-  .badge.accent {{
-    border-color: rgba(15, 118, 110, 0.35);
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 600;
-  }}
-  .badge.warn {{
-    border-color: rgba(217, 119, 6, 0.4);
-    background: var(--amber-soft);
-    color: #92400e;
-    font-weight: 600;
+  .meta-line .sep {{ color: var(--subtle); }}
+  .meta-tag {{
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink);
+    border: 1px solid var(--edge);
+    border-radius: 999px;
+    padding: 0 7px;
+    line-height: 1.55;
   }}
   .mono {{ font-family: var(--mono); font-variant-numeric: tabular-nums; }}
   .nowrap {{ white-space: nowrap; }}
@@ -1088,54 +1116,54 @@ fn render_html(p: &EntityProfile) -> String {
   .muted {{ color: var(--muted); }}
   .small {{ font-size: 11px; color: var(--muted); }}
   .print-btn {{
-    padding: 8px 14px;
-    border: 1px solid var(--accent);
-    background: var(--accent);
+    padding: 7px 14px;
+    border: 1px solid var(--ink);
+    background: var(--ink);
     color: #fff;
-    border-radius: 6px;
+    border-radius: 7px;
     cursor: pointer;
-    font-size: 12.5px;
-    font-weight: 600;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
     white-space: nowrap;
   }}
-  .print-btn:hover {{ background: #115e59; }}
+  .print-btn:hover {{ background: #27272a; border-color: #27272a; }}
 
-  /* Executive KPI strip */
+  /* Architectural Executive KPI strip (zero colored top borders) */
   .kpi-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-    gap: 10px;
-    margin: 0 0 18px;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    margin: 0 0 22px;
     break-inside: avoid;
     page-break-inside: avoid;
   }}
   .kpi-card {{
-    background: var(--tint);
-    border: 1px solid var(--line);
-    border-top: 3px solid var(--accent);
-    border-radius: 6px;
-    padding: 10px 12px;
+    padding: 13px 14px;
+    border-right: 1px solid var(--line);
     break-inside: avoid;
     page-break-inside: avoid;
   }}
-  .kpi-card.blue {{ border-top-color: var(--blue); }}
-  .kpi-card.amber {{ border-top-color: var(--amber); }}
-  .kpi-card.rose {{ border-top-color: var(--rose); }}
-  .kpi-card.violet {{ border-top-color: var(--violet); }}
+  .kpi-card:first-child {{ padding-left: 0; }}
+  .kpi-card:last-child {{ border-right: none; padding-right: 0; }}
   .kpi-label {{
-    font: 600 10px/1.3 var(--mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: 10.5px;
+    font-weight: 500;
     color: var(--muted);
-    margin-bottom: 4px;
+    margin-bottom: 5px;
   }}
   .kpi-val {{
-    font: 700 16px/1.25 var(--mono);
+    font-size: 20px;
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
     color: var(--ink);
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }}
   .kpi-sub {{
-    margin-top: 3px;
+    margin-top: 4px;
     font-size: 11px;
     color: var(--muted);
     line-height: 1.35;
@@ -1145,71 +1173,70 @@ fn render_html(p: &EntityProfile) -> String {
   .meta-grid {{
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
-    gap: 8px 18px;
-    background: var(--tint);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 10px 14px;
-    margin-bottom: 18px;
+    gap: 8px 20px;
+    padding: 0 0 16px;
+    border-bottom: 1px solid var(--line);
+    margin: 0 0 18px;
     break-inside: avoid;
     page-break-inside: avoid;
   }}
   .meta-item dt {{
-    font: 600 10px/1.3 var(--mono);
+    font-size: 10px;
+    font-weight: 500;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     color: var(--muted);
   }}
-  .meta-item dd {{ margin: 2px 0 0; font-size: 12.5px; font-weight: 500; color: var(--ink); overflow-wrap: break-word; }}
+  .meta-item dd {{ margin: 2px 0 0; font-size: 12px; color: var(--ink); overflow-wrap: break-word; }}
 
   /* Tables */
-  table {{ width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: 12.5px; }}
+  table {{ width: 100%; border-collapse: collapse; margin: 6px 0 16px; font-size: 12.5px; }}
   thead {{ display: table-header-group; }}
   tfoot {{ display: table-footer-group; }}
   tr {{ break-inside: avoid; page-break-inside: avoid; }}
-  th, td {{ border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }}
+  th, td {{ border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; vertical-align: top; }}
+  tr > :first-child {{ padding-left: 0; }}
+  tr > :last-child {{ padding-right: 0; }}
   th {{
-    background: var(--tint-strong);
-    font: 600 10.5px/1.35 var(--mono);
+    font-size: 10px;
+    font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     color: var(--muted);
-    border-bottom: 1.5px solid var(--edge);
+    border-bottom: 1px solid var(--edge);
     white-space: nowrap;
+    padding-top: 4px;
+    padding-bottom: 7px;
   }}
-  tbody tr:nth-child(even) td {{ background: rgba(248, 250, 252, 0.55); }}
   td.desc {{ overflow-wrap: break-word; word-break: normal; }}
 
-  /* Callouts & charts */
+  /* Subtle methodology note & charts */
   .callout {{
-    background: var(--amber-soft);
-    border: 1px solid rgba(217, 119, 6, 0.28);
-    border-left: 3.5px solid var(--amber);
-    border-radius: 5px;
-    padding: 9px 12px;
-    font-size: 12px;
-    color: #78350f;
-    margin: 8px 0 12px;
+    border-left: 1.5px solid var(--secondary);
+    padding: 4px 0 4px 12px;
+    font-size: 11.5px;
+    color: var(--secondary);
+    margin: 8px 0 14px;
     break-inside: avoid;
     page-break-inside: avoid;
     break-after: avoid;
     page-break-after: avoid;
   }}
   .chart-box {{
-    background: var(--tint);
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    padding: 12px 14px;
-    margin: 8px 0 14px;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    padding: 12px 0;
+    margin: 8px 0 16px;
     break-inside: avoid;
     page-break-inside: avoid;
   }}
   .chart-title {{
-    font: 600 10.5px/1.3 var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--muted);
-    margin-bottom: 8px;
+    margin-bottom: 10px;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -1219,62 +1246,58 @@ fn render_html(p: &EntityProfile) -> String {
   .legend {{
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 14px;
+    gap: 6px 16px;
     font-size: 11px;
     color: var(--secondary);
-    margin-top: 6px;
+    margin-top: 8px;
   }}
   .legend-item {{ display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }}
-  .swatch {{ width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex: none; }}
+  .swatch {{ width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex: none; }}
   .mini-bar-wrap {{
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     justify-content: flex-end;
     white-space: nowrap;
   }}
   .mini-track {{
-    width: 52px;
-    height: 6px;
+    width: 48px;
+    height: 3.5px;
     background: var(--line);
-    border-radius: 3px;
+    border-radius: 99px;
     overflow: hidden;
     display: inline-block;
     vertical-align: middle;
   }}
   .mini-fill {{
     height: 100%;
-    background: var(--accent);
-    border-radius: 3px;
+    background: var(--ink);
+    border-radius: 99px;
     display: block;
   }}
   .alert-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-    gap: 8px;
-    margin: 8px 0 12px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 10px;
+    margin: 8px 0 14px;
     break-inside: avoid;
     page-break-inside: avoid;
   }}
   .alert-card {{
-    background: var(--tint);
     border: 1px solid var(--line);
-    border-left: 3px solid var(--amber);
-    border-radius: 5px;
-    padding: 8px 11px;
+    border-left: 2px solid var(--ink);
+    padding: 9px 12px;
     font-size: 12px;
     break-inside: avoid;
   }}
-  .alert-card strong {{ display: block; font-size: 11px; color: #92400e; text-transform: uppercase; letter-spacing: 0.04em; font-family: var(--mono); margin-bottom: 3px; }}
-  .delta-pos {{ color: var(--accent); font-weight: 600; }}
-  .delta-neg {{ color: var(--rose); font-weight: 600; }}
+  .alert-card strong {{ display: block; font-size: 10.5px; font-weight: 600; color: var(--ink); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 3px; }}
   .svg-full {{ width: 100%; height: auto; display: block; }}
 
   footer {{
-    margin-top: 24px;
+    margin-top: 26px;
     padding-top: 10px;
     border-top: 1px solid var(--line);
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--muted);
     display: flex;
     justify-content: space-between;
@@ -1284,48 +1307,47 @@ fn render_html(p: &EntityProfile) -> String {
   }}
 
   @media (max-width: 720px) {{
-    body {{ margin: 0; border-radius: 0; box-shadow: none; }}
-    .wrap {{ padding: 18px 14px 24px; }}
+    body {{ margin: 0; box-shadow: none; }}
+    .wrap {{ padding: 18px 16px 24px; }}
     table {{ font-size: 11.5px; }}
     th, td {{ padding: 5px 5px; }}
+    .kpi-card {{ border-right: none; padding: 10px 0; border-bottom: 1px solid var(--line); }}
+    .kpi-card:last-child {{ border-bottom: none; }}
   }}
   @media print {{
     html {{ background: #ffffff; }}
     body {{
       margin: 0;
       max-width: none;
-      border-radius: 0;
       box-shadow: none;
       font-size: 10.5px;
-      line-height: 1.42;
+      line-height: 1.44;
     }}
-    .wrap {{ padding: 0; }}
-    .top-ribbon {{ margin-bottom: 8px; }}
+    .wrap {{ padding: 10px 0 0; }}
     .no-print {{ display: none !important; }}
     header {{ break-after: avoid; page-break-after: avoid; padding-bottom: 10px; margin-bottom: 14px; }}
-    h1 {{ font-size: 19px; }}
-    h2 {{ font-size: 13px; margin: 18px 0 7px; }}
-    h3 {{ font-size: 11px; margin: 12px 0 6px; }}
+    h1 {{ font-size: 20px; }}
+    h2 {{ font-size: 12.5px; margin: 18px 0 7px; }}
+    h3 {{ font-size: 10.5px; margin: 12px 0 6px; }}
     table {{ font-size: 10px; margin: 4px 0 10px; }}
     th, td {{ padding: 4.5px 6px; }}
-    .kpi-grid {{ grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 7px; margin-bottom: 12px; }}
-    .kpi-card {{ padding: 7px 9px; }}
-    .kpi-val {{ font-size: 13px; }}
-    .chart-box {{ padding: 9px 11px; margin: 6px 0 10px; }}
+    .kpi-grid {{ grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); margin-bottom: 14px; }}
+    .kpi-card {{ padding: 8px 10px; }}
+    .kpi-val {{ font-size: 15px; }}
+    .chart-box {{ padding: 9px 0; margin: 6px 0 10px; }}
   }}
 </style>
 </head>
 <body>
-<div class="top-ribbon"></div>
 <div class="wrap">
 <header>
   <div>
-    <div class="eyebrow">Dossiê Oficial de Entidade · Dados Abertos Portugal · nifrs v{} · Snapshot {}</div>
+    <div class="eyebrow">nifrs v{} · Dossiê Oficial de Entidade · Portugal · {}</div>
     <h1>{}</h1>
-    <div class="badges">
-      <span class="badge accent mono">NIF {}</span>
-      <span class="badge">{}</span>"#,
+    <div class="meta-line">
+      <span>NIF {}</span><span class="sep">·</span><span>{}</span>"#,
         escape_html(&title),
+        dm_sans_font_face_css(),
         escape_html(crate::VERSION),
         escape_html(snapshot_date),
         escape_html(&p.nome_principal),
@@ -1336,28 +1358,35 @@ fn render_html(p: &EntityProfile) -> String {
     if let Some(cae) = &p.cae {
         let _ = writeln!(
             out,
-            r#"      <span class="badge mono">CAE {}</span>"#,
+            r#"      <span class="sep">·</span><span>CAE {}</span>"#,
             escape_html(cae)
         );
     }
     if let Some(sede) = &p.sede {
         let _ = writeln!(
             out,
-            r#"      <span class="badge">{}</span>"#,
+            r#"      <span class="sep">·</span><span>{}</span>"#,
             escape_html(sede)
         );
     }
     if let Some(pme) = p.pme {
         let _ = writeln!(
             out,
-            r#"      <span class="badge">PME: {}</span>"#,
-            if pme { "Sim" } else { "Não" }
+            r#"      <span class="sep">·</span><span>{}</span>"#,
+            if pme { "PME" } else { "Não PME" }
+        );
+    }
+    if let Some(g) = &p.gleif {
+        let _ = writeln!(
+            out,
+            r#"      <span class="sep">·</span><span class="mono">LEI {}</span>"#,
+            escape_html(&g.lei)
         );
     }
     if let Some(st) = &p.startup {
         let _ = writeln!(
             out,
-            r#"      <span class="badge accent">{}</span>"#,
+            r#"      <span class="meta-tag">{}</span>"#,
             escape_html(&st.estatuto)
         );
     }
@@ -1369,15 +1398,8 @@ fn render_html(p: &EntityProfile) -> String {
         };
         let _ = writeln!(
             out,
-            r#"      <span class="badge accent">{}</span>"#,
+            r#"      <span class="meta-tag">{}</span>"#,
             escape_html(&lbl)
-        );
-    }
-    if let Some(g) = &p.gleif {
-        let _ = writeln!(
-            out,
-            r#"      <span class="badge mono">LEI {}</span>"#,
-            escape_html(&g.lei)
         );
     }
 
@@ -2223,39 +2245,39 @@ fn write_html_base_signals(out: &mut String, heading: &str, s: &BaseProcurementS
         if w1 > 0.05 {
             let _ = write!(
                 segs,
-                r##"<rect x="{x0:.1}" y="{y:.1}" width="{w1:.1}" height="14" rx="2" fill="#d97706"/>"##
+                r##"<rect x="{x0:.1}" y="{y:.1}" width="{w1:.1}" height="8" rx="1.5" fill="#52525b"/>"##
             );
         }
         if w2 > 0.05 {
             let _ = write!(
                 segs,
-                r##"<rect x="{x1:.1}" y="{y:.1}" width="{w2:.1}" height="14" fill="#2563eb"/>"##
+                r##"<rect x="{x1:.1}" y="{y:.1}" width="{w2:.1}" height="8" fill="#a1a1aa"/>"##
             );
         }
         if w3 > 0.05 {
             let _ = write!(
                 segs,
-                r##"<rect x="{x2:.1}" y="{y:.1}" width="{w3:.1}" height="14" fill="#0f766e"/>"##
+                r##"<rect x="{x2:.1}" y="{y:.1}" width="{w3:.1}" height="8" fill="#0a0a0b"/>"##
             );
         }
         if w4 > 0.05 {
             let _ = write!(
                 segs,
-                r##"<rect x="{x3:.1}" y="{y:.1}" width="{w4:.1}" height="14" rx="2" fill="#94a3b8"/>"##
+                r##"<rect x="{x3:.1}" y="{y:.1}" width="{w4:.1}" height="8" rx="1.5" fill="#d4d4d8"/>"##
             );
         }
         format!(
-            r##"<text x="0" y="{yt:.1}" font-size="10.5" fill="#475569" font-family="ui-monospace,monospace" font-weight="600">{lbl}</text>
-<rect x="{x0:.1}" y="{y:.1}" width="{bar_w:.1}" height="14" rx="3" fill="#e2e8f0"/>
+            r##"<text x="0" y="{yt:.1}" font-size="10.5" fill="#52525b" font-weight="500">{lbl}</text>
+<rect x="{x0:.1}" y="{y:.1}" width="{bar_w:.1}" height="8" rx="4" fill="#f4f4f5"/>
 {segs}"##,
-            yt = y + 10.5,
+            yt = y + 7.5,
             lbl = escape_html(label),
         )
     };
 
     let val_row_svg = if has_monetary {
         draw_row(
-            24.0,
+            22.0,
             "Valor (€)",
             s.ajustes_diretos_valor_pct,
             s.consultas_previas_valor_pct,
@@ -2263,9 +2285,9 @@ fn write_html_base_signals(out: &mut String, heading: &str, s: &BaseProcurementS
             other_val_pct,
         )
     } else {
-        r##"<text x="0" y="34.5" font-size="10.5" fill="#475569" font-family="ui-monospace,monospace" font-weight="600">Valor (€)</text>
-<rect x="96.0" y="24.0" width="560.0" height="14" rx="3" fill="#f1f5f9" stroke="#cbd5e1" stroke-dasharray="3,2"/>
-<text x="376.0" y="34.0" text-anchor="middle" font-size="9.5" fill="#64748b" font-family="ui-monospace,monospace">Distribuição monetária indisponível (sem valor publicado)</text>"##
+        r##"<text x="0" y="29.5" font-size="10.5" fill="#52525b" font-weight="500">Valor (€)</text>
+<rect x="96.0" y="22.0" width="560.0" height="8" rx="4" fill="#fafafa" stroke="#d4d4d8" stroke-dasharray="3,2"/>
+<text x="376.0" y="29.0" text-anchor="middle" font-size="9" fill="#71717a">Distribuição monetária indisponível (sem valor publicado)</text>"##
             .to_string()
     };
     let fmt_val_share = |pct: f64| -> String {
@@ -2281,23 +2303,23 @@ fn write_html_base_signals(out: &mut String, heading: &str, s: &BaseProcurementS
         r#"<div class="chart-box">
   <div class="chart-title">
     <span>Distribuição por tipo de procedimento</span>
-    <span class="mono">{} contratos · {}</span>
+    <span>{} contratos · {}</span>
   </div>
-  <svg class="svg-full" viewBox="0 0 660 44" role="img" aria-label="Distribuição de procedimentos Portal BASE">
+  <svg class="svg-full" viewBox="0 0 660 36" role="img" aria-label="Distribuição de procedimentos Portal BASE">
     {}
     {}
   </svg>
   <div class="legend">
-    <span class="legend-item"><span class="swatch" style="background:#d97706"></span>Ajuste direto: {} ({} · {})</span>
-    <span class="legend-item"><span class="swatch" style="background:#2563eb"></span>Consulta prévia: {} ({} · {})</span>
-    <span class="legend-item"><span class="swatch" style="background:#0f766e"></span>Concursos: {} ({} · {})</span>
-    <span class="legend-item"><span class="swatch" style="background:#94a3b8"></span>Outros: {} ({})</span>
+    <span class="legend-item"><span class="swatch" style="background:#0a0a0b"></span>Concursos: {} ({} · {})</span>
+    <span class="legend-item"><span class="swatch" style="background:#52525b"></span>Ajuste direto: {} ({} · {})</span>
+    <span class="legend-item"><span class="swatch" style="background:#a1a1aa"></span>Consulta prévia: {} ({} · {})</span>
+    <span class="legend-item"><span class="swatch" style="background:#d4d4d8"></span>Outros: {} ({})</span>
   </div>
 </div>"#,
         fmt_int(s.total_contratos),
         escape_html(&fmt_eur(s.valor_total)),
         draw_row(
-            2.0,
+            4.0,
             "Contratos",
             s.ajustes_diretos_pct,
             s.consultas_previas_pct,
@@ -2305,15 +2327,15 @@ fn write_html_base_signals(out: &mut String, heading: &str, s: &BaseProcurementS
             other_cnt_pct
         ),
         val_row_svg,
+        escape_html(&fmt_pct(s.concursos_pct)),
+        fmt_int(s.concursos_count),
+        escape_html(&fmt_val_share(s.concursos_valor_pct)),
         escape_html(&fmt_pct(s.ajustes_diretos_pct)),
         fmt_int(s.ajustes_diretos_count),
         escape_html(&fmt_val_share(s.ajustes_diretos_valor_pct)),
         escape_html(&fmt_pct(s.consultas_previas_pct)),
         fmt_int(s.consultas_previas_count),
         escape_html(&fmt_val_share(s.consultas_previas_valor_pct)),
-        escape_html(&fmt_pct(s.concursos_pct)),
-        fmt_int(s.concursos_count),
-        escape_html(&fmt_val_share(s.concursos_valor_pct)),
         escape_html(&fmt_pct(other_cnt_pct)),
         escape_html(&fmt_val_share(other_val_pct)),
     );
@@ -2551,8 +2573,8 @@ fn write_html_financas_municipais(
             let tick_val = max_val * frac;
             let _ = writeln!(
                 svg_body,
-                r##"    <line x1="{pad_l:.1}" y1="{y:.1}" x2="{x2:.1}" y2="{y:.1}" stroke="#e2e8f0" stroke-width="1"/>
-    <text x="{tx:.1}" y="{ty:.1}" text-anchor="end" font-size="9.5" fill="#64748b" font-family="ui-monospace,monospace">{lbl}</text>"##,
+                r##"    <line x1="{pad_l:.1}" y1="{y:.1}" x2="{x2:.1}" y2="{y:.1}" stroke="#e4e4e7" stroke-width="1"/>
+    <text x="{tx:.1}" y="{ty:.1}" text-anchor="end" font-size="9.5" fill="#71717a">{lbl}</text>"##,
                 x2 = chart_w - pad_r,
                 tx = pad_l - 8.0,
                 ty = y + 3.0,
@@ -2571,15 +2593,15 @@ fn write_html_financas_municipais(
                     let ry = base_y - rh;
                     let _ = writeln!(
                         svg_body,
-                        r##"    <rect x="{rx:.1}" y="{ry:.1}" width="{bar_w:.1}" height="{rh:.1}" rx="2" fill="#0f766e"/>"##,
+                        r##"    <rect x="{rx:.1}" y="{ry:.1}" width="{bar_w:.1}" height="{rh:.1}" rx="1.5" fill="#0a0a0b"/>"##,
                     );
                 }
                 None => {
                     has_missing = true;
                     let _ = writeln!(
                         svg_body,
-                        r##"    <rect x="{rx:.1}" y="{my:.1}" width="{bar_w:.1}" height="18" rx="2" fill="none" stroke="#94a3b8" stroke-dasharray="2,2"/>
-    <text x="{mx:.1}" y="{ty:.1}" text-anchor="middle" font-size="8.5" fill="#64748b" font-family="ui-monospace,monospace">s/d</text>"##,
+                        r##"    <rect x="{rx:.1}" y="{my:.1}" width="{bar_w:.1}" height="18" rx="1.5" fill="none" stroke="#a1a1aa" stroke-dasharray="2,2"/>
+    <text x="{mx:.1}" y="{ty:.1}" text-anchor="middle" font-size="8.5" fill="#71717a">s/d</text>"##,
                         my = base_y - 18.0,
                         mx = rx + bar_w * 0.5,
                         ty = base_y - 6.0,
@@ -2593,15 +2615,15 @@ fn write_html_financas_municipais(
                     let dy = base_y - dh;
                     let _ = writeln!(
                         svg_body,
-                        r##"    <rect x="{dx:.1}" y="{dy:.1}" width="{bar_w:.1}" height="{dh:.1}" rx="2" fill="#d97706"/>"##,
+                        r##"    <rect x="{dx:.1}" y="{dy:.1}" width="{bar_w:.1}" height="{dh:.1}" rx="1.5" fill="#a1a1aa"/>"##,
                     );
                 }
                 None => {
                     has_missing = true;
                     let _ = writeln!(
                         svg_body,
-                        r##"    <rect x="{dx:.1}" y="{my:.1}" width="{bar_w:.1}" height="18" rx="2" fill="none" stroke="#94a3b8" stroke-dasharray="2,2"/>
-    <text x="{mx:.1}" y="{ty:.1}" text-anchor="middle" font-size="8.5" fill="#64748b" font-family="ui-monospace,monospace">s/d</text>"##,
+                        r##"    <rect x="{dx:.1}" y="{my:.1}" width="{bar_w:.1}" height="18" rx="1.5" fill="none" stroke="#a1a1aa" stroke-dasharray="2,2"/>
+    <text x="{mx:.1}" y="{ty:.1}" text-anchor="middle" font-size="8.5" fill="#71717a">s/d</text>"##,
                         my = base_y - 18.0,
                         mx = dx + bar_w * 0.5,
                         ty = base_y - 6.0,
@@ -2610,14 +2632,14 @@ fn write_html_financas_municipais(
             }
             let _ = writeln!(
                 svg_body,
-                r##"    <text x="{cx:.1}" y="{ly:.1}" text-anchor="middle" font-size="10.5" fill="#334155" font-family="ui-monospace,monospace" font-weight="600">{ano}</text>"##,
+                r##"    <text x="{cx:.1}" y="{ly:.1}" text-anchor="middle" font-size="10.5" fill="#52525b" font-weight="500">{ano}</text>"##,
                 ly = base_y + 15.0,
                 ano = yrow.ano,
             );
         }
 
         let missing_legend = if has_missing {
-            r#"<span class="legend-item"><span class="swatch" style="background:none;border:1px dashed #94a3b8"></span>s/d = sem dados publicados</span>"#
+            r#"<span class="legend-item"><span class="swatch" style="background:none;border:1px dashed #a1a1aa"></span>s/d = sem dados publicados</span>"#
         } else {
             ""
         };
@@ -2626,13 +2648,13 @@ fn write_html_financas_municipais(
             r#"<div class="chart-box">
   <div class="chart-title">
     <span>Evolução Orçamental · Receitas vs. Despesas Totais ({}–{})</span>
-    <span class="mono">INE · {}</span>
+    <span>INE · {}</span>
   </div>
   <svg class="svg-full" viewBox="0 0 640 154" role="img" aria-label="Evolução de receitas e despesas municipais">
 {}  </svg>
   <div class="legend">
-    <span class="legend-item"><span class="swatch" style="background:#0f766e"></span>Receitas totais</span>
-    <span class="legend-item"><span class="swatch" style="background:#d97706"></span>Despesas totais</span>
+    <span class="legend-item"><span class="swatch" style="background:#0a0a0b"></span>Receitas totais</span>
+    <span class="legend-item"><span class="swatch" style="background:#a1a1aa"></span>Despesas totais</span>
     {}
   </div>
 </div>"#,
@@ -2647,10 +2669,10 @@ fn write_html_financas_municipais(
     // Barra de composição fiscal municipal (IMT / IMI / Derrama / IUC)
     let u = &fm.ultimo;
     let tax_items: Vec<(&str, f64, &str)> = [
-        ("IMT", u.imt_eur, "#2563eb"),
-        ("IMI", u.imi_eur, "#0f766e"),
-        ("Derrama", u.derrama_eur, "#7c3aed"),
-        ("IUC", u.iuc_eur, "#d97706"),
+        ("IMT", u.imt_eur, "#0a0a0b"),
+        ("IMI", u.imi_eur, "#52525b"),
+        ("Derrama", u.derrama_eur, "#a1a1aa"),
+        ("IUC", u.iuc_eur, "#d4d4d8"),
     ]
     .into_iter()
     .filter_map(|(lbl, val, col)| val.filter(|&v| v > 0.0).map(|v| (lbl, v, col)))
@@ -2667,7 +2689,7 @@ fn write_html_financas_municipais(
             let w = (*val / tax_sum) * total_w;
             let _ = writeln!(
                 rects,
-                r#"    <rect x="{x:.1}" y="2" width="{w:.1}" height="14" fill="{col}"/>"#
+                r#"    <rect x="{x:.1}" y="2" width="{w:.1}" height="8" fill="{col}"/>"#
             );
             x += w;
             let _ = writeln!(
@@ -2682,10 +2704,10 @@ fn write_html_financas_municipais(
             r##"<div class="chart-box">
   <div class="chart-title">
     <span>Composição dos Impostos Municipais ({})</span>
-    <span class="mono">Total: {}</span>
+    <span>Total: {}</span>
   </div>
-  <svg class="svg-full" viewBox="0 0 620 18" role="img" aria-label="Composição dos impostos municipais">
-    <rect x="0" y="2" width="620" height="14" rx="3" fill="#e2e8f0"/>
+  <svg class="svg-full" viewBox="0 0 620 12" role="img" aria-label="Composição dos impostos municipais">
+    <rect x="0" y="2" width="620" height="8" rx="4" fill="#f4f4f5"/>
 {}  </svg>
   <div class="legend">
 {}  </div>
@@ -2802,9 +2824,9 @@ fn write_html_benchmark(out: &mut String, bm: &BpstatBenchmarkInfo) {
 
         let mut svg_rows = String::new();
         for (i, (lbl, sv, nv)) in ratios.iter().enumerate() {
-            let y = (i as f64) * row_h + 6.0;
+            let y = (i as f64) * row_h + 8.0;
             let fill_w = ((sv.abs() / max_abs) * bar_w).clamp(0.0, bar_w);
-            let fill_col = if *sv < 0.0 { "#dc2626" } else { "#0f766e" };
+            let fill_col = if *sv < 0.0 { "#b91c1c" } else { "#0a0a0b" };
             let delta_str = match nv {
                 Some(n) => {
                     let diff = sv - n;
@@ -2815,25 +2837,25 @@ fn write_html_benchmark(out: &mut String, bm: &BpstatBenchmarkInfo) {
                 None => String::new(),
             };
             let marker = match nv {
-                Some(n) if *n >= 0.0 => {
-                    let mx = bar_x + ((n / max_abs) * bar_w).clamp(0.0, bar_w);
+                Some(n) if (*sv >= 0.0 && *n >= 0.0) || (*sv < 0.0 && *n < 0.0) => {
+                    let mx = bar_x + ((n.abs() / max_abs) * bar_w).clamp(0.0, bar_w);
                     format!(
-                        r##"<line x1="{mx:.1}" y1="{y1:.1}" x2="{mx:.1}" y2="{y2:.1}" stroke="#0f172a" stroke-width="2"/>"##,
-                        y1 = y - 2.0,
-                        y2 = y + 14.0,
+                        r##"<line x1="{mx:.1}" y1="{y1:.1}" x2="{mx:.1}" y2="{y2:.1}" stroke="#71717a" stroke-width="1.8"/>"##,
+                        y1 = y - 4.0,
+                        y2 = y + 10.0,
                     )
                 }
                 _ => String::new(),
             };
             let _ = writeln!(
                 svg_rows,
-                r##"    <text x="0" y="{yt:.1}" font-size="11" fill="#334155" font-weight="500">{lbl}</text>
-    <rect x="{bar_x:.1}" y="{y:.1}" width="{bar_w:.1}" height="12" rx="3" fill="#e2e8f0"/>
-    <rect x="{bar_x:.1}" y="{y:.1}" width="{fill_w:.1}" height="12" rx="3" fill="{fill_col}"/>
+                r##"    <text x="0" y="{yt:.1}" font-size="11" fill="#0a0a0b" font-weight="500">{lbl}</text>
+    <rect x="{bar_x:.1}" y="{y:.1}" width="{bar_w:.1}" height="6" rx="3" fill="#e4e4e7"/>
+    <rect x="{bar_x:.1}" y="{y:.1}" width="{fill_w:.1}" height="6" rx="3" fill="{fill_col}"/>
     {marker}
-    <text x="{vx:.1}" y="{yt:.1}" text-anchor="end" font-size="11" fill="#0f172a" font-family="ui-monospace,monospace" font-weight="600">{val}</text>
-    <text x="{dx:.1}" y="{yt:.1}" text-anchor="end" font-size="10" fill="#64748b" font-family="ui-monospace,monospace">{delta}</text>"##,
-                yt = y + 9.5,
+    <text x="{vx:.1}" y="{yt:.1}" text-anchor="end" font-size="11" fill="#0a0a0b" font-weight="500">{val}</text>
+    <text x="{dx:.1}" y="{yt:.1}" text-anchor="end" font-size="10" fill="#71717a">{delta}</text>"##,
+                yt = y + 6.5,
                 lbl = escape_html(lbl),
                 vx = bar_x + bar_w + 68.0,
                 dx = bar_x + bar_w + 150.0,
@@ -2847,13 +2869,13 @@ fn write_html_benchmark(out: &mut String, bm: &BpstatBenchmarkInfo) {
             r#"<div class="chart-box">
   <div class="chart-title">
     <span>Rácios Financeiros · Setor vs. Média Nacional SNF</span>
-    <span class="mono">{} empresas no setor</span>
+    <span>{} empresas no setor</span>
   </div>
   <svg class="svg-full" viewBox="0 0 640 {svg_h:.0}" role="img" aria-label="Benchmark financeiro do setor face à média nacional">
 {svg_rows}  </svg>
   <div class="legend">
-    <span class="legend-item"><span class="swatch" style="background:#0f766e"></span>Setor CAE</span>
-    <span class="legend-item"><span class="swatch" style="background:#0f172a;width:3px;height:11px"></span>Média Nacional SNF (marcador vertical)</span>
+    <span class="legend-item"><span class="swatch" style="background:#0a0a0b"></span>Setor CAE</span>
+    <span class="legend-item"><span class="swatch" style="background:#71717a;width:2px;height:11px"></span>Média Nacional SNF (marcador vertical)</span>
   </div>
 </div>"#,
             s.num_empresas
@@ -2933,7 +2955,7 @@ fn execution_bar_html(executed: f64, total: f64, label: &str) -> String {
     }
     let pct = ((executed / total) * 100.0).clamp(0.0, 100.0);
     format!(
-        "<span class=\"mini-bar-wrap\"><span class=\"mini-track\"><span class=\"mini-fill\" style=\"width:{pct:.1}%\"></span></span><span class=\"mono\">{label} {}</span></span>",
+        "<span class=\"mini-bar-wrap\"><span class=\"mini-track\"><span class=\"mini-fill\" style=\"width:{pct:.1}%\"></span></span><span class=\"small\">{label} {}</span></span>",
         escape_html(&fmt_pct(pct)),
     )
 }
@@ -2963,7 +2985,8 @@ fn format_snapshot_ts(raw: Option<&str>) -> String {
     let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return "—".to_string();
     };
-    if s.len() >= 16 && s.as_bytes()[10] == b'T' {
+    if s.len() >= 16 && s.is_char_boundary(10) && s.is_char_boundary(16) && s.as_bytes()[10] == b'T'
+    {
         format!("{} {} UTC", &s[..10], &s[11..16])
     } else {
         s.to_string()
