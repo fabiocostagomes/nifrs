@@ -1,28 +1,28 @@
 class Nifrs < Formula
   desc "Consulta instantânea e offline de dados abertos oficiais de Portugal por NIF"
   homepage "https://fabiocostagomes.github.io/nifrs/"
-  version "0.13.0"
+  version "0.13.1"
   license any_of: ["MIT", "Apache-2.0"]
 
   on_macos do
     on_arm do
-      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.13.0/nifrs-v0.13.0-aarch64-apple-darwin.tar.gz"
-      sha256 "2e389e4f7bb75e5beaeed3393f3365d7144e7f9f132162a37b116133baba5e06"
+      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.13.1/nifrs-v0.13.1-aarch64-apple-darwin.tar.gz"
+      sha256 "07d4e49bc3d8143dcaf67ca8119055b3cb05aa3f3228ecc7ed912747d24e77cd"
     end
     on_intel do
-      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.13.0/nifrs-v0.13.0-x86_64-apple-darwin.tar.gz"
-      sha256 "3158fffa81b303a94e386bf7fcbb78cffe099dfa8d28dae971a202b7ae4e9330"
+      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.13.1/nifrs-v0.13.1-x86_64-apple-darwin.tar.gz"
+      sha256 "03f209dd2665faca5dfd0c7e39dea09d9a69300cd16aabe373de4a40e7da6464"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.13.0/nifrs-v0.13.0-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "72c72766976f45e9e77c9c3dbc62ebab7beb908859d0d0fe1d4c2a921e3e8edb"
+      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.13.1/nifrs-v0.13.1-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "7352f03ef33a62c7cc683ce48bfe456687e504c62c60855876c62ef57208e96d"
     end
     on_intel do
-      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.13.0/nifrs-v0.13.0-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "06236cdf2baf026b8bf2b50f79059c2a71e914174cbfa472fab987f7a372fc3c"
+      url "https://github.com/fabiocostagomes/nifrs/releases/download/v0.13.1/nifrs-v0.13.1-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "d4372d472a0f02e657729f09235bda224ab8f9656359dc9357292ccd4249328d"
     end
   end
 
