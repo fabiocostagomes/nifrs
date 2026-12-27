@@ -172,9 +172,16 @@
 - [x] [OpenAPI, novas ferramentas MCP e verificação das interfaces](docs/compatibilidade.md).
 - [x] Geração de manifestos locais de instalação para Windows.
 
+## v0.12.1 — Estabilidade e desempenho
+
+- [x] Reduzir o trabalho nas consultas BASE com muitos contratos e testar compras conjuntas com participantes duplicados.
+- [x] Medir o pico de memória e o tempo de construção offline, ler as maiores folhas do PRR por linha e compactar diretamente para um novo ficheiro.
+- [x] Testar a recuperação perante erros de importação, cópias incompletas, manifestos incoerentes e pacotes truncados.
+- [x] Verificar as bases das duas variantes nos temporizadores, mesmo quando as fontes não mudam.
+
 ## Próximas validações
 
-- [ ] Verificar a primeira execução automática das duas variantes com as novas regras de sincronização.
+- [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.
 - [x] [Rever as condições das cinco fontes opcionais](docs/reutilizacao.md) e identificar as condições de atribuição e as restrições de cada uma.
 - [ ] Antes de distribuir novos indicadores, confirmar a edição, a cobertura e os direitos sobre os campos concretos. Manter a DGAL e a APA em consulta local até esclarecer as restrições.
 - [x] [Testar instalação, execução e remoção com WinGet e Scoop](https://github.com/fabiocostagomes/nifrs/actions/runs/52103333026) em Windows x64.

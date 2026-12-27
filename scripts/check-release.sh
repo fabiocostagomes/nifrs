@@ -15,6 +15,7 @@ cargo test --locked --workspace
 PYTHONPATH=scripts python3 -B -m unittest discover -s scripts/tests
 cargo build --locked --release --bin nifrs
 "$next" --db "$db" doctor --deep
+python3 -B scripts/check_update.py "$next" "$previous"
 python3 -B scripts/check_interfaces.py "$next" "$db" "$previous"
 reports=$(mktemp -d target/benchmark-XXXXXXXX)
 echo "Relatórios em $reports"

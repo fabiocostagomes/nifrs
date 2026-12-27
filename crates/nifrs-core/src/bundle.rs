@@ -418,6 +418,38 @@ pub struct UpdateResult {
     pub sqlite_size_bytes: u64,
 }
 
+/// Serializa apenas a promoção final entre `build` e `update`.
+pub(crate) fn publish_database(candidate: TempFileGuard, dest: &Path) -> Result<()> {
+    let lock = update_lock_path(parent_dir_or_dot(dest), dest);
+    with_publish_lock(&lock, || {
+        candidate.persist_to(dest)?;
+        Ok(())
+    })
+}
+
+fn install_snapshot(
+    candidate: TempFileGuard,
+    dest: &Path,
+    manifest: &SnapshotManifest,
+) -> Result<()> {
+    // O SHA-256 confirma os bytes recebidos, mas a base pode estar incompleta
+    // ou exigir uma versão mais recente do nifrs. Preservar a cópia anterior.
+    let report = Database::open_readonly(candidate.path())?.diagnose(false)?;
+    if report.schema_version != Some(manifest.schema_version)
+        || report.database.total_entities != manifest.total_entities
+        || report
+            .database
+            .built_at
+            .as_deref()
+            .is_some_and(|date| date != manifest.built_at)
+    {
+        return Err(NifrsError::Other(
+            "Metadados da base SQLite divergentes do manifesto".into(),
+        ));
+    }
+    publish_database(candidate, dest)
+}
+
 /// Descarrega o snapshot pré-compilado de uma GitHub Release, verifica SHA-256 e descomprime atomicamente.
 pub fn update_from_release(release_base_url: &str, dest_db: &Path) -> Result<UpdateResult> {
     let base = release_base_url.trim_end_matches('/');
@@ -477,11 +509,7 @@ pub fn update_from_release(release_base_url: &str, dest_db: &Path) -> Result<Upd
     drop(tmp_zst_guard);
     unpack_res?;
 
-    let lock_path = update_lock_path(parent_dir, dest_db);
-    with_publish_lock(&lock_path, || {
-        tmp_db_guard.persist_to(dest_db)?;
-        Ok(())
-    })?;
+    install_snapshot(tmp_db_guard, dest_db, &manifest)?;
     Ok(UpdateResult {
         updated: true,
         db_path: dest_db.display().to_string(),
@@ -558,6 +586,55 @@ mod tests {
         )
         .unwrap();
         crate::schema::compact_database(&conn).unwrap();
+    }
+
+    #[test]
+    fn invalid_snapshot_does_not_replace_working_database() {
+        let dir =
+            std::env::temp_dir().join(format!("nifrs-update-recovery-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("db.sqlite");
+        let source = dir.join("source.sqlite");
+        make_test_db(&source, "500391670", "Teste");
+        let conn = rusqlite::Connection::open(&source).unwrap();
+        conn.execute_batch(
+            "
+            INSERT INTO fontes_sync VALUES ('startup','','','','','','2026-01-01',NULL,1,1,0,0,'');
+            INSERT INTO meta VALUES ('base_resumo_ready','1');
+            INSERT INTO entidades_fts(nif,nome_principal) VALUES ('500391670','Teste');
+        ",
+        )
+        .unwrap();
+        drop(conn);
+        let (_, _, manifest) = create_bundle(&source, &dir).unwrap();
+        fs::copy(&source, &dest).unwrap();
+        let candidate = || {
+            let (file, guard) = create_unique_temp_file(&dir, "candidate").unwrap();
+            drop(file);
+            fs::copy(&source, guard.path()).unwrap();
+            guard
+        };
+        for sql in [
+            "UPDATE meta SET value='999' WHERE key='schema_version'",
+            "DELETE FROM entidades_fts",
+            "DELETE FROM meta WHERE key='base_resumo_ready'",
+        ] {
+            let tmp = candidate();
+            let path = tmp.path().to_owned();
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute_batch(sql)
+                .unwrap();
+            assert!(install_snapshot(tmp, &dest, &manifest).is_err());
+            assert!(!path.exists());
+            assert_eq!(sha256_file(&dest).unwrap(), manifest.sqlite_sha256);
+        }
+        let mut wrong = manifest.clone();
+        wrong.total_entities += 1;
+        assert!(install_snapshot(candidate(), &dest, &wrong).is_err());
+        install_snapshot(candidate(), &dest, &manifest).unwrap();
+        assert_eq!(sha256_file(&dest).unwrap(), manifest.sqlite_sha256);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.12.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. As bases v11 continuam compatíveis. Confirma a tua com `nifrs doctor`. Os rankings globais da IGF usam um resumo nas bases construídas a partir da v0.12.0. Em edições anteriores ou com filtros adicionais, o nifrs calcula os totais diretamente.
+**Atualização para a v0.12.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Podes continuar a usar a base v11 que já tens. A nova versão acelera as consultas com muitos contratos e verifica cada nova base antes de a instalar. Confirma a tua com `nifrs doctor`. Os rankings globais da IGF usam um resumo nas bases construídas a partir da v0.12.0. Em edições anteriores ou com filtros adicionais, o nifrs calcula os totais diretamente.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash

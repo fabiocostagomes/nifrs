@@ -2,6 +2,17 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.12.1] — 2026-12-27
+
+A versão mantém o esquema SQLite v11 e dispensa uma nova transferência dos dados.
+
+- As consultas de entidades com muitos contratos evitam ordenar os parceiros dentro de cada contrato. A ficha só copia as datas e os identificadores dos contratos que entram na seleção.
+- A importação dos projetos e entidades do PRR lê o Excel linha a linha. A compactação escreve diretamente a base final num ficheiro temporário separado com `VACUUM INTO`.
+- As construções simultâneas usam ficheiros temporários exclusivos. A substituição da base usa o mesmo bloqueio em `build` e `update`.
+- `update` verifica o esquema, o índice de pesquisa, os resumos BASE e a correspondência com o manifesto antes de substituir a base anterior.
+- Os temporizadores verificam as bases locais mesmo sem alterações nas fontes. A sincronização repõe a base de consulta anterior se a cópia falhar a verificação SHA-256.
+- A [validação de versões](docs/automacao.md) inclui falhas simuladas de atualização e um comando para medir o tempo e o pico de memória da construção offline.
+
 ## [0.12.0] — 2026-12-27
 
 As bases SQLite v11 continuam compatíveis. A primeira construção de cada variante inclui os novos resumos IGF.

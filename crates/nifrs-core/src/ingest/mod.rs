@@ -31,10 +31,12 @@ use crate::catalog::{
     is_explicit_open_license, pick_resource, slugs,
 };
 use crate::error::Result;
-use crate::http::{DadosGovClient, RemoteMetadata, sha256_file};
+use crate::http::{
+    DadosGovClient, RemoteMetadata, create_unique_temp_file, parent_dir_or_dot, sha256_file,
+};
 use crate::ingest::common::{IngestStats, record_source_sync};
 use crate::schema::{
-    compact_database, configure_bulk_load_pragmas, create_indexes, finalize_canonical_and_fts,
+    compact_database_into, configure_bulk_load_pragmas, create_indexes, finalize_canonical_and_fts,
     init_tables,
 };
 
@@ -267,13 +269,11 @@ fn import_database(
     planned: &[PlannedFile],
     input_hash: &str,
 ) -> Result<BuildReport> {
-    // Constrói num ficheiro temporário e substitui atomicamente no fim
-    let tmp_db = opts.output_db.with_extension("sqlite.build.tmp");
-    let _ = fs::remove_file(&tmp_db);
-    let _ = fs::remove_file(tmp_db.with_extension("tmp-wal"));
-    let _ = fs::remove_file(tmp_db.with_extension("tmp-shm"));
-
-    let mut conn = Connection::open(&tmp_db)?;
+    // Cada construção tem ficheiros próprios, mesmo com o mesmo destino.
+    let parent = parent_dir_or_dot(&opts.output_db);
+    let (file, raw) = create_unique_temp_file(parent, "nifrs-build")?;
+    drop(file);
+    let mut conn = Connection::open(raw.path())?;
     configure_bulk_load_pragmas(&conn)?;
     init_tables(&conn)?;
 
@@ -391,11 +391,14 @@ fn import_database(
     )?;
 
     eprintln!("==> A compactar base de dados SQLite (VACUUM)...");
-    compact_database(&conn)?;
+    let (file, compact) = create_unique_temp_file(parent, "nifrs-compact")?;
+    drop(file);
+    compact_database_into(&conn, compact.path())?;
     drop(conn);
+    drop(raw);
 
-    fs::rename(&tmp_db, &opts.output_db)?;
-    let db_size_bytes = fs::metadata(&opts.output_db)?.len();
+    let db_size_bytes = fs::metadata(compact.path())?.len();
+    crate::bundle::publish_database(compact, &opts.output_db)?;
 
     Ok(BuildReport {
         output_db: opts.output_db.display().to_string(),
@@ -1910,6 +1913,57 @@ mod tests {
         assert_eq!(files[0].meta.fonte_key, "base_contratos_2012");
         assert_eq!(files.len(), 5);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_build_preserves_previous_database_and_unrelated_files() {
+        let root = std::env::temp_dir().join(format!("nifrs-recovery-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let opts = BuildOptions {
+            cache_dir: root.clone(),
+            output_db: root.join("db.sqlite"),
+            from_source: false,
+            ..Default::default()
+        };
+        let legacy = root.join("db.sqlite.build.tmp");
+        fs::write(&legacy, "outra construção").unwrap();
+        fs::write(
+            root.join("startup.json"),
+            br#"[{"titularNipc":"516010085","titularFirma":"A"}]"#,
+        )
+        .unwrap();
+        build_database(&opts).unwrap();
+        let previous = sha256_file(&opts.output_db).unwrap();
+
+        // O erro acontece após a importação da primeira fonte.
+        let broken = root.join("prr_entidades.xlsx");
+        fs::write(&broken, b"zip truncado").unwrap();
+        assert!(build_database(&opts).is_err());
+        assert_eq!(sha256_file(&opts.output_db).unwrap(), previous);
+        fs::remove_file(broken).unwrap();
+
+        // A promoção também pode falhar após a compactação.
+        let bad_dest = root.join("dir");
+        fs::create_dir(&bad_dest).unwrap();
+        assert!(
+            build_database(&BuildOptions {
+                output_db: bad_dest.clone(),
+                ..opts.clone()
+            })
+            .is_err()
+        );
+        assert!(bad_dest.is_dir());
+        for entry in fs::read_dir(&root).unwrap() {
+            let path = entry.unwrap().path();
+            assert!(path == legacy || path.extension().is_none_or(|ext| ext != "tmp"));
+        }
+        assert_eq!(fs::read_to_string(&legacy).unwrap(), "outra construção");
+        build_database(&opts).unwrap();
+        crate::query::Database::open_readonly(&opts.output_db)
+            .unwrap()
+            .diagnose(true)
+            .unwrap();
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

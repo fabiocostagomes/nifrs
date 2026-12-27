@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Cursor, Read, Write};
+use std::io::{BufReader, Cursor, Read, Seek, Write};
 use std::path::Path;
 
-use calamine::{Data, Range, Reader, Xlsx, open_workbook};
+use calamine::{Data, DataRef, Range, Reader, Xlsx, XlsxCellReader};
 use chrono::{NaiveDate, Utc};
 use rusqlite::{Connection, Statement, params};
 use zip::write::SimpleFileOptions;
@@ -13,19 +13,15 @@ use crate::catalog::ResolvedResource;
 use crate::error::{NifrsError, Result};
 use crate::nif::{EntityKind, clean_entity_name, normalize_header, parse_pt_number};
 
-/// Lê a primeira folha de um ficheiro `.xlsx` com tolerância a cabeçalhos ZIP inconsistentes
-/// (ex.: `prr_contratualizacao.xlsx` exportado com mismatch de `last_modified_time` em `xl/styles.xml`).
-pub fn read_first_xlsx_sheet(path: &Path) -> Result<Range<Data>> {
-    match open_workbook::<Xlsx<_>, _>(path) {
-        Ok(mut wb) => {
-            let sheet = wb
-                .sheet_names()
-                .first()
-                .cloned()
-                .ok_or_else(|| NifrsError::Excel(format!("{} sem folhas", path.display())))?;
-            wb.worksheet_range(&sheet)
-                .map_err(|e| NifrsError::Excel(e.to_string()))
-        }
+trait ReadSeek: Read + Seek {}
+impl<T: Read + Seek> ReadSeek for T {}
+
+/// Abre também os ficheiros com cabeçalhos ZIP inconsistentes, como
+/// algumas edições de `prr_contratualizacao.xlsx`.
+pub(super) fn open_xlsx(path: &Path) -> Result<Xlsx<impl Read + Seek>> {
+    let source: Box<dyn ReadSeek> = Box::new(BufReader::new(File::open(path)?));
+    match Xlsx::new(source) {
+        Ok(wb) => Ok(wb),
         Err(err) => {
             let msg = err.to_string();
             if !msg.contains("header inconsistency") {
@@ -55,16 +51,95 @@ pub fn read_first_xlsx_sheet(path: &Path) -> Result<Range<Data>> {
                 dst_zip.finish()?;
             }
             out_buf.set_position(0);
-            let mut wb = Xlsx::new(out_buf).map_err(|e| NifrsError::Excel(e.to_string()))?;
-            let sheet = wb
-                .sheet_names()
-                .first()
-                .cloned()
-                .ok_or_else(|| NifrsError::Excel(format!("{} sem folhas", path.display())))?;
-            wb.worksheet_range(&sheet)
+            Xlsx::new(Box::new(out_buf) as Box<dyn ReadSeek>)
                 .map_err(|e| NifrsError::Excel(e.to_string()))
         }
     }
+}
+
+fn first_sheet<R: Read + Seek>(wb: &Xlsx<R>, path: &Path) -> Result<String> {
+    wb.sheet_names()
+        .into_iter()
+        .next()
+        .ok_or_else(|| NifrsError::Excel(format!("{} sem folhas", path.display())))
+}
+
+pub fn read_first_xlsx_sheet(path: &Path) -> Result<Range<Data>> {
+    let mut wb = open_xlsx(path)?;
+    wb.worksheet_range(&first_sheet(&wb, path)?)
+        .map_err(|e| NifrsError::Excel(e.to_string()))
+}
+
+/// Conserva só a linha atual e a primeira célula da seguinte. As coordenadas
+/// absolutas mantêm as colunas alinhadas mesmo quando há células em falta.
+pub(super) struct SheetRows<'a, R: Read + Seek> {
+    cells: Option<XlsxCellReader<'a, R>>,
+    pending: Option<(u32, usize, Data)>,
+    next_index: Option<u32>,
+    row: Vec<Data>,
+}
+
+impl<R: Read + Seek> SheetRows<'_, R> {
+    pub(super) fn next_row(&mut self) -> Result<Option<&[Data]>> {
+        self.row.clear();
+        loop {
+            let (idx, col, value) = match self.pending.take() {
+                Some(cell) => cell,
+                None => {
+                    let Some(reader) = self.cells.as_mut() else {
+                        return Ok(None);
+                    };
+                    let Some(cell) = reader
+                        .next_cell()
+                        .map_err(|e| NifrsError::Excel(e.to_string()))?
+                    else {
+                        // Calamine não permite voltar a ler após </sheetData>.
+                        self.cells = None;
+                        return Ok((!self.row.is_empty()).then_some(&self.row));
+                    };
+                    if matches!(cell.get_value(), DataRef::Empty) {
+                        continue;
+                    }
+                    let (idx, col) = cell.get_position();
+                    if idx >= 1_048_576 || col >= 16_384 {
+                        return Err(NifrsError::Excel(
+                            "Coordenadas fora dos limites XLSX".into(),
+                        ));
+                    }
+                    (idx, col as usize, Data::from(cell.get_value().clone()))
+                }
+            };
+            let current = self.next_index.get_or_insert(idx);
+            if idx < *current {
+                return Err(NifrsError::Excel("Linhas XLSX fora de ordem".into()));
+            }
+            if idx > *current {
+                // Incluir linhas vazias interiores na contagem, tal como Range::rows.
+                self.pending = Some((idx, col, value));
+                *current += 1;
+                return Ok(Some(&self.row));
+            }
+            if col >= self.row.len() {
+                self.row.resize(col + 1, Data::Empty);
+            }
+            self.row[col] = value;
+        }
+    }
+}
+
+pub(super) fn first_xlsx_rows<'a, R: Read + Seek>(
+    wb: &'a mut Xlsx<R>,
+    path: &Path,
+) -> Result<SheetRows<'a, R>> {
+    let cells = wb
+        .worksheet_cells_reader(&first_sheet(wb, path)?)
+        .map_err(|e| NifrsError::Excel(e.to_string()))?;
+    Ok(SheetRows {
+        cells: Some(cells),
+        pending: None,
+        next_index: None,
+        row: Vec::new(),
+    })
 }
 
 #[derive(Debug, Default, Clone)]
@@ -332,4 +407,54 @@ fn excel_serial_to_date(serial: f64) -> Option<String> {
     epoch
         .checked_add_signed(chrono::Duration::days(days))
         .map(|d| d.format("%Y-%m-%d").to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_rows_keep_column_positions_and_interior_gaps() {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, xml) in [
+            (
+                "_rels/.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="PRR" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetData>
+                <row r="2"><c r="B2" t="inlineStr"><is><t>cd_projeto</t></is></c><c r="D2" t="inlineStr"><is><t>valor_pago</t></is></c></row>
+                <row r="3"><c r="B3"/></row>
+                <row r="4"><c r="B4"><v>123</v></c><c r="D4"><v>25.75</v></c></row>
+                <row r="5"><c r="B5"><v>987</v></c></row>
+                <row r="6"><c r="B6"/></row>
+            </sheetData></worksheet>"#,
+            ),
+        ] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        }
+        let mut wb = Xlsx::new(zip.finish().unwrap()).unwrap();
+        let mut rows = first_xlsx_rows(&mut wb, Path::new("prr.xlsx")).unwrap();
+        let header = build_header_map(rows.next_row().unwrap().unwrap());
+        let code = col_idx(&header, &["cd_projeto"]);
+        let paid = col_idx(&header, &["valor_pago"]);
+        assert!(rows.next_row().unwrap().unwrap().is_empty());
+        let row = rows.next_row().unwrap().unwrap();
+        assert_eq!(cell_to_opt_f64(row, code), Some(123.0));
+        assert_eq!(cell_to_opt_f64(row, paid), Some(25.75));
+        let row = rows.next_row().unwrap().unwrap();
+        assert_eq!(cell_to_opt_f64(row, code), Some(987.0));
+        assert_eq!(cell_to_opt_f64(row, paid), None);
+        assert!(rows.next_row().unwrap().is_none());
+    }
 }

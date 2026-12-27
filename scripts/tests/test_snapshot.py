@@ -123,6 +123,55 @@ class SnapshotTests(unittest.TestCase):
                     replace = names == incoming or (names is None and tag == "data-latest")
                     self.assertEqual(after, db.read_bytes() if replace else before)
 
+    def test_partial_copy_restores_selected_database(self):
+        names = ["base_contratos_2024", "at_beneficios_fiscais_2019", "eu_fts_2019"]
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(os.environ, XDG_DATA_HOME=tmp, SYNC_LOCAL_DB="true"):
+            dest = Path(tmp) / "nifrs/nifrs.sqlite"
+            dest.parent.mkdir()
+            with closing(sqlite3.connect(dest)) as conn:
+                conn.execute("CREATE TABLE fontes_sync(fonte TEXT)")
+                conn.executemany("INSERT INTO fontes_sync VALUES(?)", [(n,) for n in names])
+                conn.commit()
+            original = dest.read_bytes()
+            db = Path(tmp) / "new"
+            db.write_bytes(original + b"new")
+            manifest = dict(sources=[source(n) for n in names], sqlite_sha256=remote.sha256(db))
+            with patch.object(sync.shutil, "copyfile",
+                              side_effect=lambda src, dst: dst.write_bytes(b"incomplete")), \
+                    self.assertRaisesRegex(RuntimeError, "Cópia incompleta"), ExitStack() as stack:
+                sync.sync_local(stack, db, manifest, "data-latest")
+            self.assertEqual(dest.read_bytes(), original)
+            self.assertFalse(list(dest.parent.glob(".nifrs-install-*")))
+
+    def test_unchanged_timer_checks_hash_and_diagnosis_before_local_sync(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, SYNC_LOCAL_DB="true"), \
+                patch.object(sync, "release"), patch.object(sync, "sync_local") as install, \
+                patch.object(sync, "check_freshness"), patch.object(sync, "publish") as publish:
+            root = Path(tmp)
+            out = root / "db"
+            out.write_bytes(b"snapshot")
+            manifest = dict(self.old, sqlite_sha256=remote.sha256(out), schema_version=11)
+            report = dict(ok=True, total_entities=100, sources=1, schema_version=11, variant="custom")
+            args = ("data-latest", root, out, root / "bundle", root)
+            with patch.object(sync, "previous_manifest", return_value=manifest), \
+                    patch.object(sync.subprocess, "check_output") as run:
+                run.side_effect = [b'{"unchanged":true}', json.dumps(dict(report, sources=2))]
+                with self.assertRaisesRegex(RuntimeError, "diagnóstico"):
+                    sync.run(*args)
+                install.assert_not_called()
+                run.side_effect = [b'{"unchanged":true}', json.dumps(report)]
+                out.write_bytes(b"truncated")
+                with self.assertRaisesRegex(RuntimeError, "não corresponde"):
+                    sync.run(*args)
+                install.assert_not_called()
+                out.write_bytes(b"snapshot")
+                run.side_effect = [b'{"unchanged":true}', json.dumps(report)]
+                install.return_value = None
+                sync.run(*args)
+                install.assert_called_once()
+                publish.assert_not_called()
+
     def test_explicit_years_and_full(self):
         with tempfile.TemporaryDirectory() as tmp:
             baseline = Path(tmp) / "old.json"

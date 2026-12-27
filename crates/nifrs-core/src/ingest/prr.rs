@@ -5,16 +5,15 @@ use rusqlite::{Connection, params};
 use crate::error::{NifrsError, Result};
 use crate::ingest::common::{
     EntityUpsertCache, IngestStats, build_header_map, cell_to_opt_date, cell_to_opt_f64,
-    cell_to_opt_string, col_idx, read_first_xlsx_sheet,
+    cell_to_opt_string, col_idx, first_xlsx_rows, open_xlsx, read_first_xlsx_sheet,
 };
 use crate::nif::{NifParseOutcome, clean_entity_name, parse_collective_nif};
 
 pub fn ingest_prr_projetos(conn: &mut Connection, path: &Path) -> Result<IngestStats> {
-    let range = read_first_xlsx_sheet(path)?;
-
-    let mut rows_iter = range.rows();
-    let header_row = rows_iter
-        .next()
+    let mut wb = open_xlsx(path)?;
+    let mut rows = first_xlsx_rows(&mut wb, path)?;
+    let header_row = rows
+        .next_row()?
         .ok_or_else(|| NifrsError::Excel("PRR projetos vazio".into()))?;
     let h = build_header_map(header_row);
 
@@ -43,7 +42,7 @@ pub fn ingest_prr_projetos(conn: &mut Connection, path: &Path) -> Result<IngestS
             "#,
         )?;
 
-        for row in rows_iter {
+        while let Some(row) = rows.next_row()? {
             stats.rows_total += 1;
             let Some(code) = cell_to_opt_string(row, i_code) else {
                 continue;
@@ -69,11 +68,10 @@ pub fn ingest_prr_projetos(conn: &mut Connection, path: &Path) -> Result<IngestS
 }
 
 pub fn ingest_prr_entidades(conn: &mut Connection, path: &Path) -> Result<IngestStats> {
-    let range = read_first_xlsx_sheet(path)?;
-
-    let mut rows_iter = range.rows();
-    let header_row = rows_iter
-        .next()
+    let mut wb = open_xlsx(path)?;
+    let mut rows = first_xlsx_rows(&mut wb, path)?;
+    let header_row = rows
+        .next_row()?
         .ok_or_else(|| NifrsError::Excel("PRR entidades vazio".into()))?;
     let h = build_header_map(header_row);
 
@@ -99,7 +97,7 @@ pub fn ingest_prr_entidades(conn: &mut Connection, path: &Path) -> Result<Ingest
             "#,
         )?;
 
-        for row in rows_iter {
+        while let Some(row) = rows.next_row()? {
             stats.rows_total += 1;
             let Some(proj) = cell_to_opt_string(row, i_proj) else {
                 continue;

@@ -208,7 +208,26 @@ def sync_local(stack, db, manifest, tag):
     if not db.is_file() or sha256(db) != manifest["sqlite_sha256"]:
         raise RuntimeError("Não foi possível verificar a base local para sincronização")
     stack.enter_context(install(db, dest, copy=True))
+    # Ainda dentro do ExitStack, com a cópia anterior e o bloqueio disponíveis.
+    if sha256(dest) != manifest["sqlite_sha256"]:
+        raise RuntimeError(f"Cópia incompleta em {dest}")
     return dest
+
+
+def check_replica(tag, db, manifest):
+    """Verificar a base de cada temporizador, mesmo sem uma nova edição."""
+    if not enabled("SYNC_LOCAL_DB") or not db.is_file():
+        return
+    if sha256(db) != manifest["sqlite_sha256"]:
+        raise RuntimeError(f"{tag}: a base {db} não corresponde à publicação")
+    report = json.loads(subprocess.check_output([BIN, "--db", db, "--json", "doctor"]))
+    if (not report["ok"] or report["total_entities"] != manifest["total_entities"]
+            or report["schema_version"] != manifest["schema_version"]
+            or report["sources"] != len(manifest["sources"])
+            or report["variant"] != (variant([s["fonte"] for s in manifest["sources"]]) or "custom")):
+        raise RuntimeError(f"{tag}: diagnóstico local divergente do manifesto")
+    print(f"{tag}: base verificada em {db} ({report['total_entities']} entidades, "
+          f"{report['sources']} fontes, esquema v{report['schema_version']}).")
 
 
 def sync_watch(dest):
@@ -232,6 +251,7 @@ def run(tag, cache, out, bundle, work):
         check_freshness(previous["sources"], today)
         print(f"{tag}: sem alterações nas fontes. Mantida a publicação.")
         if not enabled("DRY_RUN"):
+            check_replica(tag, out, previous)
             with ExitStack() as stack:
                 dest = sync_local(stack, out, previous, tag)
             sync_watch(dest)
@@ -252,6 +272,7 @@ def run(tag, cache, out, bundle, work):
             stack.enter_context(install(db, out))
             stack.enter_context(install(folder / BUNDLE, bundle / BUNDLE))
             stack.enter_context(install(folder / MANIFEST, bundle / MANIFEST))
+            check_replica(tag, out, candidate)
             dest = sync_local(stack, out, candidate, tag)
     sync_watch(dest)
     print(f"{tag}: publicação verificada e cópias locais atualizadas.")

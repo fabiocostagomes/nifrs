@@ -6562,6 +6562,7 @@ mod tests {
                     ('DUP1', '500391670', 'adjudicatario'),
                     ('DUP1', '501373357', 'adjudicatario'),
                     ('DUP1', '600000001', 'adjudicante'),
+                    ('DUP1', '600000001', 'adjudicante'),
                     ('FR1', '501373357', 'adjudicatario'), ('FR1', '600000001', 'adjudicante'),
                     ('FR2', '501373357', 'adjudicatario'), ('FR2', '600000001', 'adjudicante'),
                     ('FR3', '501373357', 'adjudicatario'), ('FR3', '600000001', 'adjudicante'),
@@ -6610,6 +6611,18 @@ mod tests {
             .find(|c| c.id_contrato == "DUP1")
             .unwrap();
         assert_eq!(dup1.num_adjudicatarios, 2);
+        // A repetição do comprador volta a produzir o par de fornecedores,
+        // mesmo quando as duas ocorrências de um NIF não são adjacentes.
+        let buyer = db
+            .load_base_and_analytics_unified("600000001", 0, 0, 5, 5, false)
+            .unwrap();
+        let vendor = buyer
+            .top_fornecedores_base
+            .iter()
+            .find(|p| p.nif == "500391670")
+            .unwrap();
+        assert_eq!(vendor.contagem, 7);
+        assert_eq!(vendor.valor_total, 50_000.0);
         // 16358.37 + 2857.25 + 784.38 == 20000.00 e 2364.78 + 16652.33 + 982.89 == 20000.00 -> zero alertas CCP
         let ad_alerts = prof
             .analise

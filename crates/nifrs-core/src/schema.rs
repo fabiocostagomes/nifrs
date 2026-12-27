@@ -5,10 +5,9 @@ use crate::error::Result;
 pub const SCHEMA_VERSION: u32 = 11;
 
 /// Configura PRAGMAs agressivos de bulk-load para construção de raiz em ficheiro temporário
-/// descartável (`.sqlite.build.tmp`). Usa `journal_mode = MEMORY` para manter o rollback em RAM
+/// descartável. Usa `journal_mode = MEMORY` para manter o rollback em RAM
 /// (preservando a atomicidade de transações e `SAVEPOINT`s sem I/O adicional de journal em disco).
-/// Deve ser acompanhado de [`compact_database`] no final, que repõe `locking_mode = NORMAL`,
-/// `synchronous = NORMAL` e `journal_mode = DELETE`.
+/// No fim, compactar para um ficheiro novo ou usar [`compact_database`] antes da distribuição.
 pub fn configure_bulk_load_pragmas(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         r#"
@@ -849,6 +848,17 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
 
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM entidades", [], |r| r.get(0))?;
     Ok(count as usize)
+}
+
+/// A origem é descartável. Evita reescrevê-la e manter uma segunda cópia no journal
+/// durante o VACUUM. O destino vazio só é promovido quando a escrita terminar.
+pub(crate) fn compact_database_into(conn: &Connection, dest: &std::path::Path) -> Result<()> {
+    let path = dest.to_str().ok_or_else(|| {
+        crate::error::NifrsError::Other("Caminho SQLite inválido para VACUUM INTO".into())
+    })?;
+    conn.execute_batch("PRAGMA synchronous = NORMAL; ANALYZE; PRAGMA optimize;")?;
+    conn.execute("VACUUM INTO ?1", [path])?;
+    Ok(())
 }
 
 /// Compacta e otimiza o ficheiro SQLite antes de distribuição (VACUUM + modo DELETE).

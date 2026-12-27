@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.12.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.12.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Construir apenas quando há alterações
 
@@ -62,6 +62,8 @@ journalctl --user -u nifrs-sync.service -u nifrs-sync-full.service -n 100
 
 A base compacta é atualizada ao domingo e a completa no primeiro domingo do mês. Também podes iniciar manualmente o workflow de dados num runner próprio com acesso às fontes portuguesas.
 
+Com `SYNC_LOCAL_DB=true`, cada execução confere o SHA-256 da base de publicação presente em disco e compara o diagnóstico de `nifrs doctor` com o manifesto. Isto também acontece quando as fontes não mudam. Procura no diário a mensagem `base verificada` com a variante, o número de entidades e o de fontes. Se a base de consulta for substituída, a cópia anterior só é descartada depois de conferir o SHA-256 da nova. A execução mensal preserva a escolha de quem usa a base compacta.
+
 ## Comparar versões
 
 Guarda o executável anterior e usa a mesma base e a mesma máquina nas duas medições. O valor por omissão de `--db` é `data/nifrs.sqlite`.
@@ -74,6 +76,19 @@ python3 -B scripts/benchmark.py --baseline referencia.json --output atual.json
 
 Cada uma das 12 consultas tem uma execução de aquecimento e cinco medições, incluindo o arranque da CLI. O script compara os SHA-256 da base e dos resultados JSON e devolve erro se o resultado mudar ou se a mediana aumentar mais de 25% **e** mais de 5 ms. Ajusta `--runs` e `--threshold` (percentagem) se necessário. A CI testa a lógica de comparação. As medições com dados reais são locais.
 
+### Tempo e memória da construção
+
+Em Linux e macOS, usa a mesma cache local sem atualizações em simultâneo. Cada comando cria uma base temporária e o respetivo pacote zstd, mede a execução completa e remove os ficheiros no fim. Usa `--work-dir` para escolher um volume com espaço suficiente para a base original e a compactada. Por omissão, usa `target`.
+
+```bash
+python3 -B scripts/benchmark_build.py --cache-dir cache/release --binary /caminho/para/nifrs-anterior > anterior.json
+python3 -B scripts/benchmark_build.py --cache-dir cache/release > atual.json
+```
+
+Acrescenta `--full` aos dois comandos para medir a variante histórica. Confere `inputs_sha256` e as contagens antes de comparar `seconds` e `peak_rss_mib`. O pico mede a memória residente do processo. O estado da cache de disco e a carga da máquina podem alterar os tempos.
+
+Na medição local de 27 de dezembro de 2026, num i5-4278U com 8 GB de RAM, a construção compacta com compressão passou de 261,2 s na v0.12.0 para 255,4 s na v0.12.1. O pico de memória residente passou de 2 220 MiB para 742 MiB. Foi uma execução por versão, com as mesmas 68 fontes em cache e 352 085 entidades. As contagens de cada fonte e o conteúdo das tabelas coincidiram, excluindo os instantes de construção e sincronização e a ordem física das linhas.
+
 ## Diagnóstico local
 
 `nifrs status` mostra a idade da base e de cada fonte. Na CLI, API e MCP, o JSON preserva os campos existentes e inclui `variant`, `schema_version`, `snapshot_age_days`, `source_age_days` e `warnings`. As idades são calculadas em dias de calendário. Uma data desconhecida fica a `null`. Há um aviso se a base compacta tiver mais de 14 dias ou a completa mais de 45. Os limites permitem uma execução semanal ou mensal em atraso.
@@ -82,4 +97,4 @@ Cada uma das 12 consultas tem uma execução de aquecimento e cinco medições, 
 
 ## Antes de publicar os binários
 
-Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o executável instalado com o novo binário em sete repetições por consulta. O script valida a formatação, Clippy, os testes, a integridade da base e a [compatibilidade das interfaces](compatibilidade.md). Guarda os dois relatórios em `target/benchmark-*` e termina com erro se houver regressões. Podes indicar `PREVIOUS_NIFRS`, `BENCH_DB` e `BENCH_RUNS`. Mantém as bases reais fora da CI pública.
+Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o executável instalado com o novo binário em sete repetições por consulta. O script simula uma atualização entre versões num servidor local descartável, incluindo erros de tamanho, SHA-256 e contagem de entidades. Valida ainda a formatação, Clippy, os testes, a integridade da base e a [compatibilidade das interfaces](compatibilidade.md). Guarda os dois relatórios em `target/benchmark-*` e termina com erro se houver regressões. Podes indicar `PREVIOUS_NIFRS`, `BENCH_DB` e `BENCH_RUNS`. Mantém as bases reais fora da CI pública.

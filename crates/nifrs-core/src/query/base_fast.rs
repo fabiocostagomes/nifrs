@@ -251,12 +251,19 @@ impl PartialOrd for TopContractKey {
     }
 }
 
+impl TopContractKey {
+    fn cmp_fields(&self, date: &str, price: f64, id: &str) -> Ordering {
+        self.sort_date
+            .as_str()
+            .cmp(date)
+            .then_with(|| self.preco.total_cmp(&price))
+            .then_with(|| id.cmp(&self.id_contrato))
+    }
+}
+
 impl Ord for TopContractKey {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.sort_date
-            .cmp(&other.sort_date)
-            .then_with(|| self.preco.total_cmp(&other.preco))
-            .then_with(|| other.id_contrato.cmp(&self.id_contrato))
+        self.cmp_fields(&other.sort_date, other.preco, &other.id_contrato)
     }
 }
 
@@ -794,22 +801,33 @@ impl Database {
                 }
 
                 if include_portal_base && contracts_limit > 0 {
-                    let data_cel: Option<String> = r.get(4)?;
-                    let data_pub: Option<String> = r.get(5)?;
-                    let sort_date = data_cel.or(data_pub).unwrap_or_default();
-                    let key = TopContractKey {
-                        sort_date,
-                        preco: preco_val,
-                        id_contrato: id_contrato.clone(),
-                    };
+                    let sort_date = r
+                        .get_ref(4)?
+                        .as_str_or_null()
+                        .map_err(rusqlite::Error::from)?
+                        .or(r
+                            .get_ref(5)?
+                            .as_str_or_null()
+                            .map_err(rusqlite::Error::from)?)
+                        .unwrap_or_default();
                     let heap = &mut top_heaps[role_idx];
+                    // Só copiar a data e o ID se o contrato entrar na lista.
+                    let key = || {
+                        Reverse(TopContractKey {
+                            sort_date: sort_date.to_owned(),
+                            preco: preco_val,
+                            id_contrato: id_contrato.clone(),
+                        })
+                    };
                     if heap.len() < contracts_limit {
-                        heap.push(Reverse(key));
-                    } else if let Some(min_top) = heap.peek()
-                        && key > min_top.0
+                        heap.push(key());
+                    } else if let Some(mut min_top) = heap.peek_mut()
+                        && min_top
+                            .0
+                            .cmp_fields(sort_date, preco_val, &id_contrato)
+                            .is_lt()
                     {
-                        heap.pop();
-                        heap.push(Reverse(key));
+                        *min_top = key();
                     }
                 }
 
@@ -856,7 +874,7 @@ impl Database {
             if role_acc[role_idx].total_contratos == 0 {
                 continue;
             }
-            let mut partner_to_pid: HashMap<String, u32> = HashMap::new();
+            let mut partner_to_pid: HashMap<String, (u32, u32)> = HashMap::new();
             let mut partner_stats: Vec<(String, u64, KahanSum)> = Vec::new();
             let mut edges: Vec<(u32, u32)> = Vec::new();
 
@@ -869,42 +887,31 @@ impl Database {
                  AND p2.papel = ?3
                  AND p2.nif != ?1
                 WHERE p1.nif = ?1 AND p1.papel = ?2
-                ORDER BY p1.id_contrato, p2.nif
+                ORDER BY p1.id_contrato
                 "#,
             )?;
             let mut rows = stmt.query(params![nif, my_papel, partner_papel])?;
 
-            // Como o stream vem ordenado por `(id_contrato, p2.nif)` (coberto por `idx_base_partes_nif_papel`
-            // + `idx_base_partes_contrato`), deduplicamos pares adjacentes em O(1) sem alocar `Vec`.
-            let mut cur_contract = String::new();
-            let mut last_pnif = String::new();
-
+            // Só o contrato precisa de estar ordenado. Guardar o último contrato
+            // por parceiro evita a ordenação temporária por NIF no SQLite e também
+            // elimina duplicados não adjacentes em compras conjuntas.
             while let Some(r) = rows.next()? {
                 let cid = r.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
                 let pnif = r.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
-
-                if cid == cur_contract {
-                    if pnif == last_pnif {
-                        continue;
-                    }
-                    last_pnif.clear();
-                    last_pnif.push_str(pnif);
-                } else {
-                    cur_contract.clear();
-                    cur_contract.push_str(cid);
-                    last_pnif.clear();
-                    last_pnif.push_str(pnif);
-                }
 
                 let Some(info) = contracts_by_id.get(cid) else {
                     continue;
                 };
 
-                let pid = if let Some(&existing) = partner_to_pid.get(pnif) {
-                    existing
+                let pid = if let Some((existing, last)) = partner_to_pid.get_mut(pnif) {
+                    if *last == info.idx {
+                        continue;
+                    }
+                    *last = info.idx;
+                    *existing
                 } else {
                     let id = partner_stats.len() as u32;
-                    partner_to_pid.insert(pnif.to_owned(), id);
+                    partner_to_pid.insert(pnif.to_owned(), (id, info.idx));
                     partner_stats.push((pnif.to_owned(), 0, KahanSum::default()));
                     id
                 };
