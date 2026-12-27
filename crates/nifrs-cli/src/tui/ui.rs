@@ -10,8 +10,8 @@ use ratatui::widgets::{
 };
 
 use crate::format::{
-    fmt_bar, fmt_compact_eur, fmt_dec1, fmt_eur, fmt_eur_signed, fmt_int, fmt_mb, fmt_pct,
-    fmt_pct_signed,
+    fmt_bar, fmt_compact_eur, fmt_dec1, fmt_eur, fmt_eur_signed, fmt_int, fmt_mb, fmt_opt_eur,
+    fmt_pct, fmt_pct_signed,
 };
 use crate::tui::app::{App, BaseRoleFilter, DetailTab, Focus};
 
@@ -208,14 +208,20 @@ fn tab_count(app: &App, tab: DetailTab) -> Option<u64> {
         DetailTab::Base => {
             let period = p.portal_base.como_adjudicatario.total_no_periodo
                 + p.portal_base.como_adjudicante.total_no_periodo;
+            let hist = p
+                .portal_base
+                .resumo_historico
+                .as_ref()
+                .map(|h| h.num_contratos)
+                .unwrap_or(0);
             Some(if period > 0 {
                 period
+            } else if hist > 0 {
+                hist
+            } else if p.portal_base.anuncios.total_anuncios > 0 {
+                p.portal_base.anuncios.total_anuncios
             } else {
-                p.portal_base
-                    .resumo_historico
-                    .as_ref()
-                    .map(|h| h.num_contratos)
-                    .unwrap_or(0)
+                p.portal_base.modificacoes.total_modificacoes
             })
         }
         DetailTab::Igf => Some(p.subvencoes.total_recebidas + p.subvencoes.total_concedidas),
@@ -244,11 +250,32 @@ fn render_detail_pane(frame: &mut Frame<'_>, app: &App, area: Rect) {
         ])
         .split(area);
 
+    // Em terminais muito estreitos (ex.: 80x24 -> ~49 cols no detalhe), mostra apenas o atalho nas abas
+    // inativas e o título curto na aba ativa para que todas as 10 abas fiquem sempre visíveis.
+    let ultra_compact_tabs = area.width < 66;
     let compact_tabs = area.width < 92;
     let tab_titles: Vec<Line<'_>> = DetailTab::ALL
         .iter()
         .map(|&t| {
-            let base = if compact_tabs {
+            let is_active = t == app.tab;
+            let base = if ultra_compact_tabs {
+                if is_active {
+                    t.short_title()
+                } else {
+                    match t {
+                        DetailTab::Resumo => "1",
+                        DetailTab::Prr => "2",
+                        DetailTab::Pt2030 => "3",
+                        DetailTab::Pt2020 => "4",
+                        DetailTab::FundosUe => "5",
+                        DetailTab::Base => "6",
+                        DetailTab::Igf => "7",
+                        DetailTab::BeneficiosFiscais => "8",
+                        DetailTab::Analise => "9",
+                        DetailTab::Fontes => "0",
+                    }
+                }
+            } else if compact_tabs {
                 t.short_title()
             } else {
                 t.title()
@@ -330,33 +357,31 @@ fn render_detail_pane(frame: &mut Frame<'_>, app: &App, area: Rect) {
         )
     } else {
         app.max_detail_scroll.set(0);
-        let p = Paragraph::new(
-            "Selecione uma entidade à esquerda para consultar PRR, PT2030, PT2020/MAR2020, Fundos UE (EU FTS), Portal BASE, Subvenções IGF, Benefícios Fiscais AT, GLEIF, BPstat e Finanças Municipais INE.",
-        )
-        .style(Style::default().fg(Color::DarkGray))
-        .wrap(Wrap { trim: true })
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(border_style)
-                .title(" Detalhe "),
-        );
+        let placeholder = if app.is_profile_pending() {
+            "A pesquisar e carregar perfil da entidade selecionada…"
+        } else {
+            "Selecione uma entidade à esquerda para consultar PRR, PT2030, PT2020/MAR2020, Fundos UE (EU FTS), Portal BASE, Subvenções IGF, Benefícios Fiscais AT, GLEIF, BPstat e Finanças Municipais INE."
+        };
+        let p = Paragraph::new(placeholder)
+            .style(Style::default().fg(Color::DarkGray))
+            .wrap(Wrap { trim: true })
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_type(BorderType::Rounded)
+                    .border_style(border_style)
+                    .title(" Detalhe "),
+            );
         frame.render_widget(p, chunks[1]);
         return;
     };
 
     let viewport_h = chunks[1].height.saturating_sub(2) as usize;
-    let inner_w = chunks[1].width.saturating_sub(3).max(1) as usize;
-    // Estimativa de linhas totais após wrap para a scrollbar e limites de `G`/`End`
-    let est_total_lines: usize = lines
-        .iter()
-        .map(|line| {
-            let w = line.width();
-            if w == 0 { 1 } else { w.div_ceil(inner_w) }
-        })
-        .sum();
-    let max_scroll = est_total_lines
+    let inner_w = chunks[1].width.saturating_sub(2).max(1);
+    let base_para = Paragraph::new(lines).wrap(Wrap { trim: false });
+    // Usa o word-wrapper oficial do Ratatui para garantir que o último conteúdo é sempre acessível
+    let rendered_lines = base_para.line_count(inner_w);
+    let max_scroll = rendered_lines
         .saturating_sub(viewport_h)
         .min(u16::MAX as usize) as u16;
     app.max_detail_scroll.set(max_scroll);
@@ -371,16 +396,13 @@ fn render_detail_pane(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let focus_tag = if detail_focused { " · scroll" } else { "" };
     let panel_title = format!(" {panel_base_title}{scroll_indicator}{focus_tag} ");
 
-    let p = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .scroll((clamped_scroll, 0))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(border_style)
-                .title(panel_title),
-        );
+    let p = base_para.scroll((clamped_scroll, 0)).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(border_style)
+            .title(panel_title),
+    );
     frame.render_widget(p, chunks[1]);
 
     if max_scroll > 0 && chunks[1].height > 3 {
@@ -506,18 +528,24 @@ fn section_header(title: &'static str) -> Line<'static> {
 }
 
 fn exec_bar_line(label: &str, executed: f64, total: f64) -> Option<Line<'static>> {
-    if total <= 0.005 {
+    if !executed.is_finite() || !total.is_finite() || total <= 0.005 {
         return None;
     }
-    let pct = ((executed / total) * 100.0).clamp(0.0, 100.0);
+    let raw_pct = (executed / total) * 100.0;
+    if !raw_pct.is_finite() {
+        return None;
+    }
+    let pct_color = if raw_pct < 0.0 {
+        Color::LightRed
+    } else {
+        Color::Green
+    };
     Some(Line::from(vec![
         Span::styled(format!("  {label}: "), Style::default().fg(Color::DarkGray)),
-        Span::styled(fmt_bar(pct, 16), Style::default().fg(Color::Green)),
+        Span::styled(fmt_bar(raw_pct, 16), Style::default().fg(pct_color)),
         Span::styled(
-            format!(" {} ", fmt_pct(pct)),
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
+            format!(" {} ", fmt_pct(raw_pct)),
+            Style::default().fg(pct_color).add_modifier(Modifier::BOLD),
         ),
         Span::styled(
             format!(
@@ -759,6 +787,10 @@ fn build_resumo_lines(p: &EntityProfile, base_period: &str) -> Vec<Line<'static>
 
     // Portal BASE
     lines.push(section_header("Portal BASE — IMPIC"));
+    let has_base_period = p.portal_base.como_adjudicatario.total_no_periodo > 0
+        || p.portal_base.como_adjudicante.total_no_periodo > 0;
+    let has_base_mods = p.portal_base.modificacoes.total_modificacoes > 0;
+    let has_base_anuncios = p.portal_base.anuncios.total_anuncios > 0;
     if let Some(h) = &p.portal_base.resumo_historico {
         lines.push(Line::from(vec![
             Span::raw("  Histórico total: "),
@@ -781,6 +813,8 @@ fn build_resumo_lines(p: &EntityProfile, base_period: &str) -> Vec<Line<'static>
                 fmt_eur(h.tot_valor_adjudicante)
             )),
         ]));
+    }
+    if p.portal_base.resumo_historico.is_some() || has_base_period {
         lines.push(Line::from(format!(
             "  Detalhe {base_period}: {} como adjudicatário ({}) | {} como adjudicante ({})",
             fmt_int(p.portal_base.como_adjudicatario.total_no_periodo),
@@ -796,11 +830,31 @@ fn build_resumo_lines(p: &EntityProfile, base_period: &str) -> Vec<Line<'static>
                     .valor_total_contratos_no_periodo
             ),
         )));
-    } else if p.portal_base.como_adjudicatario.total_no_periodo == 0
-        && p.portal_base.como_adjudicante.total_no_periodo == 0
+    }
+    if has_base_mods {
+        let m = &p.portal_base.modificacoes;
+        lines.push(Line::from(format!(
+            "  Modificações: {} ({} contratos) | desvio preço: {}",
+            fmt_int(m.total_modificacoes),
+            fmt_int(m.total_contratos_modificados),
+            fmt_eur_signed(m.delta_preco_total),
+        )));
+    }
+    if has_base_anuncios {
+        let an = &p.portal_base.anuncios;
+        lines.push(Line::from(format!(
+            "  Anúncios (adjudicante): {} | preço base acumulado: {}",
+            fmt_int(an.total_anuncios),
+            fmt_eur(an.preco_base_total),
+        )));
+    }
+    if p.portal_base.resumo_historico.is_none()
+        && !has_base_period
+        && !has_base_mods
+        && !has_base_anuncios
     {
         lines.push(Line::from(Span::styled(
-            "  Sem contratos no Portal BASE.",
+            "  Sem registos no Portal BASE.",
             Style::default().fg(Color::DarkGray),
         )));
     }
@@ -894,6 +948,12 @@ fn build_prr_lines(p: &EntityProfile) -> Vec<Line<'static>> {
         if let Some(bar) = exec_bar_line("Taxa de pagamento", r.valor_pago, r.valor_contratado) {
             lines.push(bar);
         }
+    }
+    if p.prr.totais_por_papel.len() > 1 {
+        lines.push(Line::from(Span::styled(
+            "  Nota: os papéis PRR são distintos (ex.: intermediação vs. beneficiário final) e não devem ser somados.",
+            Style::default().fg(Color::DarkGray),
+        )));
     }
     lines.push(Line::from(""));
 
@@ -1350,7 +1410,7 @@ fn build_base_lines(
                 c.data_celebracao.as_deref().unwrap_or("-")
             )),
             Span::styled(
-                fmt_eur(c.preco_contratual.unwrap_or(0.0)),
+                fmt_opt_eur(c.preco_contratual),
                 Style::default().fg(role_color).add_modifier(Modifier::BOLD),
             ),
             Span::raw(" "),
@@ -1756,6 +1816,12 @@ fn push_base_signals_lines(
     label: &str,
     s: &BaseProcurementSignals,
 ) {
+    let has_monetary = s.valor_total.is_finite() && s.valor_total > 0.005;
+    let total_val_str = if has_monetary {
+        fmt_eur(s.valor_total)
+    } else {
+        "preço indisponível".to_string()
+    };
     lines.push(Line::from(vec![
         Span::styled(
             format!("▸ {label} "),
@@ -1764,12 +1830,10 @@ fn push_base_signals_lines(
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(format!(
-            "({} contratos · {})",
+            "({} contratos · {total_val_str})",
             fmt_int(s.total_contratos),
-            fmt_eur(s.valor_total)
         )),
     ]));
-    let has_monetary = s.valor_total > 0.005;
     lines.push(stacked_bar_line(
         "Contratos",
         s.ajustes_diretos_pct,
@@ -2785,7 +2849,8 @@ mod tests {
     #[test]
     fn renders_all_ten_tabs_headlessly_in_narrow_and_wide_terminals_with_help_modal() {
         let mut app = sample_app();
-        assert_eq!(app.base_period_label(), "2024–2026");
+        // 2024 e 2026 sem 2025 não deve ser colapsado como intervalo contínuo
+        assert_eq!(app.base_period_label(), "2024, 2026");
 
         for (w, h) in [(80, 24), (140, 40)] {
             let backend = TestBackend::new(w, h);

@@ -1,28 +1,64 @@
-use std::fs;
+use std::fs::OpenOptions;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use nifrs_core::query::EntityProfile;
 
+/// Cria um ficheiro novo de forma exclusiva (`create_new`, sem sobrescrever ficheiros
+/// existentes nem seguir symlinks), acrescentando sufixo `-2`, `-3`, … em caso de colisão.
+fn write_unique_file(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    content: &[u8],
+) -> std::io::Result<PathBuf> {
+    for idx in 1..=999u32 {
+        let name = if idx == 1 {
+            format!("{stem}.{ext}")
+        } else {
+            format!("{stem}-{idx}.{ext}")
+        };
+        let path = dir.join(name);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                file.write_all(content)?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        format!("Demasiados ficheiros existentes com o prefixo '{stem}.{ext}'"),
+    ))
+}
+
 /// Exporta o perfil completo da entidade para `nifrs-<NIF>.json` na pasta indicada.
 pub fn export_json(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBuf> {
-    let path = dir.join(format!("nifrs-{}.json", profile.nif));
     let body = serde_json::to_string_pretty(profile).map_err(std::io::Error::other)?;
-    fs::write(&path, body)?;
-    Ok(path)
+    write_unique_file(
+        dir,
+        &format!("nifrs-{}", profile.nif),
+        "json",
+        body.as_bytes(),
+    )
 }
 
 /// Exporta o dossiê executivo completo da entidade em HTML/PDF A4 (`nifrs-<NIF>.html`).
 pub fn export_report_html(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBuf> {
-    let path = dir.join(format!("nifrs-{}.html", profile.nif));
     let html =
         nifrs_core::report::render_entity_report(profile, nifrs_core::report::ReportFormat::Html);
-    fs::write(&path, html)?;
-    Ok(path)
+    write_unique_file(
+        dir,
+        &format!("nifrs-{}", profile.nif),
+        "html",
+        html.as_bytes(),
+    )
 }
 
 /// Exporta todos os registos detalhados da entidade para um CSV UTF-8 limpo (`nifrs-<NIF>.csv`).
 pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBuf> {
-    let path = dir.join(format!("nifrs-{}.csv", profile.nif));
     let mut out = String::from(
         "nif,entidade,fonte,codigo_ou_id,papel,percentagem,valor_entidade_eur,valor_total_projeto_eur,data,estado_ou_tipo,descricao,localizacao,preco_base_eur,variacao_vs_base_pct,cofinanciamento_pct,nota_candidatura,metadados_extra\n",
     );
@@ -573,8 +609,12 @@ pub fn export_csv(profile: &EntityProfile, dir: &Path) -> std::io::Result<PathBu
         );
     }
 
-    fs::write(&path, out)?;
-    Ok(path)
+    write_unique_file(
+        dir,
+        &format!("nifrs-{}", profile.nif),
+        "csv",
+        out.as_bytes(),
+    )
 }
 
 fn format_base_contract_csv_meta(c: &nifrs_core::query::BaseContractItem) -> String {
@@ -621,8 +661,8 @@ fn opt_f64(v: Option<f64>) -> String {
 const NUMERIC_CSV_COLS: [usize; 7] = [5, 6, 7, 12, 13, 14, 15];
 
 /// Neutraliza prefixos interpretáveis como fórmula em folhas de cálculo (CWE-1236) em colunas textuais.
-fn sanitize_csv_text(col: &str) -> std::borrow::Cow<'_, str> {
-    if col.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+pub(crate) fn sanitize_csv_text(col: &str) -> std::borrow::Cow<'_, str> {
+    if col.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) {
         std::borrow::Cow::Owned(format!("'{col}"))
     } else {
         std::borrow::Cow::Borrowed(col)
@@ -721,5 +761,24 @@ mod tests {
             s,
             "501373357,Empresa SA,Portal BASE,200,Adjudicatário,,80000.00,,2025-01-10,Concurso público,Serviços,Guimarães / Braga / Norte,100000.00,-20.00,50.00,4.80,\"'=HYPERLINK(\"\"http://evil\"\")\"\n"
         );
+    }
+
+    #[test]
+    fn sanitizes_leading_newline_and_avoids_overwriting_existing_exports() {
+        assert_eq!(sanitize_csv_text("\n=1+1"), "'\n=1+1");
+
+        let dir =
+            std::env::temp_dir().join(format!("nifrs-export-unique-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let p1 = write_unique_file(&dir, "nifrs-500051070", "html", b"first").unwrap();
+        let p2 = write_unique_file(&dir, "nifrs-500051070", "html", b"second").unwrap();
+        assert_eq!(p1.file_name().unwrap(), "nifrs-500051070.html");
+        assert_eq!(p2.file_name().unwrap(), "nifrs-500051070-2.html");
+        assert_eq!(std::fs::read(&p1).unwrap(), b"first");
+        assert_eq!(std::fs::read(&p2).unwrap(), b"second");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

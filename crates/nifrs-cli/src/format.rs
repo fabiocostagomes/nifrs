@@ -9,6 +9,8 @@ use nifrs_core::query::{
     RankingResult, RegionRankEntry, RegionSummary, SearchHit, SectorRankEntry, SectorSummary,
 };
 use nifrs_core::vies::{ViesCheckResult, ViesStatus};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 // =============================================================================
 // Cor ANSI consciente de TTY e `NO_COLOR` (zero dependências externas)
@@ -158,6 +160,14 @@ pub fn fmt_eur(v: f64) -> String {
     }
 }
 
+/// Formata um preço opcional em euros, distinguindo valores ausentes (`s/ preço`) de `0,00 €`.
+pub fn fmt_opt_eur(v: Option<f64>) -> String {
+    match v {
+        Some(x) if x.is_finite() => fmt_eur(x),
+        _ => "s/ preço".to_string(),
+    }
+}
+
 /// Formata euros com sinal `+` explícito para variações positivas.
 pub fn fmt_eur_signed(v: f64) -> String {
     if !v.is_finite() {
@@ -221,24 +231,38 @@ fn clean(s: &str) -> String {
     sanitize_cp1252_control_chars(s)
 }
 
-fn truncate(s: &str, max_chars: usize) -> String {
+fn display_width(s: &str) -> usize {
+    UnicodeWidthStr::width(s)
+}
+
+fn truncate(s: &str, max_cols: usize) -> String {
     let cleaned = sanitize_cp1252_control_chars(s);
-    if max_chars == 0 {
+    if max_cols == 0 {
         return String::new();
     }
-    let total = cleaned.chars().count();
-    if total <= max_chars {
-        cleaned
-    } else if max_chars == 1 {
-        "…".to_string()
-    } else {
-        let head: String = cleaned.chars().take(max_chars - 1).collect();
-        format!("{head}…")
+    if display_width(&cleaned) <= max_cols {
+        return cleaned;
     }
+    if max_cols == 1 {
+        return "…".to_string();
+    }
+    let limit = max_cols - 1;
+    let mut out = String::new();
+    let mut used = 0usize;
+    for g in cleaned.graphemes(true) {
+        let gw = display_width(g);
+        if used + gw > limit {
+            break;
+        }
+        out.push_str(g);
+        used += gw;
+    }
+    out.push('…');
+    out
 }
 
 fn char_len(s: &str) -> usize {
-    s.chars().count()
+    display_width(s)
 }
 
 fn pad_left(s: &str, width: usize) -> String {
@@ -562,6 +586,7 @@ pub fn print_profile(p: &EntityProfile) {
     let has_base = p.portal_base.resumo_historico.is_some()
         || p.portal_base.como_adjudicatario.total_no_periodo > 0
         || p.portal_base.como_adjudicante.total_no_periodo > 0
+        || p.portal_base.modificacoes.total_modificacoes > 0
         || p.portal_base.anuncios.total_anuncios > 0;
     if has_base {
         println!("{}", pal.section("Portal BASE — IMPIC"));
@@ -598,7 +623,7 @@ pub fn print_profile(p: &EntityProfile) {
                     "    - #{} ({}) {} | {}{}{}{}{}",
                     c.id_contrato,
                     c.data_celebracao.as_deref().unwrap_or("-"),
-                    fmt_eur(c.preco_contratual.unwrap_or(0.0)),
+                    fmt_opt_eur(c.preco_contratual),
                     truncate(c.objeto.as_deref().unwrap_or("-"), 56),
                     prr_tag,
                     cons_tag,
@@ -624,7 +649,7 @@ pub fn print_profile(p: &EntityProfile) {
                     "    - #{} ({}) {} | {}{}{}",
                     c.id_contrato,
                     c.data_celebracao.as_deref().unwrap_or("-"),
-                    fmt_eur(c.preco_contratual.unwrap_or(0.0)),
+                    fmt_opt_eur(c.preco_contratual),
                     truncate(c.objeto.as_deref().unwrap_or("-"), 60),
                     extra_tag,
                     mod_tag,
@@ -1599,13 +1624,18 @@ fn print_gleif_group(pal: &Palette, grp: &GleifGroupInfo, max_items: usize) {
 }
 
 fn print_base_signals(pal: &Palette, label: &str, s: &BaseProcurementSignals) {
+    let has_monetary = s.valor_total.is_finite() && s.valor_total > 0.005;
+    let total_val = if has_monetary {
+        pal.green(&fmt_eur(s.valor_total))
+    } else {
+        pal.dim("preço indisponível")
+    };
     println!(
         "  • {}: {} contratos ({})",
         pal.bold(label),
         fmt_int(s.total_contratos),
-        pal.green(&fmt_eur(s.valor_total))
+        total_val
     );
-    let has_monetary = s.valor_total > 0.005;
     let fmt_val = |pct: f64| -> String {
         if has_monetary {
             format!(" · {} €", fmt_pct(pct))
@@ -1721,9 +1751,13 @@ fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> String {
     );
 
     if items.len() <= 4 && !items.is_empty() {
-        // Tabela lado-a-lado alinhada com destaque do líder por linha
+        // Tabela lado-a-lado alinhada com destaque do líder por linha e contagens preservadas
         let label_w = 24usize;
-        let col_w = if items.len() <= 2 { 28usize } else { 22usize };
+        let col_w = match items.len() {
+            1..=2 => 30usize,
+            3 => 27usize,
+            _ => 23usize,
+        };
         let total_w = label_w + items.len() * (col_w + 3);
         let _ = writeln!(out, "{}", pal.heavy_rule(total_w));
 
@@ -1759,7 +1793,8 @@ fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> String {
         let push_money_row =
             |out: &mut String,
              lbl: &str,
-             val_fn: &dyn Fn(&nifrs_core::query::EntityCompactSummary) -> f64| {
+             val_fn: &dyn Fn(&nifrs_core::query::EntityCompactSummary) -> f64,
+             cnt_fn: Option<&dyn Fn(&nifrs_core::query::EntityCompactSummary) -> u64>| {
                 let vals: Vec<Option<f64>> = items
                     .iter()
                     .map(|it| it.summary.as_ref().map(val_fn))
@@ -1782,13 +1817,21 @@ fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> String {
                 let mut line = pad_right(lbl, label_w);
                 for (i, it) in items.iter().enumerate() {
                     let cell = match it.summary.as_ref() {
-                        Some(_) => {
+                        Some(s) => {
                             let v = vals[i].unwrap_or(0.0);
-                            let s = fmt_eur(v);
-                            let txt = if char_len(&s) > col_w {
-                                fmt_compact_eur(v)
+                            let suffix = cnt_fn
+                                .map(|f| format!(" ({})", fmt_int(f(s))))
+                                .unwrap_or_default();
+                            let full = format!("{}{suffix}", fmt_eur(v));
+                            let txt = if char_len(&full) > col_w {
+                                let compact = format!("{}{suffix}", fmt_compact_eur(v));
+                                if char_len(&compact) > col_w {
+                                    truncate(&compact, col_w)
+                                } else {
+                                    compact
+                                }
                             } else {
-                                s
+                                full
                             };
                             let padded = pad_left(&txt, col_w);
                             if max_cnt == 1 && max_pos.is_some_and(|m| (v - m).abs() < 0.005) {
@@ -1846,31 +1889,80 @@ fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> String {
                 })
                 .unwrap_or_else(|| "—".into())
         });
+        push_text_row(&mut out, "GLEIF (LEI)", &|it| {
+            it.summary
+                .as_ref()
+                .and_then(|s| s.lei.as_deref())
+                .unwrap_or("—")
+                .to_string()
+        });
         let _ = writeln!(out, "{}", pal.light_rule(total_w));
-        push_money_row(&mut out, "PRR (Benef. Final)", &|s| {
-            s.prr_beneficiario_final_eur
-        });
-        push_money_row(&mut out, "PT2030 (Fundo aprov.)", &|s| {
-            s.pt2030_fundo_aprovado_eur
-        });
-        push_money_row(&mut out, "PT2020 (Quota est.)", &|s| {
-            s.pt2020_quota_estimada_eur
-        });
-        push_money_row(&mut out, "Fundos UE (EU FTS)", &|s| s.eu_fts_contratado_eur);
-        push_money_row(&mut out, "BASE (Adjudicatário)", &|s| {
-            s.base_hist_adjudicatario_eur
-        });
-        push_money_row(&mut out, "BASE (Adjudicante)", &|s| {
-            s.base_hist_adjudicante_eur
-        });
-        push_money_row(&mut out, "BASE (Mod. Δ preço)", &|s| {
-            s.base_mod_delta_preco_eur
-        });
-        push_money_row(&mut out, "BASE (Anúncios)", &|s| {
-            s.base_anuncios_preco_base_eur
-        });
-        push_money_row(&mut out, "IGF (Recebido)", &|s| s.igf_recebido_eur);
-        push_money_row(&mut out, "Benefícios Fiscais AT", &|s| s.bf_total_eur);
+        push_money_row(
+            &mut out,
+            "PRR (Benef. Final)",
+            &|s| s.prr_beneficiario_final_eur,
+            Some(&|s| s.prr_projetos_count),
+        );
+        push_money_row(
+            &mut out,
+            "PT2030 (Fundo aprov.)",
+            &|s| s.pt2030_fundo_aprovado_eur,
+            Some(&|s| s.pt2030_operacoes_count),
+        );
+        push_money_row(
+            &mut out,
+            "PT2020 (Quota est.)",
+            &|s| s.pt2020_quota_estimada_eur,
+            Some(&|s| s.pt2020_operacoes_count),
+        );
+        push_money_row(
+            &mut out,
+            "Fundos UE (EU FTS)",
+            &|s| s.eu_fts_contratado_eur,
+            Some(&|s| s.eu_fts_registos_count),
+        );
+        push_money_row(
+            &mut out,
+            "EU FTS (Consumido)",
+            &|s| s.eu_fts_consumido_eur,
+            None,
+        );
+        push_money_row(
+            &mut out,
+            "BASE (Adjudicatário)",
+            &|s| s.base_hist_adjudicatario_eur,
+            Some(&|s| s.base_hist_adjudicatario_count),
+        );
+        push_money_row(
+            &mut out,
+            "BASE (Adjudicante)",
+            &|s| s.base_hist_adjudicante_eur,
+            Some(&|s| s.base_hist_adjudicante_count),
+        );
+        push_money_row(
+            &mut out,
+            "BASE (Mod. Δ preço)",
+            &|s| s.base_mod_delta_preco_eur,
+            Some(&|s| s.base_mod_count),
+        );
+        push_money_row(
+            &mut out,
+            "BASE (Anúncios)",
+            &|s| s.base_anuncios_preco_base_eur,
+            Some(&|s| s.base_anuncios_count),
+        );
+        push_money_row(
+            &mut out,
+            "IGF (Recebido)",
+            &|s| s.igf_recebido_eur,
+            Some(&|s| s.igf_recebido_count),
+        );
+        push_money_row(
+            &mut out,
+            "Benefícios Fiscais AT",
+            &|s| s.bf_total_eur,
+            Some(&|s| s.bf_registos_count),
+        );
         let _ = writeln!(out, "{}", pal.heavy_rule(total_w));
         return out;
     }
@@ -2095,12 +2187,11 @@ pub fn format_batch_csv(rows: &[BatchEntityRow]) -> String {
             if i > 0 {
                 out.push(',');
             }
-            let safe: std::borrow::Cow<'_, str> =
-                if !NUM_COLS.contains(&i) && col.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-                    std::borrow::Cow::Owned(format!("'{col}"))
-                } else {
-                    std::borrow::Cow::Borrowed(col)
-                };
+            let safe: std::borrow::Cow<'_, str> = if !NUM_COLS.contains(&i) {
+                crate::tui::export::sanitize_csv_text(col)
+            } else {
+                std::borrow::Cow::Borrowed(col)
+            };
             if safe.contains([',', '"', '\n', '\r']) {
                 out.push('"');
                 for ch in safe.chars() {
@@ -2141,7 +2232,12 @@ mod tests {
         assert_eq!(fmt_bar(50.0, 10), "█████░░░░░");
         assert_eq!(truncate("A \u{0093}B\u{0094}", 10), "A “B”");
         assert_eq!(truncate("abcdefgh", 5), "abcd…");
-        assert_eq!(truncate("abcdefgh", 5).chars().count(), 5);
+        assert_eq!(display_width(&truncate("abcdefgh", 5)), 5);
+        // Acento decomposto (e + U+0301) mede 1 célula e não é partido a meio do grafema
+        assert_eq!(display_width("e\u{0301}x"), 2);
+        assert_eq!(truncate("e\u{0301}bcdef", 3), "e\u{0301}b…");
+        assert_eq!(fmt_opt_eur(None), "s/ preço");
+        assert_eq!(fmt_opt_eur(Some(0.0)), "0,00 €");
         assert_eq!(
             fmt_snapshot_ts(Some("2026-12-26T14:35:00Z")),
             "2026-12-26 14:35 UTC"
@@ -2197,9 +2293,11 @@ mod tests {
         let plain = format_comparison(&items, &Palette::plain());
         assert!(!plain.contains('\x1b'));
         assert!(plain.contains("INDICADOR"));
+        assert!(plain.contains("GLEIF (LEI)"));
+        assert!(plain.contains("EU FTS (Consumido)"));
         assert!(plain.contains("Empresa A"));
         assert!(plain.contains("Empresa B"));
-        assert!(plain.contains("2 500 000 000,00 €"));
+        assert!(plain.contains("2 500 000 000,00 € (10)"));
 
         // 5 entidades usa o layout empilhado
         let five = vec![

@@ -2950,13 +2950,17 @@ fn write_html_benchmark(out: &mut String, bm: &BpstatBenchmarkInfo) {
 }
 
 fn execution_bar_html(executed: f64, total: f64, label: &str) -> String {
-    if total <= 0.005 {
+    if !executed.is_finite() || !total.is_finite() || total <= 0.005 {
         return "—".into();
     }
-    let pct = ((executed / total) * 100.0).clamp(0.0, 100.0);
+    let raw_pct = (executed / total) * 100.0;
+    if !raw_pct.is_finite() {
+        return "—".into();
+    }
+    let bar_pct = raw_pct.clamp(0.0, 100.0);
     format!(
-        "<span class=\"mini-bar-wrap\"><span class=\"mini-track\"><span class=\"mini-fill\" style=\"width:{pct:.1}%\"></span></span><span class=\"small\">{label} {}</span></span>",
-        escape_html(&fmt_pct(pct)),
+        "<span class=\"mini-bar-wrap\"><span class=\"mini-track\"><span class=\"mini-fill\" style=\"width:{bar_pct:.1}%\"></span></span><span class=\"small\">{label} {}</span></span>",
+        escape_html(&fmt_pct(raw_pct)),
     )
 }
 
@@ -2997,13 +3001,31 @@ fn format_year_range(years: &[i64]) -> String {
     if years.is_empty() {
         return "-".to_string();
     }
-    let min_y = years.iter().min().copied().unwrap_or(0);
-    let max_y = years.iter().max().copied().unwrap_or(0);
-    if min_y == max_y {
-        min_y.to_string()
-    } else {
-        format!("{min_y}–{max_y}")
+    let mut sorted: Vec<i64> = years.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut ranges = Vec::new();
+    let mut start = sorted[0];
+    let mut prev = sorted[0];
+    for &y in &sorted[1..] {
+        if y == prev + 1 {
+            prev = y;
+        } else {
+            ranges.push(if start == prev {
+                start.to_string()
+            } else {
+                format!("{start}–{prev}")
+            });
+            start = y;
+            prev = y;
+        }
     }
+    ranges.push(if start == prev {
+        start.to_string()
+    } else {
+        format!("{start}–{prev}")
+    });
+    ranges.join(", ")
 }
 
 fn fmt_int(n: u64) -> String {
@@ -3578,5 +3600,23 @@ mod tests {
         only_muni.prr = PrrSummary::default();
         let html_muni = render_entity_report(&only_muni, ReportFormat::Html);
         assert!(html_muni.contains("Sem registos nas fontes incluídas neste resumo."));
+    }
+
+    #[test]
+    fn preserves_unclamped_execution_percentages_and_discontinuous_year_ranges() {
+        let over = execution_bar_html(130.4, 100.0, "Pago");
+        assert!(over.contains("width:100.0%"));
+        assert!(over.contains("Pago 130,4%"));
+
+        let neg = execution_bar_html(-16.7, 100.0, "Pago");
+        assert!(neg.contains("width:0.0%"));
+        assert!(neg.contains("Pago -16,7%"));
+
+        assert_eq!(execution_bar_html(f64::NAN, 100.0, "Pago"), "—");
+        assert_eq!(format_year_range(&[2024, 2026]), "2024, 2026");
+        assert_eq!(
+            format_year_range(&[2022, 2023, 2024, 2026]),
+            "2022–2024, 2026"
+        );
     }
 }

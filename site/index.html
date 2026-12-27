@@ -1134,11 +1134,12 @@
     }
 
     function execBar(label, executed, total) {
-      if (!total || total <= 0.005) return "";
-      const pct = Math.max(0, Math.min(100, (executed / total) * 100));
+      if (!Number.isFinite(executed) || !Number.isFinite(total) || total <= 0.005) return "";
+      const rawPct = (executed / total) * 100;
+      const barPct = Math.max(0, Math.min(100, rawPct));
       return `<div class="exec-bar">
-        <div class="exec-head"><span>${esc(label)}</span><span class="mono">${eur(executed)} / ${eur(total)} · <strong class="accent">${percent(pct)}</strong></span></div>
-        <div class="exec-track"><div class="exec-fill" style="width:${pct.toFixed(1)}%"></div></div>
+        <div class="exec-head"><span>${esc(label)}</span><span class="mono">${eur(executed)} / ${eur(total)} · <strong class="accent">${percent(rawPct)}</strong></span></div>
+        <div class="exec-track"><div class="exec-fill" style="width:${barPct.toFixed(1)}%"></div></div>
       </div>`;
     }
 
@@ -1475,9 +1476,10 @@
       }
 
       const microExec = (done, total) => {
-        if (!total || total <= 0.005) return "—";
-        const pct = Math.max(0, Math.min(100, (done / total) * 100));
-        return `<span class="exec-inline"><span class="exec-mini"><i style="width:${pct.toFixed(1)}%"></i></span>${percent(pct)}</span>`;
+        if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0.005) return "—";
+        const rawPct = (done / total) * 100;
+        const barPct = Math.max(0, Math.min(100, rawPct));
+        return `<span class="exec-inline"><span class="exec-mini"><i style="width:${barPct.toFixed(1)}%"></i></span>${percent(rawPct)}</span>`;
       };
 
       const rows = [];

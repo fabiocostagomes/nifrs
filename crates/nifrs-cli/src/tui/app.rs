@@ -110,7 +110,9 @@ pub struct App {
     pub toast: Option<String>,
     pub show_help: bool,
     pub should_quit: bool,
-    /// Prazo de debounce para carregar o perfil selecionado após digitar na pesquisa
+    /// Prazo de debounce para executar a pesquisa FTS após digitar
+    pending_search_at: Option<Instant>,
+    /// Prazo de debounce para carregar o perfil selecionado
     pending_profile_at: Option<Instant>,
     /// Cache LRU em memória de perfis já consultados (revisitas em 0 ms)
     profile_cache: HashMap<String, EntityProfile>,
@@ -134,6 +136,7 @@ impl App {
             toast: None,
             show_help: false,
             should_quit: false,
+            pending_search_at: None,
             pending_profile_at: None,
             profile_cache: HashMap::new(),
             cache_order: VecDeque::new(),
@@ -148,7 +151,8 @@ impl App {
         Ok(app)
     }
 
-    /// Período coberto pelos contratos detalhados do Portal BASE presentes na base local.
+    /// Período coberto pelos contratos detalhados do Portal BASE presentes na base local,
+    /// agrupando apenas anos consecutivos (ex.: `2024, 2026` ou `2024–2026`).
     pub fn base_period_label(&self) -> String {
         let mut years: Vec<u16> = self
             .status
@@ -159,21 +163,63 @@ impl App {
             .collect();
         years.sort_unstable();
         years.dedup();
-        match (years.first(), years.last()) {
-            (Some(a), Some(b)) if a == b => format!("{a}"),
-            (Some(a), Some(b)) => format!("{a}–{b}"),
-            _ => "período disponível".to_string(),
+        if years.is_empty() {
+            return "período disponível".to_string();
         }
+        let mut ranges: Vec<String> = Vec::new();
+        let mut start = years[0];
+        let mut prev = years[0];
+        for &y in &years[1..] {
+            if y == prev + 1 {
+                prev = y;
+            } else {
+                ranges.push(if start == prev {
+                    start.to_string()
+                } else {
+                    format!("{start}–{prev}")
+                });
+                start = y;
+                prev = y;
+            }
+        }
+        ranges.push(if start == prev {
+            start.to_string()
+        } else {
+            format!("{start}–{prev}")
+        });
+        ranges.join(", ")
     }
 
     pub fn is_profile_pending(&self) -> bool {
-        self.pending_profile_at.is_some()
+        self.pending_search_at.is_some() || self.pending_profile_at.is_some()
     }
 
-    /// Chamado pelo event loop para concluir carregamentos de perfil após o debounce.
+    fn schedule_search(&mut self) {
+        self.toast = None;
+        self.detail_scroll = 0;
+        self.pending_profile_at = None;
+        if self.query.trim().is_empty() {
+            self.pending_search_at = None;
+            self.hits.clear();
+            self.selected = 0;
+            self.profile = None;
+            return;
+        }
+        self.pending_search_at = Some(Instant::now() + SEARCH_DEBOUNCE);
+    }
+
+    /// Chamado pelo event loop para concluir pesquisas FTS e carregamentos após o debounce.
     pub fn tick(&mut self, db: &Database) {
+        let now = Instant::now();
+        if let Some(deadline) = self.pending_search_at
+            && now >= deadline
+        {
+            self.pending_search_at = None;
+            self.run_search(db, true);
+            return;
+        }
         if let Some(deadline) = self.pending_profile_at
-            && Instant::now() >= deadline
+            && now >= deadline
         {
             self.pending_profile_at = None;
             self.load_selected_profile(db);
@@ -184,6 +230,7 @@ impl App {
         self.toast = None;
         self.selected = 0;
         self.detail_scroll = 0;
+        self.pending_search_at = None;
         self.pending_profile_at = None;
 
         let trimmed = self.query.trim();
@@ -203,7 +250,11 @@ impl App {
                     } else if immediate_profile {
                         self.load_selected_profile(db);
                     } else {
-                        // Evita bloquear cada tecla com `lookup_nif(50)`; carrega após 120 ms
+                        // Limpa perfil anterior para nunca apresentar dados de outro NIF durante o debounce
+                        if self.profile.as_ref().map(|p| p.nif.as_str()) != Some(first_nif.as_str())
+                        {
+                            self.profile = None;
+                        }
                         self.pending_profile_at = Some(Instant::now() + SEARCH_DEBOUNCE);
                     }
                 } else {
@@ -234,6 +285,8 @@ impl App {
                 } else {
                     BaseRoleFilter::Adjudicatario
                 };
+            } else if p.portal_base.anuncios.total_anuncios > 0 {
+                self.base_role = BaseRoleFilter::Adjudicante;
             } else {
                 self.base_role = BaseRoleFilter::Adjudicatario;
             }
@@ -308,7 +361,9 @@ impl App {
         if self.focus == Focus::Search {
             match key.code {
                 KeyCode::Esc => {
-                    if self.pending_profile_at.is_some() {
+                    if self.pending_search_at.is_some() {
+                        self.run_search(db, true);
+                    } else if self.pending_profile_at.is_some() {
                         self.load_selected_profile(db);
                     }
                     self.focus = Focus::Results;
@@ -321,13 +376,15 @@ impl App {
                 }
                 KeyCode::Backspace => {
                     self.query.pop();
-                    self.run_search(db, false);
+                    self.schedule_search();
                 }
                 KeyCode::Down => {
+                    if self.pending_search_at.is_some() {
+                        self.run_search(db, true);
+                    } else if self.pending_profile_at.is_some() {
+                        self.load_selected_profile(db);
+                    }
                     if !self.hits.is_empty() {
-                        if self.pending_profile_at.is_some() {
-                            self.load_selected_profile(db);
-                        }
                         self.focus = Focus::Results;
                     }
                 }
@@ -337,7 +394,7 @@ impl App {
                 }
                 KeyCode::Char(c) => {
                     self.query.push(c);
-                    self.run_search(db, false);
+                    self.schedule_search();
                 }
                 _ => {}
             }
@@ -398,7 +455,8 @@ impl App {
             }
             KeyCode::Up | KeyCode::Char('k') => {
                 if self.focus == Focus::Detail {
-                    self.detail_scroll = self.detail_scroll.saturating_sub(1);
+                    let max_s = self.max_detail_scroll.get();
+                    self.detail_scroll = self.detail_scroll.min(max_s).saturating_sub(1);
                 } else if self.selected > 0 {
                     self.selected -= 1;
                     self.load_selected_profile(db);
@@ -413,7 +471,8 @@ impl App {
                     }
                 } else {
                     let max_s = self.max_detail_scroll.get();
-                    self.detail_scroll = self.detail_scroll.saturating_add(12).min(max_s);
+                    self.detail_scroll =
+                        self.detail_scroll.min(max_s).saturating_add(12).min(max_s);
                 }
             }
             KeyCode::PageUp => {
@@ -424,7 +483,8 @@ impl App {
                         self.load_selected_profile(db);
                     }
                 } else {
-                    self.detail_scroll = self.detail_scroll.saturating_sub(12);
+                    let max_s = self.max_detail_scroll.get();
+                    self.detail_scroll = self.detail_scroll.min(max_s).saturating_sub(12);
                 }
             }
             KeyCode::Home | KeyCode::Char('g') => {
@@ -547,6 +607,7 @@ impl App {
             toast: None,
             show_help: false,
             should_quit: false,
+            pending_search_at: None,
             pending_profile_at: None,
             profile_cache: HashMap::new(),
             cache_order: VecDeque::new(),
@@ -600,17 +661,18 @@ mod tests {
         let db = Database::open_readonly(&db_path).unwrap();
         let mut app = App::new(&db, None).unwrap();
 
-        // Escrever na pesquisa não carrega perfil sincronamente (usa debounce)
+        // Escrever na pesquisa não executa FTS nem lookup sincronamente (usa debounce de 120 ms)
         for ch in "lisboa".chars() {
             app.handle_key(key(KeyCode::Char(ch)), &db);
         }
-        assert_eq!(app.hits.len(), 1);
         assert!(app.is_profile_pending());
+        assert!(app.hits.is_empty());
         assert!(app.profile.is_none());
 
-        // Enter força carregamento imediato e seleciona papel Adjudicante dominante
+        // Enter força pesquisa e carregamento imediato, selecionando papel Adjudicante dominante
         app.handle_key(key(KeyCode::Enter), &db);
         assert!(!app.is_profile_pending());
+        assert_eq!(app.hits.len(), 1);
         assert_eq!(app.focus, Focus::Results);
         assert_eq!(
             app.profile.as_ref().map(|p| p.nif.as_str()),
@@ -618,16 +680,22 @@ mod tests {
         );
         assert_eq!(app.base_role, BaseRoleFilter::Adjudicante);
 
+        // Mudar pesquisa com debounce para outra entidade não mantém perfil stale durante carregamento
+        app.query = "500391670".into();
+        app.run_search(&db, false);
+        assert!(app.is_profile_pending());
+        assert!(app.profile.is_none());
+
         // Modal de ajuda abre com '?' e fecha com Esc
+        app.focus = Focus::Results;
         app.handle_key(key(KeyCode::Char('?')), &db);
         assert!(app.show_help);
         app.handle_key(key(KeyCode::Esc), &db);
         assert!(!app.show_help);
 
-        // Nova pesquisa pelo mesmo NIF serve imediatamente a partir da cache LRU (0 ms, sem pending)
-        app.handle_key(key(KeyCode::Char('/')), &db);
-        app.query = "50005107".into();
-        app.handle_key(key(KeyCode::Char('0')), &db);
+        // Nova pesquisa pelo NIF já em cache serve instantaneamente (0 ms, sem pending)
+        app.query = "500051070".into();
+        app.run_search(&db, false);
         assert!(!app.is_profile_pending());
         assert_eq!(
             app.profile.as_ref().map(|p| p.nif.as_str()),
