@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::env;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -12,6 +13,8 @@ use crate::tui::export::{export_csv, export_json, export_report_html};
 
 const PROFILE_CACHE_CAPACITY: usize = 64;
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(120);
+const NAV_PROFILE_DEBOUNCE: Duration = Duration::from_millis(80);
+const IDLE_POLL_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -104,7 +107,7 @@ pub struct App {
     pub base_role: BaseRoleFilter,
     pub hits: Vec<SearchHit>,
     pub selected: usize,
-    pub profile: Option<EntityProfile>,
+    pub profile: Option<Arc<EntityProfile>>,
     pub detail_scroll: u16,
     /// Máximo de linhas roláveis no último frame (preenchido pelo renderer para `G`/`End` e clamp)
     pub max_detail_scroll: Cell<u16>,
@@ -116,8 +119,8 @@ pub struct App {
     pending_search_at: Option<Instant>,
     /// Prazo de debounce para carregar o perfil selecionado
     pending_profile_at: Option<Instant>,
-    /// Cache LRU em memória de perfis já consultados (revisitas em 0 ms)
-    profile_cache: HashMap<String, EntityProfile>,
+    /// Cache LRU em memória de perfis já consultados (revisitas em 0 ms, zero clones profundos)
+    profile_cache: HashMap<String, Arc<EntityProfile>>,
     cache_order: VecDeque<String>,
 }
 
@@ -196,6 +199,22 @@ impl App {
         self.pending_search_at.is_some() || self.pending_profile_at.is_some()
     }
 
+    /// Tempo ideal de espera no `event::poll`: acorda no instante exato do próximo debounce ou dorme 250 ms em repouso.
+    pub fn next_poll_timeout(&self) -> Duration {
+        let now = Instant::now();
+        let next_deadline = match (self.pending_search_at, self.pending_profile_at) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        };
+        match next_deadline {
+            Some(deadline) => deadline
+                .saturating_duration_since(now)
+                .clamp(Duration::from_millis(5), Duration::from_millis(50)),
+            None => IDLE_POLL_TIMEOUT,
+        }
+    }
+
     fn schedule_search(&mut self) {
         self.toast = None;
         self.detail_scroll = 0;
@@ -211,21 +230,24 @@ impl App {
     }
 
     /// Chamado pelo event loop para concluir pesquisas FTS e carregamentos após o debounce.
-    pub fn tick(&mut self, db: &Database) {
+    /// Devolve `true` se o estado visual mudou e requer redesenho.
+    pub fn tick(&mut self, db: &Database) -> bool {
         let now = Instant::now();
         if let Some(deadline) = self.pending_search_at
             && now >= deadline
         {
             self.pending_search_at = None;
             self.run_search(db, true);
-            return;
+            return true;
         }
         if let Some(deadline) = self.pending_profile_at
             && now >= deadline
         {
             self.pending_profile_at = None;
             self.load_selected_profile(db);
+            return true;
         }
+        false
     }
 
     pub fn run_search(&mut self, db: &Database, immediate_profile: bool) {
@@ -292,7 +314,7 @@ impl App {
         }
     }
 
-    fn apply_profile(&mut self, prof: Option<EntityProfile>) {
+    fn apply_profile(&mut self, prof: Option<Arc<EntityProfile>>) {
         if let Some(p) = &prof {
             let per_adj = p.portal_base.como_adjudicatario.total_no_periodo;
             let per_buy = p.portal_base.como_adjudicante.total_no_periodo;
@@ -317,14 +339,14 @@ impl App {
         self.profile = prof;
     }
 
-    fn cache_get(&mut self, nif: &str) -> Option<EntityProfile> {
+    fn cache_get(&mut self, nif: &str) -> Option<Arc<EntityProfile>> {
         let prof = self.profile_cache.get(nif).cloned()?;
         self.cache_order.retain(|k| k != nif);
         self.cache_order.push_back(nif.to_string());
         Some(prof)
     }
 
-    fn cache_insert(&mut self, prof: &EntityProfile) {
+    fn cache_insert(&mut self, prof: Arc<EntityProfile>) {
         let nif = prof.nif.clone();
         if self.profile_cache.contains_key(&nif) {
             self.cache_order.retain(|k| k != &nif);
@@ -334,7 +356,26 @@ impl App {
             self.profile_cache.remove(&evicted);
         }
         self.cache_order.push_back(nif.clone());
-        self.profile_cache.insert(nif, prof.clone());
+        self.profile_cache.insert(nif, prof);
+    }
+
+    /// Navegação rápida na lista de resultados: serve em 0 ms se o NIF estiver em cache,
+    /// ou agenda um debounce curto (80 ms) para não bloquear ao percorrer várias entidades seguidas.
+    fn select_hit_debounced(&mut self) {
+        self.detail_scroll = 0;
+        self.pending_profile_at = None;
+        let Some(target_nif) = self.hits.get(self.selected).map(|h| h.nif.clone()) else {
+            self.profile = None;
+            return;
+        };
+        if let Some(cached) = self.cache_get(&target_nif) {
+            self.apply_profile(Some(cached));
+            return;
+        }
+        if self.profile.as_ref().map(|p| p.nif.as_str()) != Some(target_nif.as_str()) {
+            self.profile = None;
+        }
+        self.pending_profile_at = Some(Instant::now() + NAV_PROFILE_DEBOUNCE);
     }
 
     pub fn load_selected_profile(&mut self, db: &Database) {
@@ -351,10 +392,11 @@ impl App {
         }
         match db.lookup_nif(&target_nif, 50) {
             Ok(prof) => {
-                if let Some(p) = &prof {
-                    self.cache_insert(p);
+                let arc_prof = prof.map(Arc::new);
+                if let Some(p) = &arc_prof {
+                    self.cache_insert(Arc::clone(p));
                 }
-                self.apply_profile(prof);
+                self.apply_profile(arc_prof);
             }
             Err(e) => {
                 self.profile = None;
@@ -436,6 +478,9 @@ impl App {
                 self.focus = Focus::Results;
             }
             KeyCode::Enter => {
+                if self.pending_profile_at.is_some() {
+                    self.load_selected_profile(db);
+                }
                 self.focus = if self.focus == Focus::Results {
                     Focus::Detail
                 } else {
@@ -473,7 +518,7 @@ impl App {
                     self.detail_scroll = self.detail_scroll.saturating_add(1).min(max_s);
                 } else if !self.hits.is_empty() && self.selected + 1 < self.hits.len() {
                     self.selected += 1;
-                    self.load_selected_profile(db);
+                    self.select_hit_debounced();
                 }
             }
             KeyCode::Up | KeyCode::Char('k') => {
@@ -482,7 +527,7 @@ impl App {
                     self.detail_scroll = self.detail_scroll.min(max_s).saturating_sub(1);
                 } else if self.selected > 0 {
                     self.selected -= 1;
-                    self.load_selected_profile(db);
+                    self.select_hit_debounced();
                 }
             }
             KeyCode::PageDown => {
@@ -490,7 +535,7 @@ impl App {
                     let next = (self.selected + 10).min(self.hits.len() - 1);
                     if next != self.selected {
                         self.selected = next;
-                        self.load_selected_profile(db);
+                        self.select_hit_debounced();
                     }
                 } else {
                     let max_s = self.max_detail_scroll.get();
@@ -503,7 +548,7 @@ impl App {
                     let prev = self.selected.saturating_sub(10);
                     if prev != self.selected {
                         self.selected = prev;
-                        self.load_selected_profile(db);
+                        self.select_hit_debounced();
                     }
                 } else {
                     let max_s = self.max_detail_scroll.get();
@@ -514,7 +559,7 @@ impl App {
                 if self.focus == Focus::Results && !self.hits.is_empty() {
                     if self.selected != 0 {
                         self.selected = 0;
-                        self.load_selected_profile(db);
+                        self.select_hit_debounced();
                     }
                 } else {
                     self.detail_scroll = 0;
@@ -525,7 +570,7 @@ impl App {
                     let last = self.hits.len() - 1;
                     if self.selected != last {
                         self.selected = last;
-                        self.load_selected_profile(db);
+                        self.select_hit_debounced();
                     }
                 } else {
                     self.detail_scroll = self.max_detail_scroll.get();
@@ -544,7 +589,12 @@ impl App {
     }
 
     fn load_for_export(&mut self, db: &Database, limit: usize) -> Option<EntityProfile> {
-        let Some(nif) = self.profile.as_ref().map(|p| p.nif.clone()) else {
+        let nif = self
+            .hits
+            .get(self.selected)
+            .map(|h| h.nif.clone())
+            .or_else(|| self.profile.as_ref().map(|p| p.nif.clone()));
+        let Some(nif) = nif else {
             self.toast = Some("Seleciona primeiro uma entidade para exportar.".into());
             return None;
         };
@@ -635,7 +685,7 @@ impl App {
             profile_cache: HashMap::new(),
             cache_order: VecDeque::new(),
         };
-        app.apply_profile(profile);
+        app.apply_profile(profile.map(Arc::new));
         app
     }
 }

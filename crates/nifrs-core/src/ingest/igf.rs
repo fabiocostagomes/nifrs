@@ -9,7 +9,7 @@ use rusqlite::{Connection, params};
 use zip::ZipArchive;
 
 use crate::error::{NifrsError, Result};
-use crate::ingest::common::{IngestStats, prepare_entity_stmts, upsert_entity};
+use crate::ingest::common::{EntityUpsertCache, IngestStats};
 use crate::nif::{NifParseOutcome, clean_entity_name, parse_collective_nif, parse_pt_number};
 
 #[derive(Debug, Default)]
@@ -38,7 +38,7 @@ pub fn ingest_igf_ods(
     let mut stats = IngestStats::default();
     let tx = conn.transaction()?;
     {
-        let (mut stmt_ent, mut stmt_name) = prepare_entity_stmts(&tx)?;
+        let mut entity_cache = EntityUpsertCache::new(&tx)?;
         let mut stmt_sub = tx.prepare(
             r#"
             INSERT INTO subvencoes (
@@ -252,9 +252,7 @@ pub fn ingest_igf_ods(
                                 fundamento,
                             ])?;
 
-                            upsert_entity(
-                                &mut stmt_ent,
-                                &mut stmt_name,
+                            entity_cache.upsert_clean(
                                 &nif_ben,
                                 kind_ben,
                                 &nome_ben,
@@ -262,9 +260,7 @@ pub fn ingest_igf_ods(
                                 40,
                             )?;
                             if let Some((nif_con, kind_con)) = con_accepted {
-                                upsert_entity(
-                                    &mut stmt_ent,
-                                    &mut stmt_name,
+                                entity_cache.upsert_clean(
                                     &nif_con,
                                     kind_con,
                                     &nome_con,

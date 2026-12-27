@@ -5,8 +5,8 @@ use rusqlite::{Connection, params};
 
 use crate::error::{NifrsError, Result};
 use crate::ingest::common::{
-    IngestStats, build_header_map, cell_to_opt_date, cell_to_opt_f64, cell_to_opt_string, col_idx,
-    prepare_entity_stmts, read_first_xlsx_sheet, upsert_entity,
+    EntityUpsertCache, IngestStats, build_header_map, cell_to_opt_date, cell_to_opt_f64,
+    cell_to_opt_string, col_idx, prepare_entity_stmts, read_first_xlsx_sheet, upsert_entity,
 };
 use crate::nif::{NifParseOutcome, clean_entity_name, parse_collective_nif};
 
@@ -143,7 +143,7 @@ pub fn ingest_pt2020_beneficiarios(conn: &mut Connection, path: &Path) -> Result
     let mut stats = IngestStats::default();
     let tx = conn.transaction()?;
     {
-        let (mut stmt_ent, mut stmt_name) = prepare_entity_stmts(&tx)?;
+        let mut entity_cache = EntityUpsertCache::new(&tx)?;
         let mut stmt = tx.prepare(
             r#"
             INSERT INTO pt2020_beneficiarios (
@@ -173,15 +173,7 @@ pub fn ingest_pt2020_beneficiarios(conn: &mut Connection, path: &Path) -> Result
                         cell_to_opt_f64(row, i_perc),
                         principal,
                     ])?;
-                    upsert_entity(
-                        &mut stmt_ent,
-                        &mut stmt_name,
-                        &nif,
-                        kind,
-                        &desig,
-                        "pt2020",
-                        30,
-                    )?;
+                    entity_cache.upsert_clean(&nif, kind, &desig, "pt2020", 30)?;
                     stats.rows_kept += 1;
                 }
                 NifParseOutcome::FilteredPersonal => stats.rows_filtered_rgpd += 1,

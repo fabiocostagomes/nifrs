@@ -1,4 +1,6 @@
-use nifrs_core::nif::sanitize_cp1252_control_chars;
+use std::borrow::Cow;
+
+use nifrs_core::nif::sanitize_cp1252_cow;
 use nifrs_core::query::{BaseProcurementSignals, BpstatBenchmarkInfo, EntityProfile};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -15,8 +17,8 @@ use crate::format::{
 };
 use crate::tui::app::{App, BaseRoleFilter, DetailTab, Focus};
 
-fn clean(s: &str) -> String {
-    sanitize_cp1252_control_chars(s)
+fn clean(s: &str) -> Cow<'_, str> {
+    sanitize_cp1252_cow(s)
 }
 
 pub fn render(frame: &mut Frame<'_>, app: &App) {
@@ -500,7 +502,7 @@ fn entity_header_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     lines.push(Line::from(badges));
 
     if !p.nomes_alternativos.is_empty() {
-        let alts: Vec<String> = p.nomes_alternativos.iter().map(|s| clean(s)).collect();
+        let alts: Vec<Cow<'_, str>> = p.nomes_alternativos.iter().map(|s| clean(s)).collect();
         lines.push(Line::from(vec![
             Span::styled("Outros nomes: ", Style::default().fg(Color::DarkGray)),
             Span::styled(alts.join(" ; "), Style::default().fg(Color::Gray)),
@@ -918,7 +920,7 @@ fn build_resumo_lines(p: &EntityProfile, base_period: &str) -> Vec<Line<'static>
     lines
 }
 
-fn build_prr_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+fn build_prr_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     let mut lines = vec![section_header(
         "PRR — Recuperar Portugal (Totais por Papel)",
     )];
@@ -1037,7 +1039,7 @@ fn build_prr_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     lines
 }
 
-fn build_pt2030_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+fn build_pt2030_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     let mut lines = vec![section_header("PT2030 — AD&C")];
     if p.pt2030.total_operacoes == 0 {
         lines.push(Line::from(Span::styled(
@@ -1124,7 +1126,7 @@ fn build_pt2030_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     lines
 }
 
-fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     let mut lines = vec![section_header("PT2020 + MAR2020 — AD&C")];
     if p.pt2020.total_operacoes == 0 {
         lines.push(Line::from(Span::styled(
@@ -1207,7 +1209,7 @@ fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     lines
 }
 
-fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'static>> {
+fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     let mut lines = vec![section_header(
         "Fundos UE — EU Financial Transparency System (Comissão Europeia)",
     )];
@@ -1331,11 +1333,11 @@ fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'static>> {
     lines
 }
 
-fn build_base_lines(
-    p: &EntityProfile,
+fn build_base_lines<'a>(
+    p: &'a EntityProfile,
     role: BaseRoleFilter,
     base_period: &str,
-) -> Vec<Line<'static>> {
+) -> Vec<Line<'a>> {
     let mut lines = vec![section_header(
         "Portal BASE — IMPIC (Prima 'a' para alternar Adjudicatário / Adjudicante)",
     )];
@@ -1455,28 +1457,28 @@ fn build_base_lines(
         head.push(Span::raw(clean(c.objeto.as_deref().unwrap_or("-"))));
         lines.push(Line::from(head));
 
-        let mut meta_parts = vec![
+        let mut meta_parts: Vec<Cow<'_, str>> = vec![
             clean(c.tipo_procedimento.as_deref().unwrap_or("-")),
-            format!("CPV: {}", clean(c.cpv.as_deref().unwrap_or("-"))),
+            Cow::Owned(format!("CPV: {}", clean(c.cpv.as_deref().unwrap_or("-")))),
         ];
         if let Some(pb) = c.preco_base {
             let var = c
                 .variacao_vs_base_pct
                 .map(|v| format!(" ({})", fmt_pct_signed(v)))
                 .unwrap_or_default();
-            meta_parts.push(format!("Base: {}{var}", fmt_eur(pb)));
+            meta_parts.push(Cow::Owned(format!("Base: {}{var}", fmt_eur(pb))));
         }
         if let Some(n) = c.num_concorrentes {
-            meta_parts.push(format!("{n} conc."));
+            meta_parts.push(Cow::Owned(format!("{n} conc.")));
         }
         if let Some(n) = c.num_convidados {
-            meta_parts.push(format!("{n} conv."));
+            meta_parts.push(Cow::Owned(format!("{n} conv.")));
         }
         if c.ecologico == Some(true) {
-            meta_parts.push("Ecológico".to_string());
+            meta_parts.push(Cow::Borrowed("Ecológico"));
         }
         if let Some(est) = c.estado.as_deref().filter(|s| !s.is_empty()) {
-            meta_parts.push(format!("Estado: {}", clean(est)));
+            meta_parts.push(Cow::Owned(format!("Estado: {}", clean(est))));
         }
         lines.push(Line::from(Span::styled(
             format!("    {}", meta_parts.join(" · ")),

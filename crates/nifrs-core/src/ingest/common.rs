@@ -109,6 +109,98 @@ pub fn prepare_entity_stmts<'a>(conn: &'a Connection) -> Result<(Statement<'a>, 
     Ok((stmt_ent, stmt_name))
 }
 
+const ENTITY_UPSERT_CACHE_MAX_NAMES: usize = 300_000;
+const ENTITY_UPSERT_CACHE_MAX_PER_NIF: usize = 32;
+
+/// Cache em memória (por transação de ingestão) para evitar milhões de `INSERT OR IGNORE`
+/// redundantes em `entidades` e `entidade_nomes` para os mesmos `(nif, nome, fonte)`,
+/// mantendo memória estritamente limitada e equivalência 100% exata.
+pub struct EntityUpsertCache<'a> {
+    stmt_ent: Statement<'a>,
+    stmt_name: Statement<'a>,
+    /// Presença da chave `nif` indica que `entidades` já recebeu `INSERT OR IGNORE` nesta transação.
+    seen: HashMap<String, Vec<(String, &'static str)>>,
+    total_names: usize,
+}
+
+impl<'a> EntityUpsertCache<'a> {
+    pub fn new(conn: &'a Connection) -> Result<Self> {
+        let (stmt_ent, stmt_name) = prepare_entity_stmts(conn)?;
+        Ok(Self {
+            stmt_ent,
+            stmt_name,
+            seen: HashMap::new(),
+            total_names: 0,
+        })
+    }
+
+    /// Limpa `raw_name` uma única vez e delega para [`Self::upsert_clean`].
+    pub fn upsert_raw(
+        &mut self,
+        nif: &str,
+        kind: EntityKind,
+        raw_name: &str,
+        fonte: &'static str,
+        prioridade: i32,
+    ) -> Result<()> {
+        let cleaned = clean_entity_name(raw_name);
+        self.upsert_clean(nif, kind, &cleaned, fonte, prioridade)
+    }
+
+    /// Regista uma entidade cujo nome já foi normalizado com [`clean_entity_name`],
+    /// evitando uma segunda passagem de limpeza e executando 0 chamadas SQLite em cache hit.
+    pub fn upsert_clean(
+        &mut self,
+        nif: &str,
+        kind: EntityKind,
+        cleaned_name: &str,
+        fonte: &'static str,
+        prioridade: i32,
+    ) -> Result<()> {
+        let fallback_nome = if cleaned_name.is_empty() {
+            nif
+        } else {
+            cleaned_name
+        };
+
+        if let Some(names) = self.seen.get_mut(nif) {
+            if fallback_nome.is_empty() || fallback_nome == nif {
+                return Ok(());
+            }
+            if names.iter().any(|(n, f)| *f == fonte && n == fallback_nome) {
+                return Ok(());
+            }
+            self.stmt_name
+                .execute(params![nif, fallback_nome, fonte, prioridade])?;
+            if self.total_names < ENTITY_UPSERT_CACHE_MAX_NAMES
+                && names.len() < ENTITY_UPSERT_CACHE_MAX_PER_NIF
+            {
+                names.push((fallback_nome.to_string(), fonte));
+                self.total_names += 1;
+            }
+            return Ok(());
+        }
+
+        self.stmt_ent
+            .execute(params![nif, kind.as_str(), fallback_nome])?;
+        let has_distinct_name = !fallback_nome.is_empty() && fallback_nome != nif;
+        if has_distinct_name {
+            self.stmt_name
+                .execute(params![nif, fallback_nome, fonte, prioridade])?;
+        }
+        if self.seen.len() < ENTITY_UPSERT_CACHE_MAX_NAMES {
+            if has_distinct_name && self.total_names < ENTITY_UPSERT_CACHE_MAX_NAMES {
+                self.seen
+                    .insert(nif.to_string(), vec![(fallback_nome.to_string(), fonte)]);
+                self.total_names += 1;
+            } else {
+                self.seen.insert(nif.to_string(), Vec::new());
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn record_source_sync(
     conn: &Connection,
     meta: &ResolvedResource,
