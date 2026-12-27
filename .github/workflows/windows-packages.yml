@@ -1,0 +1,101 @@
+name: Instalação no Windows
+
+on:
+  push:
+    paths:
+      - "contrib/windows/**"
+      - ".github/workflows/windows-packages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Instalar e remover com ${{ matrix.manager }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        manager: [Scoop, WinGet]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Confirmar versões e SHA-256 dos manifestos
+        run: |
+          $scoop = Get-Content contrib/windows/nifrs.json -Raw | ConvertFrom-Json
+          $winget = Get-Content contrib/windows/FabioCostaGomes.nifrs.yaml -Raw
+          $arch = $scoop.architecture.'64bit'
+          $version = $scoop.version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $arch.hash -notmatch '^[a-f0-9]{64}$') {
+            throw 'Versão ou SHA-256 inválido'
+          }
+          $stage = "nifrs-v$version-x86_64-pc-windows-msvc"
+          $url = "https://github.com/fabiocostagomes/nifrs/releases/download/v$version/$stage.zip"
+          if ($arch.url -cne $url -or $arch.extract_dir -cne $stage -or
+              !$winget.Contains("InstallerUrl: $url") -or !$winget.Contains("PackageVersion: '$version'") -or
+              !$winget.Contains("InstallerSha256: '$($arch.hash.ToUpperInvariant())'")) {
+            throw 'Os manifestos não apontam para o mesmo pacote'
+          }
+          if (Get-Command nifrs.exe -ErrorAction SilentlyContinue) { throw 'Já existe um executável nifrs' }
+          "EXPECTED_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Instalar a partir do manifesto Scoop
+        if: matrix.manager == 'Scoop'
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'install-scoop.ps1'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/ScoopInstaller/Install/e983215f03f87e63e341337fe106fb5fc9c35bd1/install.ps1' -OutFile $installer
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '4d2e09ddc6deba5268dc8125f5234c16327cc3f39b104172e91fe3838ac9c639') {
+            throw 'SHA-256 inesperado no instalador do Scoop'
+          }
+          & $installer -RunAsAdmin
+          $shims = "$HOME\scoop\shims"
+          $env:PATH = "$shims;$env:PATH"
+          $shims >> $env:GITHUB_PATH
+          scoop install (Resolve-Path contrib/windows/nifrs.json).Path
+          if ($LASTEXITCODE) { throw 'A instalação com o Scoop falhou' }
+
+      - name: Instalar a partir do manifesto WinGet
+        if: matrix.manager == 'WinGet'
+        run: |
+          if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+            Install-Module Microsoft.WinGet.Client -Repository PSGallery -Force -Scope CurrentUser
+            Repair-WinGetPackageManager -AllUsers
+          }
+          winget --version
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE) { throw 'Não foi possível ativar manifestos locais' }
+          $manifest = (Resolve-Path contrib/windows/FabioCostaGomes.nifrs.yaml).Path
+          winget validate --manifest $manifest
+          if ($LASTEXITCODE) { throw 'O WinGet recusou o manifesto' }
+          winget install --manifest $manifest --scope user --accept-source-agreements --accept-package-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw 'A instalação com o WinGet falhou' }
+          "$env:LOCALAPPDATA\Microsoft\WinGet\Links" >> $env:GITHUB_PATH
+
+      - name: Verificar o comando instalado e a ajuda da CLI
+        run: |
+          (Get-Command nifrs.exe).Source
+          $version = nifrs.exe --version
+          if ($LASTEXITCODE -or $version -cne "nifrs $env:EXPECTED_VERSION") {
+            throw "Versão instalada inesperada ($version)"
+          }
+          Write-Host $version
+          nifrs.exe doctor --help
+          if ($LASTEXITCODE) { throw 'Falha ao carregar o comando doctor' }
+
+      - name: Desinstalar e verificar a remoção
+        run: |
+          if ('${{ matrix.manager }}' -eq 'Scoop') {
+            scoop uninstall nifrs
+          } else {
+            winget uninstall --id FabioCostaGomes.nifrs --exact --accept-source-agreements --disable-interactivity
+          }
+          if ($LASTEXITCODE -or (Get-Command nifrs.exe -ErrorAction SilentlyContinue)) {
+            throw 'Não foi possível remover o pacote'
+          }
