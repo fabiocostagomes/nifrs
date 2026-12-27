@@ -1,19 +1,19 @@
 # Maintainer: Fábio Gomes <fabiogomes127@gmail.com>
 pkgname=nifrs-bin
-pkgver=0.8.0
+pkgver=0.9.0
 pkgrel=1
 pkgdesc="Consulta instantânea e offline de dados abertos oficiais de Portugal por NIF (CLI, TUI, MCP, HTTP)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/fabiocostagomes/nifrs"
-license=('MIT' 'Apache-2.0')
+license=('MIT' 'Apache-2.0' 'OFL-1.1')
 provides=('nifrs')
 conflicts=('nifrs')
 options=('!strip' '!debug')
 source_x86_64=("nifrs-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/nifrs-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
 source_aarch64=("nifrs-v${pkgver}-aarch64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/nifrs-v${pkgver}-aarch64-unknown-linux-gnu.tar.gz")
 # Atualizado automaticamente a partir de `SHA256SUMS.txt` via `scripts/update-packaging-sums.sh <tag>`
-sha256sums_x86_64=('3a0b07ae169f3ffb34ce83140aaefda30d5af9d751fe1d62182efc22747fbcda')
-sha256sums_aarch64=('1529ccbbf94d8a765e3899e09bfa3e227e70dfd2d76c8783e1ebe31a82f13e3a')
+sha256sums_x86_64=('fb184e58e28bcd808790318e22ec0799bc2e6caead99b2ee527ec2e0a61ab22f')
+sha256sums_aarch64=('77f678954d3fa576181f671318896e878aabe3dfa5a01b17ddf1c2cbbd0b637f')
 
 package() {
   local target_arch
@@ -26,5 +26,6 @@ package() {
   install -Dm755 "${dir}/nifrs" "${pkgdir}/usr/bin/nifrs"
   install -Dm644 "${dir}/LICENSE-MIT" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MIT"
   install -Dm644 "${dir}/LICENSE-APACHE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-APACHE"
+  install -Dm644 "${dir}/DM-SANS-OFL.txt" "${pkgdir}/usr/share/licenses/${pkgname}/DM-SANS-OFL.txt"
   install -Dm644 "${dir}/README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
 }

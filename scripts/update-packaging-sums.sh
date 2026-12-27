@@ -46,7 +46,7 @@ pkgrel=1
 pkgdesc="Consulta instantânea e offline de dados abertos oficiais de Portugal por NIF (CLI, TUI, MCP, HTTP)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/fabiocostagomes/nifrs"
-license=('MIT' 'Apache-2.0')
+license=('MIT' 'Apache-2.0' 'OFL-1.1')
 provides=('nifrs')
 conflicts=('nifrs')
 options=('!strip' '!debug')
@@ -67,6 +67,7 @@ package() {
   install -Dm755 "\${dir}/nifrs" "\${pkgdir}/usr/bin/nifrs"
   install -Dm644 "\${dir}/LICENSE-MIT" "\${pkgdir}/usr/share/licenses/\${pkgname}/LICENSE-MIT"
   install -Dm644 "\${dir}/LICENSE-APACHE" "\${pkgdir}/usr/share/licenses/\${pkgname}/LICENSE-APACHE"
+  install -Dm644 "\${dir}/DM-SANS-OFL.txt" "\${pkgdir}/usr/share/licenses/\${pkgname}/DM-SANS-OFL.txt"
   install -Dm644 "\${dir}/README.md" "\${pkgdir}/usr/share/doc/\${pkgname}/README.md"
 }
 EOF
@@ -102,7 +103,7 @@ class Nifrs < Formula
 
   def install
     bin.install "nifrs"
-    doc.install "README.md"
+    doc.install "README.md", "DM-SANS-OFL.txt"
   end
 
   test do

@@ -1,19 +1,20 @@
 pkgbase = nifrs-bin
 	pkgdesc = Consulta instantânea e offline de dados abertos oficiais de Portugal por NIF (CLI, TUI, MCP, HTTP)
-	pkgver = 0.8.0
+	pkgver = 0.9.0
 	pkgrel = 1
 	url = https://github.com/fabiocostagomes/nifrs
 	arch = x86_64
 	arch = aarch64
 	license = MIT
 	license = Apache-2.0
+	license = OFL-1.1
 	provides = nifrs
 	conflicts = nifrs
 	options = !strip
 	options = !debug
-	source_x86_64 = nifrs-v0.8.0-x86_64-unknown-linux-gnu.tar.gz::https://github.com/fabiocostagomes/nifrs/releases/download/v0.8.0/nifrs-v0.8.0-x86_64-unknown-linux-gnu.tar.gz
-	sha256sums_x86_64 = 3a0b07ae169f3ffb34ce83140aaefda30d5af9d751fe1d62182efc22747fbcda
-	source_aarch64 = nifrs-v0.8.0-aarch64-unknown-linux-gnu.tar.gz::https://github.com/fabiocostagomes/nifrs/releases/download/v0.8.0/nifrs-v0.8.0-aarch64-unknown-linux-gnu.tar.gz
-	sha256sums_aarch64 = 1529ccbbf94d8a765e3899e09bfa3e227e70dfd2d76c8783e1ebe31a82f13e3a
+	source_x86_64 = nifrs-v0.9.0-x86_64-unknown-linux-gnu.tar.gz::https://github.com/fabiocostagomes/nifrs/releases/download/v0.9.0/nifrs-v0.9.0-x86_64-unknown-linux-gnu.tar.gz
+	sha256sums_x86_64 = fb184e58e28bcd808790318e22ec0799bc2e6caead99b2ee527ec2e0a61ab22f
+	source_aarch64 = nifrs-v0.9.0-aarch64-unknown-linux-gnu.tar.gz::https://github.com/fabiocostagomes/nifrs/releases/download/v0.9.0/nifrs-v0.9.0-aarch64-unknown-linux-gnu.tar.gz
+	sha256sums_aarch64 = 77f678954d3fa576181f671318896e878aabe3dfa5a01b17ddf1c2cbbd0b637f
 
 pkgname = nifrs-bin
