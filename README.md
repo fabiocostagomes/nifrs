@@ -43,7 +43,7 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 
 ## Pesquisa e interpretação dos dados
 
-As bases a partir do esquema v10 incluem quatro enriquecimentos. A aplicação também lê bases anteriores. Para obter os campos corrigidos é preciso reconstruir a base ou instalar uma distribuição v10.
+As bases a partir do esquema v10 incluem quatro enriquecimentos. A aplicação também lê bases anteriores. Para obter os campos corrigidos, reconstrói a base ou instala a distribuição mais recente.
 
 - **Categorias de fornecimento**. O filtro `--cpv` pesquisa por prefixo do código ou por parte da descrição, sem distinguir acentos. Em «Análise», cada contrato conta uma vez por categoria e pode ter várias. O CPV descreve o objeto do contrato. O valor do contrato não é repartido pelas categorias.
 - **Convites**. A lista inclui NIFs coletivos portugueses identificados em contratos aceites do BASE. Conta-se uma vez por procedimento e convidado, mesmo com vários lotes. Num procedimento conjunto pode haver vários compradores. O convite por si só não comprova proposta ou adjudicação.
@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.10.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Para obter os indicadores do INE e os novos índices, atualiza também a base com `nifrs update` ou, se usas o histórico completo do BASE, `nifrs update --full`.
+**Atualização para a v0.11.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Podes continuar a consultar a base anterior. Para acelerar os rankings de `nifrs top base`, instala o esquema v11 com `nifrs update` ou, se usas o histórico completo do BASE, `nifrs update --full`.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -85,12 +85,14 @@ nifrs update
 Descarrega o `.tar.gz` (Linux/macOS) ou `.zip` (Windows) da tua arquitetura em [Releases](https://github.com/fabiocostagomes/nifrs/releases/latest), coloca `nifrs` no teu `PATH` (ex.: `~/.local/bin/nifrs`) e obtém os dados:
 
 ```bash
-# Snapshot compacto (~319 MiB comprimido · BASE 2024–2026 + EU FTS 2019–2025 + AT BF/Consignação + GLEIF + BPstat + INE)
+# Snapshot compacto (BASE 2024–2026, EU FTS e benefícios fiscais 2019–2025)
 nifrs update
 
-# Snapshot completo (~618 MiB comprimido · 15 anos Portal BASE 2012–2026 + EU FTS 2007–2025 + AT BF/Consignação 2015–2025 + GLEIF + BPstat + INE)
+# Snapshot completo (BASE 2012–2026, EU FTS 2007–2025, benefícios fiscais 2015–2025)
 nifrs update --full
 ```
+
+Consulta os tamanhos e as fontes de cada publicação em [data-latest](https://github.com/fabiocostagomes/nifrs/releases/tag/data-latest) e [data-full](https://github.com/fabiocostagomes/nifrs/releases/tag/data-full).
 
 ### Opção 3 — Compilar a partir do código-fonte (Rust)
 ```bash

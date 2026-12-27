@@ -144,6 +144,15 @@
 
 ---
 
+## v0.11 — Desempenho das consultas e construção das bases
+
+- [x] Cálculo dos totais e da análise de contratos BASE numa só leitura, com deduplicação por contrato, NIF e papel.
+- [x] Rankings BASE por ano e por papel pré-calculados no esquema v11, com leitura das bases anteriores.
+- [x] Compressão gzip e partilha de consultas simultâneas na API HTTP. A interface de terminal só redesenha o ecrã quando há alterações.
+- [x] Criação de índices após a importação e compressão Zstandard em paralelo com o cálculo do SHA-256.
+
+---
+
 ## Futuro — Publicação Externa & Automação
 
 - [x] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** repositório criado com `Formula/nifrs.rb` (`brew install fabiocostagomes/tap/nifrs`) e suporte `--push-tap` em [scripts/update-packaging-sums.sh](./scripts/update-packaging-sums.sh)
