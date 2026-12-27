@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.11.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base da v0.11.0 continua compatível. Se ainda usas uma base anterior, podes acelerar os rankings de `nifrs top base` instalando o esquema v11 com `nifrs update` ou, para o histórico completo do BASE, `nifrs update --full`.
+**Atualização para a v0.12.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. As bases v11 continuam compatíveis. Confirma a tua com `nifrs doctor`. Os rankings globais da IGF usam um resumo nas bases construídas a partir da v0.12.0. Em edições anteriores ou com filtros adicionais, o nifrs calcula os totais diretamente.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -94,6 +94,8 @@ nifrs update --full
 
 Consulta os tamanhos e as fontes de cada publicação em [data-latest](https://github.com/fabiocostagomes/nifrs/releases/tag/data-latest) e [data-full](https://github.com/fabiocostagomes/nifrs/releases/tag/data-full).
 
+Consulta também o [guia de distribuição](docs/distribuicao.md) para os manifestos locais de Windows e Arch Linux.
+
 ### Opção 3 — Compilar a partir do código-fonte (Rust)
 ```bash
 cargo build --release
@@ -108,7 +110,7 @@ nifrs build --from-source
 
 O comando inclui os anos disponíveis até ao ano corrente. Por omissão, o detalhe do Portal BASE começa em 2024. Usa `nifrs build --from-source --full` para incluir o histórico desde 2012. Para escolher anos específicos, usa, por exemplo, `--base-years 2024,2025`.
 
-Para evitar reconstruções quando as fontes estão iguais, usa `--if-changed-from` com um manifesto anterior. O [guia de automação](docs/automacao.md) descreve a publicação, os alertas e a comparação de desempenho. Quem já mantém as duas publicações com systemd deve reinstalar os temporizadores com `./scripts/install-systemd-timer.sh --with-full` para retirar os anos fixos da variante completa.
+Para evitar reconstruções quando as fontes estão iguais, usa `--if-changed-from` com um manifesto anterior. O [guia de automação](docs/automacao.md) descreve a publicação, os alertas e a comparação de desempenho. Quem já mantém as duas publicações com systemd deve reinstalar os temporizadores com `./scripts/install-systemd-timer.sh --with-full` para que a atualização mensal também respeite a variante selecionada.
 
 ## Indicadores por entidade
 
@@ -183,7 +185,7 @@ nifrs doctor --deep --json   # Inclui PRAGMA quick_check
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as 13 ferramentas `entity_indicators`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as 14 ferramentas `database_diagnostics`, `entity_indicators`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -202,9 +204,13 @@ O mesmo binário expõe as 13 ferramentas `entity_indicators`, `lookup_nif`, `an
 nifrs serve --host 127.0.0.1 --port 8080
 ```
 
-Escuta **apenas em `127.0.0.1`** (local na tua máquina):
+Por omissão, o serviço escuta em `127.0.0.1`. O [guia de compatibilidade](docs/compatibilidade.md) descreve as respostas, o acesso à rede e as opções de privacidade.
+
+Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas no navegador. Podes limpar as consultas recentes e remover cada favorito. A demonstração usa uma lista independente. O resumo mostra a evolução da cobertura entre edições. Abre os indicadores de uma ficha para explorar os parceiros, os contratos anuais e os prazos de assinatura. Os relatórios HTML e Markdown incluem as séries e os prazos do Portal BASE.
+
 - `GET /ui` — interface web minimalista 100% offline (Entidades, Rankings, Comparação e Setores & Concelhos)
 - `GET /health`
+- `GET /api/v1/openapi.json` — especificação OpenAPI 3.1
 - `GET /api/v1/status`
 - `GET /api/v1/entities/{nif}/indicators`
 - `GET /api/v1/entities/{nif}?limit=15`

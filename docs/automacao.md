@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.11.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.12.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Construir apenas quando há alterações
 
@@ -10,7 +10,7 @@ nifrs build --from-source --output data/teste.sqlite --bundle-dir data/teste \
   --if-changed-from data/teste/manifest.json --json
 ```
 
-O segundo comando verifica as fontes e pode renovar a cache. Quando o esquema e o campo `inputs_sha256` coincidem, devolve `{"unchanged":true}` e deixa os destinos intactos, mesmo que não existam. Omite a opção para recriar ficheiros em falta. Cada manifesto anterior à v0.11.1 exige uma primeira construção.
+O segundo comando verifica as fontes e pode renovar a cache. Quando o esquema e o campo `inputs_sha256` coincidem, devolve `{"unchanged":true}` e deixa os destinos intactos, mesmo que não existam. Omite a opção para recriar ficheiros em falta. A v0.12.0 atualiza a revisão das entradas para incluir os resumos IGF. Cada variante anterior exige uma primeira construção.
 
 O cálculo inclui o conteúdo das fontes e dos ficheiros auxiliares, a ordem de importação, a proveniência e as licenças. Se as regras de importação mudarem sem alteração do esquema, incrementa a revisão em `inputs_sha256` em `crates/nifrs-core/src/ingest/mod.rs`.
 
@@ -82,4 +82,4 @@ Cada uma das 12 consultas tem uma execução de aquecimento e cinco medições, 
 
 ## Antes de publicar os binários
 
-Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o executável instalado com o novo binário em sete repetições por consulta. O script valida a formatação, Clippy, os testes e a integridade da base. Guarda os dois relatórios em `target/benchmark-*` e termina com erro se houver regressões. Podes indicar `PREVIOUS_NIFRS`, `BENCH_DB` e `BENCH_RUNS`. Mantém as bases reais fora da CI pública.
+Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o executável instalado com o novo binário em sete repetições por consulta. O script valida a formatação, Clippy, os testes, a integridade da base e a [compatibilidade das interfaces](compatibilidade.md). Guarda os dois relatórios em `target/benchmark-*` e termina com erro se houver regressões. Podes indicar `PREVIOUS_NIFRS`, `BENCH_DB` e `BENCH_RUNS`. Mantém as bases reais fora da CI pública.

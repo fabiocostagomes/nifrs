@@ -162,9 +162,26 @@
 
 ---
 
-## Futuro — Publicação Externa & Automação
+## v0.12.0 — Acompanhamento, indicadores e compatibilidade
+
+- [x] Diagnóstico local, avisos de antiguidade e preservação da variante selecionada na sincronização automática.
+- [x] Medições de regressão na validação de versões e otimizações nos contratos BASE e nos rankings IGF.
+- [x] Acompanhamento privado de entidades e registo das alterações entre edições.
+- [x] Evolução anual dos contratos, prazos de assinatura e [importação local opcional de cinco fontes](docs/indicadores.md).
+- [x] Favoritos e consultas recentes na Web, evolução da cobertura, navegação entre parceiros, comparação visual e exportações HTML e Markdown.
+- [x] [OpenAPI, novas ferramentas MCP e verificação das interfaces](docs/compatibilidade.md).
+- [x] Geração de manifestos locais de instalação para Windows.
+
+## Próximas validações
+
+- [ ] Verificar a primeira execução automática das duas variantes com as novas regras de sincronização.
+- [ ] Confirmar a cobertura e as condições de redistribuição por edição antes de incluir dados das fontes opcionais nas bases públicas.
+- [ ] Testar as instalações em Windows com os dois gestores antes de propor a inclusão nos respetivos catálogos.
+- [ ] Estabilizar os contratos de integração após testes de atualização entre várias versões antes de declarar a versão 1.0.
+
+## Distribuição e automação
 
 - [x] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** repositório criado com `Formula/nifrs.rb` (`brew install fabiocostagomes/tap/nifrs`) e suporte `--push-tap` em [scripts/update-packaging-sums.sh](./scripts/update-packaging-sums.sh)
-- [ ] **Publicação no `crates.io` (`nifrs-core` + `nifrs-cli`):** *to-do futuro* — `cargo publish --dry-run` validado; falta apenas configurar token de API (`cargo login`) para publicar `nifrs-core` e `nifrs-cli`
-- [ ] **Arch Linux AUR (`nifrs-bin`):** *to-do futuro* — [contrib/aur/PKGBUILD](./contrib/aur/PKGBUILD) e `.SRCINFO` validados com `makepkg -f` (0 avisos); falta apenas configurar conta/chave SSH em `aur.archlinux.org` para publicar
+- [ ] Publicar `nifrs-core` e `nifrs-cli` no crates.io com acesso de publicação.
+- [ ] Publicar `nifrs-bin` no AUR com a chave SSH do mantenedor. Ver [guia de distribuição](docs/distribuicao.md).
 - [x] **Automação de snapshots (`systemd --user`):** timer semanal `nifrs-sync.timer` (`data-latest`) + timer mensal `nifrs-sync-full.timer` (`data-full`) em [contrib/systemd/](./contrib/systemd/) via `./scripts/install-systemd-timer.sh --with-full`

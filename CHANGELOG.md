@@ -2,6 +2,18 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.12.0] — 2026-12-27
+
+As bases SQLite v11 continuam compatíveis. A primeira construção de cada variante inclui os novos resumos IGF.
+
+- `nifrs doctor` verifica a integridade da base local e `status` mostra a idade dos dados. A atualização semanal e a mensal preservam a variante escolhida e coordenam a instalação com `nifrs update`.
+- `watch` e `changes` permitem acompanhar entidades e consultar as diferenças detetadas entre edições. O histórico é privado e separado da base pública.
+- `indicators` apresenta contratos por ano e papel e o tempo mediano entre anúncio e primeira assinatura. É possível importar localmente edições da DGAL, ACSS, APA, CORDIS e TED. Os pacotes públicos mantêm a cobertura anterior.
+- A interface Web inclui favoritos, consultas recentes, evolução da cobertura, ligação a parceiros e gráficos anuais e de comparação. Os dossiês HTML e Markdown incluem os indicadores de contratação.
+- A consulta de contratos reutiliza classificações. Os rankings globais da IGF passam a usar totais pré-calculados quando disponíveis. A verificação de versões compara os resultados e a latência de 12 consultas reais.
+- A API fornece a especificação OpenAPI 3.1. O MCP ganha `entity_indicators` e `database_diagnostics`. A validação de versões verifica também a consistência das três interfaces.
+- O empacotamento gera manifestos locais para Scoop e WinGet e valida o executável extraído no Windows.
+
 ## [0.11.1] — 2026-12-27
 
 Mantém o esquema SQLite v11. Quem já instalou a base da v0.11.0 pode continuar a usá-la sem novo download.
