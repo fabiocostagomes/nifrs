@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=oneshot
 WorkingDirectory=%h/Projects/nifrs
 Environment=RELEASE_TAG=data-full
+Environment=SYNC_LOCAL_DB=true
 Environment=OUT_DB=./data/nifrs-full.sqlite
 Environment=BUNDLE_DIR=./data/bundle-full
 Nice=15

@@ -4,7 +4,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import ExitStack, closing
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
@@ -93,6 +93,35 @@ class SnapshotTests(unittest.TestCase):
                     raise RuntimeError("interrupt")
             self.assertEqual(target.read_bytes(), b"old")
             self.assertFalse(added.exists())
+
+    def test_sync_respects_variant_even_after_unchanged_build(self):
+        compact = ["base_contratos_2024", "at_beneficios_fiscais_2019", "eu_fts_2019"]
+        full = compact + ["base_contratos_2012", "at_beneficios_fiscais_2015", "eu_fts_2007"]
+
+        def database(path, names):
+            with closing(sqlite3.connect(path)) as conn:
+                conn.execute("CREATE TABLE fontes_sync(fonte TEXT)")
+                conn.executemany("INSERT INTO fontes_sync VALUES(?)", [(n,) for n in names])
+                conn.commit()
+
+        for tag, incoming in (("data-full", full), ("data-latest", compact)):
+            for names in (None, compact, full, ["startup"], compact + ["custom"]):
+                with self.subTest(tag=tag, names=names), tempfile.TemporaryDirectory() as tmp, \
+                        patch.dict(os.environ, XDG_DATA_HOME=tmp, SYNC_LOCAL_DB="true"):
+                    db = Path(tmp) / "new"
+                    dest = Path(tmp) / "nifrs/nifrs.sqlite"
+                    dest.parent.mkdir()
+                    database(db, incoming + ["base_contratos_2027"])
+                    if names is not None:
+                        database(dest, names)
+                    before = dest.read_bytes() if dest.exists() else None
+                    manifest = dict(sources=[source(n) for n in incoming + ["base_contratos_2027"]],
+                                    sqlite_sha256=remote.sha256(db))
+                    with ExitStack() as stack:
+                        sync.sync_local(stack, db, manifest, tag)
+                    after = dest.read_bytes() if dest.exists() else None
+                    replace = names == incoming or (names is None and tag == "data-latest")
+                    self.assertEqual(after, db.read_bytes() if replace else before)
 
     def test_explicit_years_and_full(self):
         with tempfile.TemporaryDirectory() as tmp:

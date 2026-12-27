@@ -2,6 +2,7 @@
 
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -162,12 +163,47 @@ def install(source, dest, copy=False):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
-def sync_local(stack, db, manifest):
+def variant(sources):
+    """Reconhece também as bases publicadas antes de existir o modo --full."""
+    starts = []
+    for prefix in ("base_contratos_", "at_beneficios_fiscais_", "eu_fts_"):
+        years = [name[len(prefix):] for name in sources if name.startswith(prefix)]
+        starts.append(min(years, default=None))
+    return {("2024", "2019", "2019"): "data-latest",
+            ("2012", "2015", "2007"): "data-full"}.get(tuple(starts))
+
+
+def sync_local(stack, db, manifest, tag):
     if not enabled("SYNC_LOCAL_DB"):
         return
     home = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
     dest = home / "nifrs/nifrs.sqlite"
-    if dest.is_file() and sha256(dest) == manifest["sqlite_sha256"]:
+    incoming = {item["fonte"] for item in manifest["sources"]}
+    if variant(incoming) != tag:
+        warn("Seleção de anos personalizada. Mantida a base de consulta.")
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # Mesmo bloqueio que update_lock_path em bundle.rs. A decisão e a troca
+    # permanecem protegidas até ao fim da instalação ou da sua reversão.
+    key = hashlib.sha256(os.fsencode(dest.name)).hexdigest()[:16]
+    lock = stack.enter_context((dest.parent / f".nifrs-upd-{key}.lock").open("a"))
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    if dest.is_symlink() or (dest.exists() and not dest.is_file()):
+        warn("Destino personalizado. Mantida a base de consulta.")
+        return
+    if dest.exists():
+        try:
+            with closing(sqlite3.connect(dest.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                installed = {row[0] for row in conn.execute("SELECT fonte FROM fontes_sync")}
+        except sqlite3.Error as error:
+            warn(f"Base local preservada. Não foi possível identificar a variante ({error})")
+            return
+        if variant(installed) != tag or not installed <= incoming:
+            print(f"{tag}: preservada a seleção de fontes da base local.")
+            return
+        if sha256(dest) == manifest["sqlite_sha256"]:
+            return
+    elif tag != "data-latest":
         return
     if not db.is_file() or sha256(db) != manifest["sqlite_sha256"]:
         raise RuntimeError("Não foi possível verificar a base local para sincronização")
@@ -186,7 +222,7 @@ def run(tag, cache, out, bundle, work):
         print(f"{tag}: sem alterações nas fontes. Mantida a publicação.")
         if not enabled("DRY_RUN"):
             with ExitStack() as stack:
-                sync_local(stack, out, previous)
+                sync_local(stack, out, previous, tag)
         return
 
     candidate = json.loads((folder / MANIFEST).read_text())
@@ -204,7 +240,7 @@ def run(tag, cache, out, bundle, work):
             stack.enter_context(install(db, out))
             stack.enter_context(install(folder / BUNDLE, bundle / BUNDLE))
             stack.enter_context(install(folder / MANIFEST, bundle / MANIFEST))
-            sync_local(stack, out, candidate)
+            sync_local(stack, out, candidate, tag)
     print(f"{tag}: publicação verificada e cópias locais atualizadas.")
 
 

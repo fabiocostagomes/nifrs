@@ -37,7 +37,7 @@ O ensaio consulta a publicação e pode atualizar a cache. Para testar toda a co
 
 - Por omissão, `data-latest` usa `data/nifrs.sqlite` e `data/bundle`. A variante `data-full` usa `data/nifrs-full.sqlite` e `data/bundle-full`. Podes indicar `OUT_DB` e `BUNDLE_DIR`.
 - As execuções que partilham `CACHE_DIR` (por omissão `cache/release`) usam o mesmo bloqueio local. Evita publicar a mesma variante em simultâneo noutra máquina.
-- `SYNC_LOCAL_DB=true` também sincroniza a base de consulta do utilizador. O serviço semanal usa esta opção para a base compacta. O mensal mantém a base completa em separado.
+- `SYNC_LOCAL_DB=true` também sincroniza a base de consulta do utilizador. Os dois serviços só substituem a variante correspondente, reconhecida pelos primeiros anos BASE, AT e EU FTS. O semanal instala a compacta se o destino estiver vazio. O mensal atualiza uma base completa já selecionada com `nifrs update --full`. Uma base desconhecida, com fontes adicionais ou ligada por um link simbólico é preservada.
 - `ONLY_EXPLICIT=true` exclui as fontes sem licença aberta explícita. Confirma o impacto na cobertura antes de mudar a seleção de fontes ou anos.
 
 ## Validações e recuperação
