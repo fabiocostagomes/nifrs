@@ -6,7 +6,7 @@ O prazo começa na data de publicação do anúncio. O cálculo exige a coincid�
 
 ## Importação opcional
 
-Os dados seguintes ficam numa base de indicadores separada junto do SQLite escolhido. São para consulta local e não entram nas publicações automáticas. Usa o caminho indicado por `nifrs status` em `--db`. O exemplo usa uma cópia local de trabalho. O script requer Python 3.10+ e, para PDF, `pdftotext` do Poppler. Guarda apenas entidades coletivas validadas e presentes nessa base. Confirma as condições de reutilização de cada edição antes de a partilhares.
+Os dados seguintes ficam numa base de indicadores separada junto do SQLite escolhido. São para consulta local e não entram nas publicações automáticas. Usa o caminho indicado por `nifrs status` em `--db`. O exemplo usa uma cópia local de trabalho. O script requer Python 3.10+ e, para PDF, `pdftotext` do Poppler. Guarda apenas entidades coletivas validadas e presentes nessa base. Consulta as [condições de reutilização de cada fonte e os modelos de atribuição](reutilizacao.md) antes de partilhar resultados. A API e o MCP da mesma base também conseguem consultar estes dados.
 
 | Fonte | Ficheiro a indicar | Interpretação |
 |---|---|---|
