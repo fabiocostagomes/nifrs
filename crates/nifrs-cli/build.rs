@@ -12,7 +12,13 @@ fn main() {
     let workspace_site = manifest_dir.join("../../site");
     let crate_site = manifest_dir.join("site");
 
-    for file in ["index.html", "demo-data.js", "favicon.svg"] {
+    for file in [
+        "index.html",
+        "demo-data.js",
+        "favicon.svg",
+        "dm-sans-latin.woff2",
+        "dm-sans-latin-ext.woff2",
+    ] {
         let src = if workspace_site.join(file).is_file() {
             workspace_site.join(file)
         } else {

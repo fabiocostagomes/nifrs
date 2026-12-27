@@ -15,6 +15,9 @@ use axum::{Json, Router};
 const WEB_UI_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/site/index.html"));
 const WEB_DEMO_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/site/demo-data.js"));
 const WEB_FAVICON_SVG: &str = include_str!(concat!(env!("OUT_DIR"), "/site/favicon.svg"));
+const WEB_FONT_LATIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/site/dm-sans-latin.woff2"));
+const WEB_FONT_LATIN_EXT: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/site/dm-sans-latin-ext.woff2"));
 use nifrs_core::error::NifrsError;
 use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
@@ -361,6 +364,8 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/ui", get(web_ui))
         .route("/demo-data.js", get(web_demo_js))
         .route("/favicon.svg", get(web_favicon))
+        .route("/dm-sans-latin.woff2", get(web_font_latin))
+        .route("/dm-sans-latin-ext.woff2", get(web_font_latin_ext))
         .route("/health", get(health))
         .route("/api/v1/status", get(status))
         .route("/api/v1/entities/{nif}", get(lookup_entity))
@@ -458,6 +463,26 @@ async fn web_favicon() -> impl IntoResponse {
             (header::CACHE_CONTROL, "public, max-age=300"),
         ],
         WEB_FAVICON_SVG,
+    )
+}
+
+async fn web_font_latin() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "font/woff2"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        WEB_FONT_LATIN,
+    )
+}
+
+async fn web_font_latin_ext() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "font/woff2"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        WEB_FONT_LATIN_EXT,
     )
 }
 
@@ -628,7 +653,7 @@ async fn entity_report(
         resp.headers_mut().insert(
             header::CONTENT_SECURITY_POLICY,
             header::HeaderValue::from_static(
-                "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'none'",
+                "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src 'none'",
             ),
         );
     }
