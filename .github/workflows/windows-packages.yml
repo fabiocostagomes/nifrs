@@ -94,7 +94,8 @@ jobs:
           if ('${{ matrix.manager }}' -eq 'Scoop') {
             scoop uninstall nifrs
           } else {
-            winget uninstall --id FabioCostaGomes.nifrs --exact --accept-source-agreements --disable-interactivity
+            $manifest = (Resolve-Path contrib/windows/FabioCostaGomes.nifrs.yaml).Path
+            winget uninstall --manifest $manifest --scope user --accept-source-agreements --disable-interactivity
           }
           if ($LASTEXITCODE -or (Get-Command nifrs.exe -ErrorAction SilentlyContinue)) {
             throw 'Não foi possível remover o pacote'
