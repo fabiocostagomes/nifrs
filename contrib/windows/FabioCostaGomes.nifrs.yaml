@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.10.0.schema.json
+PackageIdentifier: FabioCostaGomes.nifrs
+PackageVersion: '0.12.0'
+PackageLocale: pt-PT
+Publisher: Fábio Gomes
+PackageName: nifrs
+PackageUrl: https://github.com/fabiocostagomes/nifrs
+License: MIT OR Apache-2.0
+ShortDescription: Consulta offline de dados abertos oficiais de Portugal por NIF.
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: 'nifrs-v0.12.0-x86_64-pc-windows-msvc\nifrs.exe'
+    PortableCommandAlias: nifrs
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/fabiocostagomes/nifrs/releases/download/v0.12.0/nifrs-v0.12.0-x86_64-pc-windows-msvc.zip
+    InstallerSha256: '5AD9E17A666BDCE7E115DDE9E55F64B9502E7DAABD63CA8647597D3A11F4063A'
+ManifestType: singleton
+ManifestVersion: 1.10.0
