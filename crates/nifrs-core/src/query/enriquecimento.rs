@@ -226,7 +226,10 @@ impl super::EntityProfile {
         if let Some(c) = &self.contexto {
             match c.caes_prr.len() {
                 0 => (),
-                1 => rows.push(("Fonte do CAE", "PRR · revisão não indicada".into())),
+                1 => rows.push((
+                    "Fonte do CAE",
+                    "PRR · pode diferir da atividade principal registada no INE".into(),
+                )),
                 _ => rows.push(("CAE divergentes no PRR", c.caes_prr.join(", "))),
             }
             if !c.caes_operacoes_pt2030.is_empty() {

@@ -39,6 +39,23 @@ class SnapshotTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 sync.check_coverage(self.old, dict(sources=self.old["sources"], total_entities=89))
 
+    def test_encoded_names_suspend_publication(self):
+        good = ["Barata & Marcelino", "INOVAÇÃO, ÂNGELO & CÂMARA; LDA", "“MENTE SÃ”"]
+        with closing(sqlite3.connect(":memory:")) as conn, patch.object(sync, "warn") as warn:
+            conn.execute("CREATE TABLE entidades(nif, nome_principal)")
+            conn.executemany("INSERT INTO entidades VALUES ('1', ?)", [(name,) for name in good])
+            sync.check_names(conn)
+            warn.assert_not_called()
+            bad = ["A &amp; B", "CONSTRUÃ‡Ã•ES"] * 50
+            conn.executemany("INSERT INTO entidades VALUES ('2', ?)", [(name,) for name in bad])
+            sync.check_names(conn)
+            warn.assert_called_once()
+            conn.execute("INSERT INTO entidades VALUES ('3', 'C &#38; D')")
+            with self.assertRaisesRegex(RuntimeError, "mal codificados"):
+                sync.check_names(conn)
+            with patch.dict(os.environ, ALLOW_BAD_NAMES="true"):
+                sync.check_names(conn)
+
     def test_validate_rejects_damaged_bundle_and_incomplete_index(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -49,9 +66,9 @@ class SnapshotTests(unittest.TestCase):
                     CREATE TABLE meta(key, value);
                     INSERT INTO meta VALUES
                       ('schema_version','11'), ('inputs_sha256','abc'), ('base_resumo_ready','1');
-                    CREATE TABLE entidades(nome);
+                    CREATE TABLE entidades(nif, nome_principal);
                     CREATE VIRTUAL TABLE entidades_fts USING fts5(nome);
-                    INSERT INTO entidades VALUES ('A');
+                    INSERT INTO entidades VALUES ('500000000', 'A');
                     INSERT INTO entidades_fts VALUES ('A');
                 """)
             candidate = dict(bundle_file=remote.BUNDLE, schema_version=11,

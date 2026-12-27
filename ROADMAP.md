@@ -217,6 +217,14 @@
 - [x] Definir mínimos por entidade para novos avisos e preservar o histórico completo.
 - [x] Exportar o resumo filtrado em CSV e HTML e testar os dois modos em Chrome.
 
+## v0.15.1 — Qualidade dos nomes e do CAE
+
+- [x] Reparar entidades HTML e acentos corrompidos na importação.
+- [x] Substituir nomes cortados na origem quando outro registo do mesmo NIF o confirma.
+- [x] Identificar o CAE como indicação do PRR, depois de comparar uma amostra com o INE.
+- [x] Verificar a codificação dos nomes antes de publicar cada base.
+- [x] Terminar sem erro interno quando o leitor fecha o pipe.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.

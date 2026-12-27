@@ -932,7 +932,7 @@ fn write_md_benchmark(out: &mut String, bm: &BpstatBenchmarkInfo) {
     let nat = bm.media_nacional_snf.as_ref();
     let _ = writeln!(
         out,
-        "### Benchmark do Setor (Banco de Portugal · BPstat {} · CAE `{}` → {})\n",
+        "### Benchmark do Setor (Banco de Portugal · BPstat {} · CAE `{}` do PRR → {})\n",
         bm.ano,
         escape_md_cell(&bm.cae_entidade),
         escape_md_cell(&bm.setor_nome),
@@ -2888,7 +2888,7 @@ fn write_html_benchmark(out: &mut String, bm: &BpstatBenchmarkInfo) {
     let nat = bm.media_nacional_snf.as_ref();
     let _ = writeln!(
         out,
-        "<h3>Benchmark do Setor (Banco de Portugal · BPstat {} · CAE {} — {})</h3>",
+        "<h3>Benchmark do Setor (Banco de Portugal · BPstat {} · CAE {} do PRR — {})</h3>",
         bm.ano,
         escape_html(&bm.cae_entidade),
         escape_html(&bm.setor_nome),

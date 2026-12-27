@@ -2,6 +2,17 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.15.1] — 2026-12-27
+
+Atualiza o executável e corre `nifrs update` ou `nifrs update --full` para receber os nomes corrigidos. O esquema SQLite v11 mantém-se.
+
+- A importação descodifica entidades HTML (`&amp;`) e acentos corrompidos (`MecÃ¢nica`) nos nomes e nas descrições de contratos.
+- Quando o nome preferido está cortado na origem e outro registo do mesmo NIF o confirma, a ficha usa o nome completo. A Medtronic Portugal deixa de aparecer como «ortugal, Lda.». As marcas e os nomes anteriores ficam como estavam.
+- A ficha e o benchmark setorial indicam que o CAE vem do PRR e [pode diferir da atividade principal](README.md#cae-ine-e-sicae) registada no INE.
+- Fechar o pipe antes do fim, por exemplo com `nifrs status | head -1`, deixa de provocar um erro interno. O processo termina com o código 141.
+- `nifrs watch` não trata a correção de um nome como uma novidade.
+- A [publicação das bases](docs/automacao.md#validações-e-recuperação) avisa quando há nomes mal codificados e fica suspensa acima de 100.
+
 ## [0.15.0] — 2026-12-27
 
 - O [painel privado](docs/acompanhamento.md#histórico-privado-na-web) de `nifrs serve --watch` apresenta gráficos por data de deteção e fonte. Os filtros de entidade, período, fonte, tipo e montante aplicam-se ao histórico completo, com detalhe em páginas de 200 alterações.

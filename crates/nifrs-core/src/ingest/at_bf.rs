@@ -762,7 +762,7 @@ fn process_data_row(
     }
 
     if inserted_any {
-        let cleaned_name = clean_entity_name(&repair_cp1252_utf8_mojibake(raw_name));
+        let cleaned_name = clean_entity_name(raw_name);
         entity_cache.upsert_clean(&nif, kind, &cleaned_name, "at_beneficios_fiscais", 35)?;
     }
 
@@ -829,66 +829,6 @@ fn collapse_ws(raw: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// Repara mojibake UTF-8→Windows-1252 presente em algumas folhas da AT
-/// (ex.: `"AGÃŠNCIA ... INOVAÇÃƒO"` → `"AGÊNCIA ... INOVAÇÃO"`, `"MUNICIPIO DE BAIÃƒO"` → `"MUNICIPIO DE BAIÃO"`).
-fn repair_cp1252_utf8_mojibake(s: &str) -> String {
-    if !s.contains('Ã') {
-        return s.to_string();
-    }
-    let chars: Vec<char> = s.chars().collect();
-    let mut out = String::with_capacity(s.len());
-    let mut i = 0;
-    while i < chars.len() {
-        if chars[i] == 'Ã'
-            && i + 1 < chars.len()
-            && let Some(b2) = cp1252_continuation_byte(chars[i + 1])
-            && let Ok(decoded) = std::str::from_utf8(&[0xC3, b2])
-        {
-            out.push_str(decoded);
-            i += 2;
-            continue;
-        }
-        out.push(chars[i]);
-        i += 1;
-    }
-    out
-}
-
-/// Mapeia caracteres Unicode cuja codificação em Windows-1252 corresponde a um byte de continuação UTF-8 (`0x80..=0xBF`).
-fn cp1252_continuation_byte(ch: char) -> Option<u8> {
-    match ch {
-        '\u{20AC}' => Some(0x80),
-        '\u{201A}' => Some(0x82),
-        '\u{0192}' => Some(0x83),
-        '\u{201E}' => Some(0x84),
-        '\u{2026}' => Some(0x85),
-        '\u{2020}' => Some(0x86),
-        '\u{2021}' => Some(0x87),
-        '\u{02C6}' => Some(0x88),
-        '\u{2030}' => Some(0x89),
-        '\u{0160}' => Some(0x8A),
-        '\u{2039}' => Some(0x8B),
-        '\u{0152}' => Some(0x8C),
-        '\u{017D}' => Some(0x8E),
-        '\u{2018}' => Some(0x91),
-        '\u{2019}' => Some(0x92),
-        '\u{201C}' => Some(0x93),
-        '\u{201D}' => Some(0x94),
-        '\u{2022}' => Some(0x95),
-        '\u{2013}' => Some(0x96),
-        '\u{2014}' => Some(0x97),
-        '\u{02DC}' => Some(0x98),
-        '\u{2122}' => Some(0x99),
-        '\u{0161}' => Some(0x9A),
-        '\u{203A}' => Some(0x9B),
-        '\u{0153}' => Some(0x9C),
-        '\u{017E}' => Some(0x9E),
-        '\u{0178}' => Some(0x9F),
-        '\u{0080}'..='\u{00BF}' => Some(ch as u8),
-        _ => None,
-    }
 }
 
 /// Uniformiza pequenas variações de capitalização e gralhas oficiais nas categorias da AT.
@@ -1058,24 +998,6 @@ mod tests {
         assert_eq!(parse_col_index("Z10"), Some(25));
         assert_eq!(parse_col_index("AA5"), Some(26));
         assert_eq!(parse_col_index("DD3"), Some(107));
-    }
-
-    #[test]
-    fn repairs_cp1252_utf8_mojibake_without_touching_valid_portuguese() {
-        assert_eq!(
-            repair_cp1252_utf8_mojibake(
-                "IAPMEI - AGÃŠNCIA PARA A COMPETITIVIDADE E INOVAÇÃƒO, I.P."
-            ),
-            "IAPMEI - AGÊNCIA PARA A COMPETITIVIDADE E INOVAÇÃO, I.P."
-        );
-        assert_eq!(
-            repair_cp1252_utf8_mojibake("MUNICIPIO DE GUIMARÃƒES"),
-            "MUNICIPIO DE GUIMARÃES"
-        );
-        assert_eq!(
-            repair_cp1252_utf8_mojibake("INOVAÇÃO E GESTÃO DE MÃOS DADAS"),
-            "INOVAÇÃO E GESTÃO DE MÃOS DADAS"
-        );
     }
 
     #[test]

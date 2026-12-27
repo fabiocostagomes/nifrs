@@ -1,3 +1,13 @@
+// Definidas antes dos módulos para substituírem as macros da biblioteca padrão,
+// que entram em pânico quando o leitor fecha o pipe (por exemplo, com `head`).
+macro_rules! print {
+    ($($arg:tt)*) => { crate::emit(format_args!($($arg)*), "") };
+}
+macro_rules! println {
+    () => { crate::emit(format_args!(""), "\n") };
+    ($($arg:tt)*) => { crate::emit(format_args!($($arg)*), "\n") };
+}
+
 mod format;
 mod mcp;
 mod serve;
@@ -5,7 +15,7 @@ mod tui;
 mod watch;
 
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -282,6 +292,20 @@ enum Commands {
         #[arg(long)]
         watch_edit: bool,
     },
+}
+
+fn emit(args: std::fmt::Arguments<'_>, end: &str) {
+    let mut out = io::stdout().lock();
+    if let Err(e) = out
+        .write_fmt(args)
+        .and_then(|()| out.write_all(end.as_bytes()))
+    {
+        if e.kind() == io::ErrorKind::BrokenPipe {
+            // Mesmo código que um programa Unix terminado por SIGPIPE.
+            std::process::exit(141);
+        }
+        panic!("Falha ao escrever no stdout: {e}");
+    }
 }
 
 fn main() -> ExitCode {

@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.15.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.15.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Preparar os indicadores públicos
 
@@ -56,6 +56,8 @@ O ensaio consulta a publicação e pode atualizar a cache. Para testar toda a co
 ## Validações e recuperação
 
 O script confirma os tamanhos e SHA-256 da base e do pacote, executa `PRAGMA quick_check` e verifica os metadados, os resumos BASE e as contagens de entidades e do índice FTS5. Recusa uma base vazia ou recursos repetidos. Uma descida nas contagens gera aviso. A ausência de uma fonte anterior ou uma queda superior a 10% nas entidades, linhas lidas ou linhas mantidas por recurso suspende a publicação. A mesma regra vale para o número de NIF elegíveis e com correspondência em cada extrato público. Usa `ALLOW_COVERAGE_LOSS=true` apenas após confirmar uma redução intencional na comparação dos manifestos. Esta opção mantém as verificações de integridade e o controlo independente da cache na preparação dos extratos.
+
+O publicador procura também nomes principais com entidades HTML ou acentos corrompidos. Um único caso gera aviso. Mais de 100 suspendem a publicação, porque indicam uma mudança na origem que a importação ainda não sabe reparar. Usa `ALLOW_BAD_NAMES=true` apenas depois de conferires os exemplos do aviso.
 
 Os avisos de antiguidade são informativos. O limite é de 90 dias para o BASE corrente, PRR, PT2030, GLEIF LEI, ACSS, CORDIS e TED e de 450 dias para INE, BPstat, DGAL, Startup e GLEIF ELF. Para séries anuais, verifica-se a última edição depois de 90 dias do fim do ano no BASE ou 365 dias nas restantes séries.
 

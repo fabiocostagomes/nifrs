@@ -36,3 +36,9 @@ O JSON de `changes` conserva os campos anteriores e acrescenta `kind`. Os tipos 
 A base principal mantém o esquema v11 e o histórico local mantém a versão 1. Ao guardar um mínimo, o nifrs cria no histórico uma tabela opcional e um gatilho SQLite que filtra a entrada de novos avisos na fila. A v0.14.1 pode continuar a usar o histórico. Para voltar a incluir todas as alterações nos avisos, guarda zero antes de recuares de versão.
 
 Os filtros e os resumos CSV e HTML pertencem ao painel local. Mantêm-se os formatos JSON da CLI, da API pública e do MCP. O modo `--watch` continua só de leitura. As operações de escrita exigem `--watch-edit`, a chave da sessão e a origem local respetiva.
+
+## Nomes e CAE na v0.15.1
+
+Os formatos JSON mantêm-se. O valor de `nome_principal` muda nas entidades com nomes mal codificados ou cortados na origem. Usa o NIF como chave e evita comparar nomes entre edições. O CAE vem do PRR e pode diferir da atividade principal registada no INE.
+
+A CLI termina com o código 141 quando o leitor fecha o pipe antes do fim da resposta.

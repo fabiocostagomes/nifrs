@@ -1493,7 +1493,7 @@
         ["Margem líquida", s.margem_liquida_pct, nat?.margem_liquida_pct]
       ].filter(([, sv]) => sv != null);
 
-      let out = `<h3>Benchmark do Setor (Banco de Portugal · BPstat ${esc(bm.ano)})</h3>`;
+      let out = `<h3>Benchmark do Setor (Banco de Portugal · BPstat ${esc(bm.ano)} · CAE do PRR)</h3>`;
       const metaCards = [
         { label: `Setor BdP · CAE ${bm.cae_entidade}`, value: bm.setor_nome, wrapVal: true, wide: true, tone: "blue",
           sub: s.num_empresas != null ? `${intNum(s.num_empresas)} empresas no setor` : "" },
@@ -1816,6 +1816,7 @@
         addRow(0, "Município · DGAL", state.live ? `<button class="link-btn" data-search="freguesias:${esc(p.nif)}">Ver freguesias do concelho</button>` : "Freguesias do concelho", "—", ctx.total_freguesias, "—");
       }
       const notes = [
+        ctx?.caes_prr?.length === 1 && "CAE indicado no PRR · pode diferir da atividade principal registada no INE",
         ctx?.caes_prr?.length > 1 && "CAE divergentes no PRR · " + ctx.caes_prr.join(", "),
         ctx?.caes_operacoes_pt2030?.length && "CAE das operações PT2030 · " + ctx.caes_operacoes_pt2030.join(", "),
         ctx?.regioes_base?.length && "Regiões NUTS do BASE · " + ctx.regioes_base.join(", "),

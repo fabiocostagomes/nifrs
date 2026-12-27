@@ -660,7 +660,11 @@ fn observe(
             if previous.as_deref() == Some(&current) {
                 continue;
             }
-            if notify && !baseline && !only_new_roles(source, previous.as_deref(), &current)? {
+            if notify
+                && !baseline
+                && !only_new_roles(source, previous.as_deref(), &current)?
+                && !only_name_repair(source, previous.as_deref(), &current)?
+            {
                 event.execute(params![id, source, key, now, stamp, previous, current])?;
                 count += 1;
             }
@@ -685,6 +689,21 @@ fn only_new_roles(source: &str, previous: Option<&str>, current: &str) -> Result
         fields.remove("adjudicante");
     }
     Ok(value == serde_json::from_str::<Value>(previous)?)
+}
+
+// Corrigir um nome mal lido na origem não é uma novidade sobre a entidade.
+fn only_name_repair(source: &str, previous: Option<&str>, current: &str) -> Result<bool> {
+    let Some(previous) = previous.filter(|_| source == "entidade") else {
+        return Ok(false);
+    };
+    let mut old: Value = serde_json::from_str(previous)?;
+    let new: Value = serde_json::from_str(current)?;
+    let repaired = match (old[0]["nome"].as_str(), new[0]["nome"].as_str()) {
+        (Some(a), Some(b)) => crate::texto::is_name_repair(a, b),
+        _ => false,
+    };
+    old[0]["nome"] = new[0]["nome"].clone();
+    Ok(repaired && old == new)
 }
 
 const INDICATORS: &[(&str, &str)] = &[
@@ -760,6 +779,22 @@ mod tests {
             INSERT INTO meta VALUES('built_at','2026-01-01T10:00:00Z');
         ").unwrap();
         Database::from_connection(conn, ":memory:".into()).unwrap()
+    }
+    #[test]
+    fn repaired_names_are_not_news() {
+        let row = |nome: &str, cae: &str| {
+            serde_json::json!([{"nome": nome, "cae": cae, "sede": null, "pme": null}]).to_string()
+        };
+        let check =
+            |old: String, new: String| only_name_repair("entidade", Some(&old), &new).unwrap();
+        assert!(check(row("A &amp; B", "1"), row("A & B", "1")));
+        assert!(check(
+            row("ortugal, Lda.", "1"),
+            row("Medtronic Portugal, Lda.", "1")
+        ));
+        assert!(!check(row("A &amp; B", "1"), row("A & B", "2")));
+        assert!(!check(row("A", "1"), row("B", "1")));
+        assert!(!only_name_repair("base", Some("[]"), "[]").unwrap());
     }
     #[test]
     fn history_only_starts_after_opt_in_and_is_idempotent() {

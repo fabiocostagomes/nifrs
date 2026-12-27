@@ -56,7 +56,7 @@ Na interface web local e na TUI, pesquisa por `cpv:material médico`, `cae:62` o
 
 `nifrs sector 62` e `nifrs sector 62010` mostram também as estatísticas anuais para Portugal no Sistema de Contas Integradas das Empresas do INE (CAE Rev. 3, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Os indicadores são [empresas](https://dados.gov.pt/pt/datasets/empresas-n-o-4/), [pessoal ao serviço](https://dados.gov.pt/pt/datasets/pessoal-ao-servico-n-o-das-empresas-11), [volume de negócios](https://dados.gov.pt/pt/datasets/volume-de-negocios-eur-das-empresas-5/) e [valor acrescentado bruto](https://dados.gov.pt/pt/datasets/valor-acrescentado-bruto-eur-das-empresas-4/). O nifrs usa o total publicado para o nível exato pesquisado, de dois a cinco dígitos. Valores confidenciais ou em falta ficam sem valor numérico. Os totais anuais em `ine_portugal` são independentes da contagem de fichas locais e ficam disponíveis offline após a construção.
 
-A pesquisa local por CAE e os agregados setoriais usam o código indicado no PRR quando é unívoco. O PRR não identifica a revisão. Os códigos divergentes e os CAE de operações PT2030 ficam em `contexto.caes_prr` e `contexto.caes_operacoes_pt2030`. A cobertura da base é parcial.
+A pesquisa local por CAE e os agregados setoriais usam o código indicado no PRR quando é unívoco. O PRR não identifica a revisão. O código pode também diferir da atividade principal registada no INE. Numa amostra de 36 fichas (24 aleatórias e os 12 maiores fornecedores), em 27 de dezembro de 2026, 8 tinham no INE uma atividade claramente diferente. Confirma cada caso com a consulta por NIF antes de tirar conclusões sobre o setor ou o respetivo benchmark. Os códigos divergentes e os CAE de operações PT2030 ficam em `contexto.caes_prr` e `contexto.caes_operacoes_pt2030`. A cobertura da base é parcial.
 
 - **Por NIF**, `nifrs 506811913 --ine-cae` ou «Mais ações → Consultar CAE no INE» enviam o NIF coletivo ao [WebInq](https://webinq.ine.pt/caeConsulta). A resposta inclui o nome, um CAE Rev. 4 e a designação quando publicada. Para confirmação oficial, o INE remete para o [SICAE](https://www.sicae.pt/consulta.aspx). A ligação abre uma consulta manual. O nifrs não importa CAE secundários.
 - **Por código**, `nifrs sector 62010 --ine-revisao 3` consulta o [conversor do INE](https://webinq.ine.pt/cae?ver=3&cae=62010). Aceita cinco dígitos e a revisão de origem 3 ou 4. A designação e todas as correspondências aparecem separadas dos agregados locais. Em «Setores & Concelhos», escolhe a revisão depois de pesquisar o código completo.
@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.15.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 e o histórico anterior continuam a funcionar. Para experimentar o novo [painel de acompanhamento](docs/acompanhamento.md#histórico-privado-na-web), corre `nifrs serve --watch` e abre a ligação privada do terminal.
+**Atualização para a v0.15.1** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Depois corre `nifrs update` ou `nifrs update --full` para receber os nomes corrigidos. O esquema v11 e o histórico anterior continuam a funcionar.
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash

@@ -1196,7 +1196,7 @@ fn print_bpstat_benchmark(pal: &Palette, bm: &BpstatBenchmarkInfo) {
     };
     println!(
         "  • {} (BPstat {} · CAE {} → {}):",
-        pal.bold("Benchmark do Setor (Banco de Portugal)"),
+        pal.bold("Benchmark do Setor (Banco de Portugal · CAE do PRR)"),
         bm.ano,
         bm.cae_entidade,
         clean(&bm.setor_nome)

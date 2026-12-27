@@ -1941,7 +1941,7 @@ fn push_benchmark_lines(lines: &mut Vec<Line<'static>>, bm: &BpstatBenchmarkInfo
     let s = &bm.setor;
     let nat = bm.media_nacional_snf.as_ref();
     lines.push(section_header(
-        "Benchmark do Setor (Banco de Portugal · BPstat vs. Média SNF)",
+        "Benchmark do Setor (Banco de Portugal · CAE do PRR vs. Média SNF)",
     ));
     lines.push(Line::from(format!(
         "  {} (CAE {} · ano {} · {} empresas · VN médio: {})",

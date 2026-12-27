@@ -12,6 +12,7 @@ pub mod paths;
 pub mod query;
 pub mod report;
 pub mod schema;
+mod texto;
 pub mod vies;
 
 /// Versão atual da crate `nifrs-core`.

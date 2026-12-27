@@ -50,9 +50,9 @@ class RecoveryTests(unittest.TestCase):
                 CREATE TABLE meta(key, value);
                 INSERT INTO meta VALUES
                   ('schema_version','11'), ('inputs_sha256','abc'), ('base_resumo_ready','1');
-                CREATE TABLE entidades(nome);
+                CREATE TABLE entidades(nif, nome_principal);
                 CREATE VIRTUAL TABLE entidades_fts USING fts5(nome);
-                INSERT INTO entidades VALUES ('A');
+                INSERT INTO entidades VALUES ('500000000', 'A');
                 INSERT INTO entidades_fts VALUES ('A');
             """)
         folder = self.work / "bundle"

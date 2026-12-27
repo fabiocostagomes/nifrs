@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -19,6 +20,7 @@ from refresh_indicators import refresh
 from snapshot_release import BUNDLE, MANIFEST, assets, previous_manifest, publish, release, save_record, sha256, verify
 
 BIN = "target/release/nifrs"
+MAX_BAD_NAMES = 100
 YEARS = ("BASE", "IGF", "BF", "EU_FTS", "CONSIGNACAO")
 
 
@@ -103,6 +105,27 @@ def check_coverage(previous, candidate):
             raise RuntimeError("Publicação suspensa por perda de cobertura")
 
 
+def encoded(name):
+    """Reconhece entidades HTML e acentos UTF-8 lidos como Windows-1252."""
+    if re.search(r"&(#\d+|#[xX][0-9a-fA-F]+|amp|quot|apos|lt|gt|nbsp);", name):
+        return True
+    try:
+        return name.encode("cp1252").decode("utf-8") != name
+    except UnicodeError:
+        return False
+
+
+def check_names(conn):
+    rows = conn.execute("SELECT nif,nome_principal FROM entidades WHERE nome_principal LIKE '%&%;%' "
+                        "OR nome_principal GLOB '*[ÃÂâ]*'")
+    bad = [f"{nif} {name}" for nif, name in rows if encoded(name)]
+    if not bad:
+        return
+    warn(f"{len(bad)} nomes principais com texto mal codificado, por exemplo {'; '.join(bad[:3])}")
+    if len(bad) > MAX_BAD_NAMES and not enabled("ALLOW_BAD_NAMES"):
+        raise RuntimeError("Publicação suspensa por nomes mal codificados")
+
+
 def validate(db, folder, candidate):
     if candidate["bundle_file"] != BUNDLE:
         raise RuntimeError("Nome do pacote inesperado")
@@ -121,6 +144,7 @@ def validate(db, folder, candidate):
             count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             if count != candidate["total_entities"]:
                 raise RuntimeError(f"Contagem inválida em {table}")
+        check_names(conn)
     return {MANIFEST: sha256(folder / MANIFEST), BUNDLE: candidate["zst_sha256"]}
 
 

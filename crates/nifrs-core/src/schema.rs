@@ -770,7 +770,11 @@ pub fn finalize_canonical_and_fts(conn: &Connection) -> Result<usize> {
         CREATE UNIQUE INDEX idx_tmp_best_name ON tmp_best_name(nif);
         UPDATE entidades SET nome_principal = b.nome FROM tmp_best_name b WHERE b.nif = entidades.nif;
         DROP TABLE temp.tmp_best_name;
-
+        "#,
+    )?;
+    replace_cut_names(conn)?;
+    conn.execute_batch(
+        r#"
         -- Reconstrói índice FTS5 de pesquisa por nome em passagem agrupada única
         DELETE FROM entidades_fts;
         WITH distinct_alts AS (
@@ -874,6 +878,35 @@ pub fn compact_database(conn: &Connection) -> Result<()> {
         VACUUM;
         "#,
     )?;
+    Ok(())
+}
+
+/// Troca um nome principal cortado na origem por outro registo do mesmo NIF.
+fn replace_cut_names(conn: &Connection) -> Result<()> {
+    let mut entities = conn.prepare("SELECT nif, nome_principal FROM entidades")?;
+    let mut names = conn.prepare(
+        "SELECT nome FROM entidade_nomes WHERE nif=?1 GROUP BY nome
+         ORDER BY MIN(prioridade), length(nome) DESC, nome",
+    )?;
+    let mut replacements = Vec::new();
+    let mut rows = entities.query([])?;
+    while let Some(row) = rows.next()? {
+        if !crate::texto::may_be_cut(row.get_ref(1)?.as_str().unwrap_or("")) {
+            continue;
+        }
+        let nif: String = row.get(0)?;
+        let list = names
+            .query_map([&nif], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        if let Some(name) = crate::texto::uncut_name(&list) {
+            replacements.push((nif, name.to_owned()));
+        }
+    }
+    drop(rows);
+    let mut update = conn.prepare("UPDATE entidades SET nome_principal=?2 WHERE nif=?1")?;
+    for (nif, name) in replacements {
+        update.execute([nif, name])?;
+    }
     Ok(())
 }
 
@@ -995,5 +1028,39 @@ mod tests {
             .unwrap();
         assert_eq!(resumo_rows, 0);
         let _ = conn.execute_batch("COMMIT;");
+    }
+
+    #[test]
+    fn finalize_replaces_names_cut_at_the_source() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO entidades (nif,kind,nome_principal) VALUES
+                ('504223933','pessoa_coletiva','ortugal, Lda.'),
+                ('509845479','pessoa_coletiva','engwork');
+             INSERT INTO entidade_nomes VALUES
+                ('504223933','ortugal, Lda.','base_entidades',15),
+                ('504223933','MEDTRONIC PORTUGAL, UNIPESSOAL, LDA','prr',20),
+                ('504223933','Medtronic Portugal, Lda.','base_contratos',45),
+                ('509845479','engwork','base_entidades',15),
+                ('509845479','ARLENGWORK, LDA','base_contratos',45);",
+        )
+        .unwrap();
+        finalize_canonical_and_fts(&conn).unwrap();
+        let name = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        for table in ["entidades", "entidades_fts"] {
+            assert_eq!(
+                name(&format!(
+                    "SELECT nome_principal FROM {table} WHERE nif='504223933'"
+                )),
+                "MEDTRONIC PORTUGAL, UNIPESSOAL, LDA"
+            );
+            assert_eq!(
+                name(&format!(
+                    "SELECT nome_principal FROM {table} WHERE nif='509845479'"
+                )),
+                "engwork"
+            );
+        }
     }
 }

@@ -216,7 +216,9 @@ fn has_cp1252_control_chars(raw: &str) -> bool {
 }
 
 /// Limpa espaços extra e prefixos numéricos de lotes do Portal BASE (ex.: `"1 - MEO - ..."` -> `"MEO - ..."`).
+/// Descodifica também entidades HTML e acentos corrompidos na origem.
 pub fn clean_entity_name(raw: &str) -> String {
+    let raw = crate::texto::repair_text(raw);
     let mut collapsed = String::with_capacity(raw.len());
     let mut pending_space = false;
 
