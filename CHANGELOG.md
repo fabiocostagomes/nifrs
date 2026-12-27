@@ -2,14 +2,22 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
-## Em desenvolvimento
+## [0.10.0] — 2026-12-27
+
+### Pesquisa por CAE e dados do INE
+
+- `nifrs sector 62010` apresenta os totais anuais de empresas, pessoal ao serviço, volume de negócios e valor acrescentado bruto em Portugal (CAE Rev. 3). Os valores confidenciais ficam assinalados e as contagens locais aparecem em separado.
+- `nifrs 506811913 --ine-cae` consulta o CAE Rev. 4 de uma entidade no WebInq. `nifrs sector 62010 --ine-revisao 3` consulta as correspondências entre revisões. Estas consultas são opcionais, requerem Internet e preservam a base local. A ficha inclui uma ligação ao SICAE.
+
+### Contratação pública e fichas de entidades
 
 - O esquema v10 indexa todas as categorias CPV dos contratos e os convites do BASE por procedimento. A análise identifica os compradores e evita duplicações por lote.
 - A ficha inclui a designação jurídica portuguesa e a data de criação disponíveis na GLEIF, além dos vínculos entre freguesias e municípios publicados pela DGAL.
-- A análise por CAE apresenta os totais anuais do INE para Portugal na revisão 3, com os dados confidenciais assinalados e as contagens locais separadas.
-- As consultas opcionais ao WebInq permitem verificar o CAE Rev. 4 de uma entidade e obter as correspondências de um código entre as revisões 3 e 4. A ficha inclui a ligação ao SICAE.
 - A consolidação mantém separados os CAE de operações PT2030 e os CAE divergentes do PRR. As sedes deixam de ser inferidas de regiões, localidades e locais de execução. Os filtros PME exigem uma indicação explícita e coerente no último ano com dados.
-- As bases anteriores continuam legíveis. As correções à consolidação e os novos índices requerem uma base reconstruída.
+
+### Atualização
+
+As bases anteriores continuam legíveis. Depois de atualizar o executável, usa `nifrs update` para obter a base compacta ou `nifrs update --full` para manter o histórico completo do BASE. As duas variantes já incluem os novos índices, as correções e as séries do INE.
 
 ## [0.9.0] — 2026-12-26
 

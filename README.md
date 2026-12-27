@@ -73,6 +73,8 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
+**Atualização para a v0.10.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. Para obter os indicadores do INE e os novos índices, atualiza também a base com `nifrs update` ou, se usas o histórico completo do BASE, `nifrs update --full`.
+
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
 brew install fabiocostagomes/tap/nifrs

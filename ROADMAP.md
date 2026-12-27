@@ -136,6 +136,14 @@
 
 ---
 
+## v0.10 — Indicadores do INE, contratação pública e fichas de entidades
+
+- [x] Estatísticas nacionais por CAE Rev. 3 disponíveis offline, consulta opcional do CAE Rev. 4 por NIF e conversão de códigos entre as duas revisões.
+- [x] Pesquisa por CPV e análise dos convites por procedimento do Portal BASE.
+- [x] Formas jurídicas e datas de criação da GLEIF, ligação de freguesias a municípios e correções na atribuição de CAE, sede e estatuto PME.
+
+---
+
 ## Futuro — Publicação Externa & Automação
 
 - [x] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** repositório criado com `Formula/nifrs.rb` (`brew install fabiocostagomes/tap/nifrs`) e suporte `--push-tap` em [scripts/update-packaging-sums.sh](./scripts/update-packaging-sums.sh)
