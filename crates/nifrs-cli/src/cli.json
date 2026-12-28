@@ -39,8 +39,7 @@
       "positionals": [
         {
           "max": 1,
-          "min": 1,
-          "required": true
+          "min": 1
         }
       ]
     },

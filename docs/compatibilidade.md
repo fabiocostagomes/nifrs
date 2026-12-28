@@ -15,7 +15,7 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 | Situação | API | CLI com `--json` | MCP |
 |---|---|---|---|
 | Entidade sem registo na base | 404 e `error` | `{"found": false, "nif": "…"}`, código 0 | `{"found": false, "nif": "…"}` |
-| Aviso sem operações aprovadas | Sem rota | `{"found": false, "aviso": "…"}`, código 0 | Sem ferramenta |
+| Aviso sem operações aprovadas | 404 e `error` | `{"found": false, "aviso": "…"}`, código 0 | `{"found": false, "aviso": "…"}` |
 | NIF ou parâmetro inválido | 400 e `error` | `{"error": "…"}` em stderr, código 1 | `isError` e uma mensagem |
 | Rota ou método inexistente | 404 ou 405 e `error` | Mensagem de ajuda em stderr, código 2 | `isError` ou erro JSON-RPC |
 | Falha na consulta ao INE | 502 e `error` | Campo `erro` no resultado | `isError` e uma mensagem |
@@ -64,7 +64,7 @@ O segundo comando falha se uma resposta perder um campo, mudar de tipo ou deixar
 
 `cli.json` não inclui os limites numéricos, como os de `--days`, nem as dependências entre opções. Revê estas alterações à mão.
 
-Com Chrome e Playwright, acrescenta `--web` para testar também a rede de relações, a concentração e a comparação na interface.
+Com Chrome e Playwright, acrescenta `--web` para testar também a rede de relações, a concentração, a comparação e os avisos na interface.
 
 ## Acompanhamento na v0.14.0
 

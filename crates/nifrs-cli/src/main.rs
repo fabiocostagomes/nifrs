@@ -203,8 +203,8 @@ enum Commands {
     },
     /// Mostra o que foi aprovado num aviso do Portugal 2030 ou do PRR ou pesquisa avisos por texto
     Aviso {
-        /// Código (ex.: MPr-2024-2 ou 01/C05-i14.01/2025) ou texto (ex.: "inovação produtiva")
-        aviso: String,
+        /// Código (ex.: MPr-2024-2 ou 01/C05-i14.01/2025) ou texto (ex.: "inovação produtiva"). Por omissão, lista os avisos mais recentes
+        aviso: Option<String>,
         /// Número máximo de entidades do aviso ou de avisos encontrados
         #[arg(long, default_value_t = 10)]
         limit: usize,
@@ -385,7 +385,9 @@ fn main() -> ExitCode {
         ),
         Some(Commands::Indicators { nif }) => cmd_indicators(&db_path, &nif, cli.json),
         Some(Commands::Market { nif, cpv }) => cmd_market(&db_path, &nif, cpv.as_deref(), cli.json),
-        Some(Commands::Aviso { aviso, limit }) => cmd_aviso(&db_path, &aviso, limit, cli.json),
+        Some(Commands::Aviso { aviso, limit }) => {
+            cmd_aviso(&db_path, aviso.as_deref(), limit, cli.json)
+        }
         Some(Commands::Watch { action }) => watch::run(&db_path, action, cli.json),
         Some(Commands::Changes { nif, days, limit }) => {
             watch::changes(&db_path, nif.as_deref(), days, limit as usize, cli.json)
@@ -995,17 +997,17 @@ fn cmd_market(
 
 fn cmd_aviso(
     path: &Path,
-    text: &str,
+    text: Option<&str>,
     limit: usize,
     as_json: bool,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(path)?;
-    let Some(code) = normalizar_aviso(text) else {
+    let Some((text, code)) = text.and_then(|t| Some((t, normalizar_aviso(t)?))) else {
         let found = db.pesquisar_avisos(text, limit)?;
         if as_json {
             println!("{}", serde_json::to_string_pretty(&found)?);
         } else {
-            format::print_avisos(&found, text);
+            format::print_avisos(&found, text.unwrap_or_default());
         }
         return Ok(());
     };

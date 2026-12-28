@@ -176,6 +176,16 @@ fn numero_e_letra(number: &str) -> (&str, &str) {
     number.split_at(digits)
 }
 
+/// O próprio zero mantém-se, para que um código normalizado continue válido.
+fn sem_zeros(digits: &str) -> &str {
+    let rest = digits.trim_start_matches('0');
+    if rest.is_empty() && !digits.is_empty() {
+        "0"
+    } else {
+        rest
+    }
+}
+
 fn e_ano(text: &str) -> bool {
     text.len() == 4 && text.bytes().all(|b| b.is_ascii_digit())
 }
@@ -202,7 +212,7 @@ pub fn normalizar_aviso(raw: &str) -> Option<String> {
     {
         return None;
     }
-    let digits = digits.trim_start_matches('0');
+    let digits = sem_zeros(digits);
     Some(format!("{program}-{year}-{digits}{letter}").to_ascii_uppercase())
 }
 
@@ -227,13 +237,13 @@ fn normalizar_prr(raw: &str) -> Option<String> {
     {
         return None;
     }
-    let number = number.trim_start_matches('0');
+    let number = sem_zeros(number);
     Some(format!("{number}/{investment}/{year}"))
 }
 
 /// Aviso no início do código de um projeto do PRR. Os investimentos
 /// contratados diretamente, como `C05-i16`, não passaram por um aviso.
-fn aviso_do_projeto(project: &str) -> Option<&str> {
+pub(super) fn aviso_do_projeto(project: &str) -> Option<&str> {
     let mut parts = project.splitn(3, '/');
     let (number, investment, rest) = (parts.next()?, parts.next()?, parts.next()?);
     let (year, _) = rest.split_once('.')?;
@@ -685,14 +695,17 @@ impl Database {
     }
 
     /// Avisos em que a fonte, o código e a designação contêm todos os termos,
-    /// do mais recente para o mais antigo.
-    pub fn pesquisar_avisos(&self, text: &str, limit: usize) -> Result<PesquisaAvisos> {
+    /// do mais recente para o mais antigo. Um código completo encontra apenas o
+    /// seu aviso. Sem texto, devolve todos.
+    pub fn pesquisar_avisos(&self, text: Option<&str>, limit: usize) -> Result<PesquisaAvisos> {
+        let code = text.and_then(normalizar_aviso);
         let terms: Vec<_> = text
+            .unwrap_or_default()
             .split_whitespace()
             .map(words)
             .filter(|t| !t.is_empty())
             .collect();
-        if terms.is_empty() {
+        if text.is_some() && terms.is_empty() {
             return Err(NifrsError::Other(
                 "Indica o código de um aviso ou parte da designação".into(),
             ));
@@ -705,11 +718,15 @@ impl Database {
                 "A base instalada não inclui os avisos do Portugal 2030 nem do PRR.".into(),
             ));
         }
-        let mut found: Vec<_> = found.into_iter().map(|a| a.resumo).collect();
-        found.retain(|a| {
-            let text = format!("{} {} {}", a.fonte.nome(), a.codigo, a.designacao);
-            contem_termos(&text, &terms)
+        found.retain(|a| match &code {
+            Some(code) => a.chave == *code,
+            None => {
+                let call = &a.resumo;
+                let text = format!("{} {} {}", call.fonte.nome(), call.codigo, call.designacao);
+                contem_termos(&text, &terms)
+            }
         });
+        let mut found: Vec<_> = found.into_iter().map(|a| a.resumo).collect();
         found.sort_by(|a, b| {
             let year = |x: &AvisoResumo| ordem(&x.codigo).0;
             year(b)
@@ -961,7 +978,7 @@ mod tests {
         assert_eq!((report.total_operacoes, report.fundo_aprovado), (3, 60.0));
         assert_eq!((report.total_entidades, report.entidades.len()), (2, 2));
         assert!(report.avisos_relacionados.is_empty());
-        assert_eq!(db.pesquisar_avisos("2025", 9).unwrap().total, 2);
+        assert_eq!(db.pesquisar_avisos(Some("2025"), 9).unwrap().total, 2);
     }
 
     #[test]
@@ -1014,7 +1031,7 @@ mod tests {
         }
         let db = open(c);
         let codes = |text: &str, limit| {
-            let found = db.pesquisar_avisos(text, limit).unwrap();
+            let found = db.pesquisar_avisos(Some(text), limit).unwrap();
             let list: Vec<_> = found.avisos.into_iter().map(|a| a.codigo).collect();
             (found.total, list.join(" "))
         };
@@ -1030,7 +1047,14 @@ mod tests {
         assert_eq!(codes("I&D", 9), (1, "MPr-2023-7".into()));
         assert_eq!(codes("mpr-2024", 9), (1, "MPr-2024-2".into()));
         assert_eq!(codes("produtiva social", 9), (0, String::new()));
-        assert!(db.pesquisar_avisos(" – ", 9).is_err());
+        assert!(db.pesquisar_avisos(Some(" – "), 9).is_err());
+        // Um código completo encontra só o seu aviso.
+        assert_eq!(codes("mpr-2024-02", 9), (1, "MPr-2024-2".into()));
+        assert_eq!(codes("MPr-2024-9", 9), (0, String::new()));
+        // Sem texto, a lista começa no ano mais recente.
+        let recent = db.pesquisar_avisos(None, 2).unwrap();
+        assert_eq!((recent.total, recent.avisos.len()), (4, 2));
+        assert_eq!(recent.avisos[0].codigo, "ALT2030-2025-3");
     }
 
     #[test]
@@ -1040,6 +1064,8 @@ mod tests {
             (" pacs–2025–04", Some("PACS-2025-4")),
             ("COMPETE2030-2023-10", Some("COMPETE2030-2023-10")),
             ("mpr-2026-02A", Some("MPR-2026-2A")),
+            ("MPr-2024-00", Some("MPR-2024-0")),
+            ("0/C05-i14/2025", Some("0/C05-I14/2025")),
             ("MPr-2026-2ab", None),
             ("MPr-2026-2é", None),
             ("MPr-2024", None),
@@ -1062,6 +1088,9 @@ mod tests {
             ("serviços/obras", None),
         ] {
             assert_eq!(normalizar_aviso(raw).as_deref(), expected, "{raw}");
+            if let Some(code) = expected {
+                assert_eq!(normalizar_aviso(code).as_deref(), expected, "{code}");
+            }
         }
         // Um código com zeros na base continua a ser encontrado.
         let c = base();
@@ -1084,7 +1113,7 @@ mod tests {
         for text in [
             db.aviso("MPr-2024-2", 5).unwrap_err().to_string(),
             db.aviso("01/C05-i14.01/2025", 5).unwrap_err().to_string(),
-            db.pesquisar_avisos("x", 5).unwrap_err().to_string(),
+            db.pesquisar_avisos(Some("x"), 5).unwrap_err().to_string(),
         ] {
             assert!(text.contains("não inclui"), "{text}");
         }
@@ -1096,7 +1125,7 @@ mod tests {
         // Basta uma das fontes para pesquisar.
         let c = base();
         projeto(&c, "01/C02-i01/2021.P1", 10.0, None, &[]);
-        assert_eq!(open(c).pesquisar_avisos("2021", 5).unwrap().total, 1);
+        assert_eq!(open(c).pesquisar_avisos(Some("2021"), 5).unwrap().total, 1);
     }
 
     /// Projeto do PRR com um intermediário e os beneficiários finais indicados.
@@ -1210,13 +1239,39 @@ mod tests {
         );
 
         // A pesquisa junta as fontes e usa o nome do investimento.
-        let found = db.pesquisar_avisos("prr competitividade", 9).unwrap();
+        let found = db.pesquisar_avisos(Some("prr competitividade"), 9).unwrap();
         assert_eq!(found.total, 3);
         assert_eq!(found.avisos[0].codigo, "05/C05-i14.01/2026");
-        assert_eq!(db.pesquisar_avisos("C05-i14", 9).unwrap().total, 4);
+        assert_eq!(db.pesquisar_avisos(Some("C05-i14"), 9).unwrap().total, 4);
+        let one = db.pesquisar_avisos(Some("Aviso N.º 01/C05-i14-01/2025"), 9);
+        assert_eq!(one.unwrap().avisos[0].codigo, call);
         assert!(db.aviso("02/C05-i14.01/2025", 9).unwrap().is_none());
         assert!(db.aviso("MPr-2024-2", 9).is_err());
         let text = serde_json::to_string(&db.aviso(call, 9).unwrap()).unwrap();
         assert!(!text.contains("Fulano") && !text.contains(".P1"), "{text}");
+    }
+
+    #[test]
+    fn entity_projects_name_their_call() {
+        let c = base();
+        let call = ("MPr-2024-2", "SICE");
+        operacao(&c, "1", call, 20.0, None, "62010", &[(A, 20.0)]);
+        operacao(&c, "2", ("", ""), 10.0, None, "62010", &[(A, 10.0)]);
+        projeto(&c, "01/C05-i14/2025.P1", 9.0, None, &[(A, 9.0, "0")]);
+        projeto(&c, "C05-i16.P2", 5.0, None, &[(A, 5.0, "0")]);
+        // Sem o projeto na base, o aviso não teria nada para mostrar.
+        c.execute(
+            "INSERT INTO prr_entidades(cd_projeto,nif,papel_entidade,valor_contratado)
+             VALUES('02/C05-i14/2025.P3',?1,'Beneficiário Final',1)",
+            [A],
+        )
+        .unwrap();
+        let profile = open(c).lookup_nif(A, 9).unwrap().unwrap();
+        let operations = profile.pt2030.operacoes.iter();
+        let codes: Vec<_> = operations.map(|o| o.aviso_codigo.as_deref()).collect();
+        assert_eq!(codes, [Some("MPr-2024-2"), None]);
+        let projects = profile.prr.projetos.iter();
+        let codes: Vec<_> = projects.map(|p| p.aviso_codigo.as_deref()).collect();
+        assert_eq!(codes, [Some("01/C05-i14/2025"), None, None]);
     }
 }

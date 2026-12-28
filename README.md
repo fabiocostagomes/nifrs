@@ -131,9 +131,10 @@ O comando mostra a concentração por ano e compara a entidade com outras de val
 nifrs aviso MPr-2024-2
 nifrs aviso 01/C05-i14.01/2025
 nifrs aviso "inovação produtiva"
+nifrs aviso
 ```
 
-O comando mostra as operações aprovadas num aviso, com o fundo habitual por projeto, as notas, as atividades, a parte já paga e as entidades com mais apoio. Com texto, procura avisos pela designação. No PRR, a designação é a do investimento, porque a fonte não publica o nome do aviso. Não indica que avisos estão abertos. O [guia dos avisos](https://github.com/fabiocostagomes/nifrs/blob/main/docs/avisos.md) explica as limitações.
+O comando mostra as operações aprovadas num aviso, com o fundo habitual por projeto, as notas, as atividades, a parte já paga e as entidades com mais apoio. Com texto, procura avisos pela designação. Sem argumentos, lista os mais recentes. No PRR, a designação é a do investimento, porque a fonte não publica o nome do aviso. Não indica que avisos estão abertos. Os mesmos dados estão na API, no MCP e no separador **Avisos** da interface Web. O [guia dos avisos](https://github.com/fabiocostagomes/nifrs/blob/main/docs/avisos.md) explica as limitações.
 
 ## Acompanhar entidades
 
@@ -208,7 +209,7 @@ nifrs doctor --deep --json   # Inclui PRAGMA quick_check
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as 15 ferramentas `database_diagnostics`, `entity_indicators`, `entity_market`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as 16 ferramentas `database_diagnostics`, `entity_indicators`, `entity_market`, `funding_call`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
 
 ```json
 {
@@ -231,7 +232,7 @@ Por omissão, o serviço escuta em `127.0.0.1`. O [guia de compatibilidade](http
 
 Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas no navegador. Podes limpar as consultas recentes e remover cada favorito. A demonstração usa uma lista independente. O resumo mostra a evolução da cobertura entre edições. Abre «Relações, concentração e comparação» numa ficha para explorar a rede de parceiros, os contratos anuais e os prazos de assinatura. Os relatórios HTML e Markdown incluem as séries, os prazos, a concentração e a comparação do Portal BASE.
 
-- `GET /ui` — interface web minimalista 100% offline (Entidades, Rankings, Comparação e Setores & Concelhos)
+- `GET /ui` — interface web minimalista 100% offline (Entidades, Rankings, Comparação, Setores & Concelhos e Avisos)
 - `GET /health`
 - `GET /api/v1/openapi.json` — especificação OpenAPI 3.1
 - `GET /api/v1/status`
@@ -246,6 +247,7 @@ Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas n
 - `GET /api/v1/entities/{nif}/vies` *(validação IVA UE em tempo real, opt-in)*
 - `GET /api/v1/sectors?limit=20` & `GET /api/v1/sectors/{cae}?top=15`
 - `GET /api/v1/regions?limit=20` & `GET /api/v1/regions/{sede}?top=15`
+- `GET /api/v1/funding-calls?q={termo}` & `GET /api/v1/funding-calls/{codigo}?limit=10`
 - `GET /api/v1/search?q={termo}&sede={sede}&startup=true&limit=20`
 - `GET /api/v1/rankings?fonte=bf&ano=2025&imposto=IRC&limit=20`
 - `GET /api/v1/compare?nifs=500391670,504615947`

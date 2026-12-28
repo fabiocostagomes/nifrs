@@ -24,7 +24,8 @@ const WEB_FONT_LATIN_EXT: &[u8] =
 use nifrs_core::error::NifrsError;
 use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
 use nifrs_core::query::{
-    Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter, normalizar_cpv,
+    Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter, normalizar_aviso,
+    normalizar_cpv,
 };
 use nifrs_core::report::{ReportFormat, render_database_report};
 use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
@@ -188,6 +189,14 @@ enum CacheKey {
         sede: String,
         top: usize,
     },
+    FundingCalls {
+        text: Option<String>,
+        limit: usize,
+    },
+    FundingCall {
+        code: String,
+        limit: usize,
+    },
     Rankings {
         source: &'static str,
         ano: Option<i64>,
@@ -238,7 +247,7 @@ impl Drop for InflightCleanup {
 }
 
 /// Cache em memória para respostas JSON agregadas e perfis (`status`, `entities`, `analytics`,
-/// `sectors`, `regions`, `rankings`), com *singleflight* sem perda de notificações (`watch`),
+/// `sectors`, `regions`, `funding-calls`, `rankings`), com *singleflight* sem perda de notificações (`watch`),
 /// partilha de resultado/erro para pedidos concorrentes idênticos e invalidação automática quando
 /// o ficheiro SQLite muda ou expira o TTL.
 struct ResponseCache {
@@ -308,6 +317,27 @@ impl ResponseCache {
         CacheProbe::Leader { id, tx, rx }
     }
 
+    /// Retira um cálculo por que já ninguém espera. A cache fica bloqueada durante
+    /// a verificação, para que um pedido novo inicie o seu próprio cálculo.
+    fn drop_if_abandoned(
+        &self,
+        key: &CacheKey,
+        id: u64,
+        tx: &watch::Sender<Option<InflightOutcome>>,
+    ) -> bool {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let registered = guard.inflight.get(key).is_some_and(|(i, _)| *i == id);
+        // O próprio registo guarda uma cópia do recetor.
+        let abandoned = tx.receiver_count() == usize::from(registered);
+        if abandoned && registered {
+            guard.inflight.remove(key);
+        }
+        abandoned
+    }
+
     fn clear_inflight(&self, key: &CacheKey, id: u64) {
         let mut guard = self
             .inner
@@ -359,6 +389,9 @@ struct AppState {
     resp_cache: Arc<ResponseCache>,
     vies_cache: Arc<Mutex<HashMap<String, (Instant, ViesCheckResult)>>>,
     external_sem: Arc<Semaphore>,
+    /// Cada consulta de avisos lê as tabelas inteiras. As que excedem este
+    /// limite esperam, sem atrasar as fichas e as outras rotas.
+    calls_sem: Arc<Semaphore>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -397,6 +430,12 @@ struct SearchQuery {
     pme: Option<bool>,
     startup: Option<bool>,
     fonte: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FundingCallsQuery {
+    q: Option<String>,
     limit: Option<usize>,
 }
 
@@ -510,6 +549,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         )),
         vies_cache: Arc::new(Mutex::new(HashMap::new())),
         external_sem: Arc::new(Semaphore::new(3)),
+        calls_sem: Arc::new(Semaphore::new(2)),
     };
 
     Router::new()
@@ -534,6 +574,8 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/sectors/{cae}", get(sector_summary))
         .route("/api/v1/regions", get(list_regions))
         .route("/api/v1/regions/{sede}", get(region_summary))
+        .route("/api/v1/funding-calls", get(funding_calls))
+        .route("/api/v1/funding-calls/{codigo}", get(funding_call))
         .route("/api/v1/search", get(search_entities))
         .route("/api/v1/rankings", get(rankings))
         .route("/api/v1/compare", get(compare_entities))
@@ -698,6 +740,8 @@ async fn index() -> impl IntoResponse {
             "/api/v1/sectors/{cae}?top=15",
             "/api/v1/regions?limit=20",
             "/api/v1/regions/{sede}?top=15",
+            "/api/v1/funding-calls?q={termo}&limit=10",
+            "/api/v1/funding-calls/{codigo}?limit=10",
             "/api/v1/search?q={termo}&limit=20",
             "/api/v1/rankings?fonte=bf&ano=2025&limit=20",
             "/api/v1/compare?nifs={nif1},{nif2}"
@@ -752,6 +796,11 @@ where
                 let pool = Arc::clone(&state.db_pool);
                 let cache = Arc::clone(&state.resp_cache);
                 let key_owned = cache_key.clone();
+                let calls_sem = matches!(
+                    cache_key,
+                    CacheKey::FundingCalls { .. } | CacheKey::FundingCall { .. }
+                )
+                .then(|| Arc::clone(&state.calls_sem));
                 // Tarefa destacada: mesmo que o cliente líder cancele o pedido HTTP a meio,
                 // o `spawn_blocking` em curso conclui, atualiza a cache e responde aos restantes waiters.
                 tokio::spawn(async move {
@@ -759,6 +808,17 @@ where
                         cache: Arc::clone(&cache),
                         key: key_owned.clone(),
                         id,
+                    };
+                    let _permit = match calls_sem {
+                        Some(sem) => {
+                            let permit = sem.acquire_owned().await.ok();
+                            // Quem fecha a página ou muda a pesquisa liberta o lugar na fila.
+                            if cache.drop_if_abandoned(&key_owned, id, &tx) {
+                                return;
+                            }
+                            permit
+                        }
+                        None => None,
                     };
                     let pool_for_block = Arc::clone(&pool);
                     let join_res = tokio::task::spawn_blocking(move || {
@@ -1155,6 +1215,53 @@ async fn entity_vies(
     Ok(Json(res))
 }
 
+async fn funding_calls(
+    State(state): State<AppState>,
+    Query(q): Query<FundingCallsQuery>,
+) -> Result<Response, ApiError> {
+    let text = q.q.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+    if let Some(text) = &text
+        && !text.contains(char::is_alphanumeric)
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Indica em 'q' o código de um aviso ou parte da designação.",
+        ));
+    }
+    let limit = q.limit.unwrap_or(10).clamp(1, 200);
+    let key = CacheKey::FundingCalls {
+        text: text.clone(),
+        limit,
+    };
+    cached_json_query(&state, key, false, move |db| {
+        db.pesquisar_avisos(text.as_deref(), limit)
+    })
+    .await
+}
+
+/// As barras dos códigos do PRR chegam codificadas como `%2F`.
+async fn funding_call(
+    State(state): State<AppState>,
+    AxumPath(raw): AxumPath<String>,
+    Query(q): Query<LookupQuery>,
+) -> Result<Response, ApiError> {
+    let Some(code) = normalizar_aviso(&raw) else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "Código de aviso inválido '{raw}'. Exemplos: MPr-2024-2 ou 01%2FC05-i14.01%2F2025"
+            ),
+        ));
+    };
+    let limit = q.limit.unwrap_or(10).clamp(1, 200);
+    let key = CacheKey::FundingCall {
+        code: code.clone(),
+        limit,
+    };
+    let missing = format!("Sem operações aprovadas no aviso {}", raw.trim());
+    cached_optional_json_query(&state, key, missing, move |db| db.aviso(&code, limit)).await
+}
+
 async fn search_entities(
     State(state): State<AppState>,
     Query(q): Query<SearchQuery>,
@@ -1474,6 +1581,7 @@ mod tests {
                 resp_cache: Arc::new(ResponseCache::new(Duration::from_secs(60), 16)),
                 vies_cache: Arc::new(Mutex::new(HashMap::new())),
                 external_sem: Arc::new(Semaphore::new(2)),
+                calls_sem: Arc::new(Semaphore::new(2)),
             };
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let raw_inputs = [
@@ -1525,6 +1633,61 @@ mod tests {
                 ),
                 None
             );
+
+            // 3. As consultas de avisos nunca ocupam mais do que o seu limite.
+            let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let peak = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let mut handles = Vec::new();
+            for limit in 1..=6 {
+                let (st, active, peak) = (state.clone(), Arc::clone(&active), Arc::clone(&peak));
+                handles.push(tokio::spawn(async move {
+                    let key = CacheKey::FundingCalls { text: None, limit };
+                    cached_json_query(&st, key, false, move |_db| {
+                        use std::sync::atomic::Ordering::SeqCst;
+                        peak.fetch_max(active.fetch_add(1, SeqCst) + 1, SeqCst);
+                        std::thread::sleep(Duration::from_millis(20));
+                        active.fetch_sub(1, SeqCst);
+                        Ok(limit)
+                    })
+                    .await
+                }));
+            }
+            for h in handles {
+                assert!(h.await.unwrap().is_ok());
+            }
+            assert_eq!(peak.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+            // 4. Um pedido abandonado na fila não chega a ser calculado. Os restantes sim.
+            let runs = Arc::new(Mutex::new(Vec::new()));
+            let request = |limit: usize| {
+                let (st, runs) = (state.clone(), Arc::clone(&runs));
+                tokio::spawn(async move {
+                    let key = CacheKey::FundingCalls { text: None, limit };
+                    cached_json_query(&st, key, false, move |_db| {
+                        runs.lock().unwrap().push(limit);
+                        Ok(limit)
+                    })
+                    .await
+                })
+            };
+            let full = state.calls_sem.acquire_many(2).await.unwrap();
+            let (gone, shared, kept) = (request(101), request(102), request(102));
+            while state.resp_cache.inner.lock().unwrap().inflight.len() < 2 {
+                tokio::task::yield_now().await;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            for abandoned in [gone, shared] {
+                abandoned.abort();
+                assert!(abandoned.await.is_err_and(|e| e.is_cancelled()));
+            }
+            drop(full);
+            assert!(kept.await.unwrap().is_ok());
+            while !state.resp_cache.inner.lock().unwrap().inflight.is_empty() {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(*runs.lock().unwrap(), [102]);
+            assert!(request(101).await.unwrap().is_ok());
+            assert_eq!(*runs.lock().unwrap(), [102, 101]);
             let _ = fs::remove_dir_all(&dir);
         });
     }

@@ -2,7 +2,9 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use nifrs_core::error::NifrsError;
-use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
+use nifrs_core::query::{
+    Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter, normalizar_aviso,
+};
 use nifrs_core::report::{ReportFormat, render_database_report};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -321,6 +323,24 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         }
                     },
                     {
+                        "name": "funding_call",
+                        "description": "Histórico das operações aprovadas num aviso do Portugal 2030 ou do PRR: fundo aprovado e pago, fundo habitual por operação, notas das aprovadas, atividades, entidades com mais apoio e avisos relacionados. Com texto, pesquisa avisos. Sem texto, lista os mais recentes. A fonte não indica que avisos estão abertos nem as candidaturas recusadas, por isso não permite calcular taxas de aprovação. A nota mais baixa não é a nota de corte. No PRR, a designação é a do investimento.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "aviso": {
+                                    "type": "string",
+                                    "description": "Código do aviso (ex.: 'MPr-2024-2' ou '01/C05-i14.01/2025') ou texto a procurar no código e na designação (ex.: 'inovação produtiva')."
+                                },
+                                "limit": {
+                                    "type": "integer",
+                                    "description": "Número máximo de entidades do aviso ou de avisos encontrados (predefinido: 10, máximo: 200).",
+                                    "default": 10
+                                }
+                            }
+                        }
+                    },
+                    {
                         "name": "region_summary",
                         "description": "Análise agregada por concelho/sede (ex.: 'Lisboa', 'Porto', 'Braga'): total de entidades, PME, startups, contratação BASE, fundos PRR/PT2030/EU FTS, benefícios fiscais AT, subvenções IGF, principais divisões CAE, top entidades e Finanças Municipais do INE do respetivo município. Se 'sede' for omitido, lista os maiores concelhos.",
                         "inputSchema": {
@@ -581,6 +601,20 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                     let res = db.list_sectors(top).map_err(|e| e.to_string())?;
                     serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
                 }
+            }
+        }
+        "funding_call" => {
+            let text = optional_str(args, "aviso")?.filter(|t| !t.trim().is_empty());
+            let limit = optional_u64(args, "limit")?.unwrap_or(10).clamp(1, 200) as usize;
+            let Some(code) = text.as_deref().filter(|t| normalizar_aviso(t).is_some()) else {
+                let res = db
+                    .pesquisar_avisos(text.as_deref(), limit)
+                    .map_err(|e| e.to_string())?;
+                return serde_json::to_string_pretty(&res).map_err(|e| e.to_string());
+            };
+            match db.aviso(code, limit).map_err(|e| e.to_string())? {
+                Some(report) => serde_json::to_string_pretty(&report).map_err(|e| e.to_string()),
+                None => Ok(json!({ "found": false, "aviso": code.trim() }).to_string()),
             }
         }
         "region_summary" => {

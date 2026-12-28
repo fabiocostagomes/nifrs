@@ -2524,6 +2524,7 @@ mod tests {
                 entidade_fundo_executado_total: 20_000.0,
                 entidade_fundo_pago_total: 10_000.0,
                 operacoes: vec![Pt2030Operation {
+                    aviso_codigo: None,
                     codigo_operacao: "COMPETE2030-01".into(),
                     nome: Some("Projeto Consórcio".into()),
                     programa: Some("COMPETE2030".into()),
@@ -2577,6 +2578,7 @@ mod tests {
                     valor_pago: 25_000.0,
                 }],
                 projetos: vec![PrrProjectItem {
+                    aviso_codigo: None,
                     cd_projeto: "C16-01".into(),
                     ds_projeto: Some("Agenda Mobilizadora".into()),
                     cd_investimento: Some("C16-i04".into()),
