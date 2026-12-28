@@ -317,6 +317,27 @@ impl ResponseCache {
         CacheProbe::Leader { id, tx, rx }
     }
 
+    /// Retira um cálculo por que já ninguém espera. A cache fica bloqueada durante
+    /// a verificação, para que um pedido novo inicie o seu próprio cálculo.
+    fn drop_if_abandoned(
+        &self,
+        key: &CacheKey,
+        id: u64,
+        tx: &watch::Sender<Option<InflightOutcome>>,
+    ) -> bool {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let registered = guard.inflight.get(key).is_some_and(|(i, _)| *i == id);
+        // O próprio registo guarda uma cópia do recetor.
+        let abandoned = tx.receiver_count() == usize::from(registered);
+        if abandoned && registered {
+            guard.inflight.remove(key);
+        }
+        abandoned
+    }
+
     fn clear_inflight(&self, key: &CacheKey, id: u64) {
         let mut guard = self
             .inner
@@ -789,7 +810,14 @@ where
                         id,
                     };
                     let _permit = match calls_sem {
-                        Some(sem) => sem.acquire_owned().await.ok(),
+                        Some(sem) => {
+                            let permit = sem.acquire_owned().await.ok();
+                            // Quem fecha a página ou muda a pesquisa liberta o lugar na fila.
+                            if cache.drop_if_abandoned(&key_owned, id, &tx) {
+                                return;
+                            }
+                            permit
+                        }
                         None => None,
                     };
                     let pool_for_block = Arc::clone(&pool);
@@ -1628,6 +1656,38 @@ mod tests {
                 assert!(h.await.unwrap().is_ok());
             }
             assert_eq!(peak.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+            // 4. Um pedido abandonado na fila não chega a ser calculado. Os restantes sim.
+            let runs = Arc::new(Mutex::new(Vec::new()));
+            let request = |limit: usize| {
+                let (st, runs) = (state.clone(), Arc::clone(&runs));
+                tokio::spawn(async move {
+                    let key = CacheKey::FundingCalls { text: None, limit };
+                    cached_json_query(&st, key, false, move |_db| {
+                        runs.lock().unwrap().push(limit);
+                        Ok(limit)
+                    })
+                    .await
+                })
+            };
+            let full = state.calls_sem.acquire_many(2).await.unwrap();
+            let (gone, shared, kept) = (request(101), request(102), request(102));
+            while state.resp_cache.inner.lock().unwrap().inflight.len() < 2 {
+                tokio::task::yield_now().await;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            for abandoned in [gone, shared] {
+                abandoned.abort();
+                assert!(abandoned.await.is_err_and(|e| e.is_cancelled()));
+            }
+            drop(full);
+            assert!(kept.await.unwrap().is_ok());
+            while !state.resp_cache.inner.lock().unwrap().inflight.is_empty() {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(*runs.lock().unwrap(), [102]);
+            assert!(request(101).await.unwrap().is_ok());
+            assert_eq!(*runs.lock().unwrap(), [102, 101]);
             let _ = fs::remove_dir_all(&dir);
         });
     }

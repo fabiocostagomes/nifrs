@@ -54,17 +54,45 @@ async function main(base) {
     assert.equal(await page.evaluate(() => document.activeElement.id), "call-name");
 
     // Mudar o limite mantém o aviso aberto e a lista de onde veio.
-    const opened = await page.locator("#call-body .meta code").textContent();
-    const entities = page.locator("#call-body .link-btn.mono[data-open-nif]");
-    await page.fill("#call-limit", "1");
-    await page.press("#call-limit", "Enter");
-    await page.waitForFunction(() => document.querySelectorAll("#call-body .link-btn.mono[data-open-nif]").length === 1);
-    assert.equal(await page.locator("#call-body .meta code").textContent(), opened);
-    await page.fill("#call-limit", "20");
-    await page.click("#call-run");
-    await entities.nth(1).waitFor();
+    const listed = () => page.waitForFunction(n => document.querySelectorAll("#call-body [data-open-call]").length === n, recent.avisos.length);
     await page.click("[data-call-list]");
-    await rows.nth(19).waitFor();
+    await listed();
+    let several;
+    for (const { codigo } of recent.avisos) {
+      const call = await get(`/${encodeURIComponent(codigo)}?limit=20`);
+      if (call.entidades.length > 1) { several = call; break; }
+    }
+    if (several) {
+      const shown = async n => {
+        await page.waitForFunction(n => document.querySelectorAll("#call-body .link-btn.mono[data-open-nif]").length === n, n);
+        assert.equal(await page.locator("#call-body .meta code").textContent(), several.codigo);
+      };
+      const setLimit = async n => {
+        await page.fill("#call-limit", String(n));
+        await page.press("#call-limit", "Enter");
+      };
+      await page.locator(`[data-open-call="${several.codigo}"]`).click();
+      await shown(several.entidades.length);
+      await setLimit(1);
+      await shown(1);
+      await page.press("#call-limit", "Enter");
+      await shown(1);
+      // Uma segunda mudança antes da primeira resposta conserva o aviso.
+      const slow = url => url.search === "?limit=2";
+      const waiting = page.waitForRequest(request => slow(new URL(request.url())));
+      await page.route(slow, () => {});
+      await setLimit(2);
+      await waiting;
+      await setLimit(20);
+      await shown(several.entidades.length);
+      await page.unroute(slow);
+      await page.fill("#call-limit", "1");
+      await page.click("#call-run");
+      await shown(1);
+      await page.fill("#call-limit", "20");
+      await page.click("[data-call-list]");
+      await listed();
+    }
     await search(samples[0].codigo);
     await name.waitFor();
 
@@ -124,6 +152,11 @@ async function main(base) {
     }
     // A pesquisa por código e o limite seguem as regras da API.
     await search("mpr-2023-02");
+    await name.waitFor();
+    assert.equal(await page.locator("#call-body .meta code").textContent(), "MPr-2023-2");
+    await page.click("#call-recent");
+    await rows.first().waitFor();
+    await search("MPr - 2023 - 02");
     await name.waitFor();
     assert.equal(await page.locator("#call-body .meta code").textContent(), "MPr-2023-2");
     await search("COMPETE2030-2024-1");

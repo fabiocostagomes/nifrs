@@ -4383,7 +4383,7 @@
       const raw = text.trim().toUpperCase().replace(/[‐‑–—]/g, "-").replace(/\s*\/\s*/g, "/");
       const prr = /^\D*?0*(\d+)\/(C\d+-I\d+[A-Z0-9.-]*)\/(\d{4})$/.exec(raw);
       if (prr) return `${prr[1]}/${prr[2].replaceAll(".", "-")}/${prr[3]}`;
-      const pt2030 = /^([A-Z0-9]+)-(\d{4})-0*(\d+[A-Z]?)$/.exec(raw);
+      const pt2030 = /^([A-Z0-9]+)\s*-\s*(\d{4})\s*-\s*0*(\d+[A-Z]?)$/.exec(raw);
       return pt2030 ? pt2030.slice(1).join("-") : null;
     }
 
@@ -4412,7 +4412,9 @@
       const timer = setTimeout(() => controller.abort("timeout"), 15000);
       const text = callText();
       const limit = callLimit();
-      state.call = null;
+      // O aviso fica escolhido durante o pedido, para resistir a mudanças seguidas do limite.
+      const choose = () => { state.call = code ? { code, text, limit, back } : null; };
+      choose();
       const fetchCalls = path => get("funding-calls" + path, controller.signal);
       $("call-error").hidden = true;
       $("call-meta").textContent = "";
@@ -4425,6 +4427,7 @@
           if (controller !== state.callReq) return;
           if (text && found.total === 1) {
             code = found.avisos[0].codigo;
+            choose();
           } else {
             const editions = Object.keys(callSources)
               .filter(source => found.avisos.some(c => c.fonte === source))
@@ -4439,7 +4442,6 @@
         }
         const call = state.live ? await fetchCalls(`/${encodeURIComponent(code)}?limit=${limit}`) : { ...demo.avisos[code], entidades: demo.avisos[code].entidades.slice(0, limit) };
         if (controller !== state.callReq) return;
-        state.call = { code, text, limit, back };
         const [program, ...others] = call.programas;
         $("call-meta").textContent = [
           program && program + (others.length ? ` e mais ${plural(others.length, "programa", "programas")}` : ""),
@@ -4470,15 +4472,16 @@
       if (code && (state.live || demo?.avisos?.[code])) loadCalls(code, { back, focus: false });
       else loadCalls();
     }
-    function submitCalls() {
-      // Com o mesmo texto e outro limite, mostra mais entidades do aviso aberto.
-      if (state.call && state.call.text === callText() && state.call.limit !== callLimit()) reloadCalls();
+    function submitCalls(event) {
+      // Com o mesmo texto, o limite aplica-se às entidades do aviso aberto.
+      const same = state.call?.text === callText();
+      if (same && (event.target.id === "call-limit" || state.call.limit !== callLimit())) reloadCalls();
       else loadCalls();
     }
     $("call-run").onclick = submitCalls;
     $("call-recent").onclick = () => { $("call-query").value = ""; loadCalls(); };
     for (const id of ["call-query", "call-limit"]) {
-      $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitCalls(); } });
+      $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitCalls(e); } });
     }
     $("call-body").onclick = event => {
       const button = event.target.closest("button");
