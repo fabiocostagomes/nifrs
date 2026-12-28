@@ -1272,7 +1272,7 @@
     };
     const state = {
       live: false, status: null, profile: null, tab: 0, buyer: false,
-      request: null, rkReq: null, cmpReq: null, aggReq: null, callReq: null, viesReq: null, ineReq: null,
+      request: null, rkReq: null, cmpReq: null, aggReq: null, callReq: null, call: null, viesReq: null, ineReq: null,
       loading: false, appMode: "entities",
       compareNifs: ["500391670", "504615947"]
     };
@@ -3334,7 +3334,8 @@
       updateTabBadges();
       syncRankingFilters();
       // As outras vistas mostravam os dados da ligação anterior.
-      if (!["entities", "watch"].includes(state.appMode)) setAppMode(state.appMode);
+      if (state.appMode === "calls") reloadCalls();
+      else if (!["entities", "watch"].includes(state.appMode)) setAppMode(state.appMode);
     }
 
     function loadDemo() {
@@ -4377,27 +4378,41 @@
         `${prr ? prrName + " " : ""}Consulta os avisos abertos e as regras na ${officialCalls(c.fonte)}.</p>`;
     }
 
-    function demoCalls(text) {
+    // As mesmas regras da API para reconhecer um código completo.
+    function callKey(text) {
+      const raw = text.trim().toUpperCase().replace(/[‐‑–—]/g, "-").replace(/\s*\/\s*/g, "/");
+      const prr = /^\D*?0*(\d+)\/(C\d+-I\d+[A-Z0-9.-]*)\/(\d{4})$/.exec(raw);
+      if (prr) return `${prr[1]}/${prr[2].replaceAll(".", "-")}/${prr[3]}`;
+      const pt2030 = /^([A-Z0-9]+)-(\d{4})-0*(\d+[A-Z]?)$/.exec(raw);
+      return pt2030 ? pt2030.slice(1).join("-") : null;
+    }
+
+    function demoCalls(text, limit) {
+      const key = callKey(text);
       const words = normalize(text).split(/\s+/).filter(Boolean);
       const avisos = Object.values(demo?.avisos || {})
         .filter(c => {
+          if (key) return callKey(c.codigo) === key;
           const own = normalize([callSources[c.fonte].nome, c.codigo, c.designacao].join(" "));
           return words.every(word => own.includes(word));
         })
         .map(c => ({ ...c, fundo_mediano: c.fundo_por_operacao?.mediana }));
       const day = source => avisos.find(c => c.fonte === source)?.edicao;
-      return { edicoes: { pt2030: day("pt2030"), prr: day("prr") }, total: avisos.length, avisos };
+      return { edicoes: { pt2030: day("pt2030"), prr: day("prr") }, total: avisos.length, avisos: avisos.slice(0, limit) };
     }
 
+    const callText = () => $("call-query").value.trim();
+    const callLimit = () => Math.max(1, Math.min(200, Number($("call-limit").value) || 20));
+
     /** Com um código abre o aviso. Sem ele, pesquisa o texto do formulário. */
-    async function loadCalls(code) {
+    async function loadCalls(code, { back = !!code, focus = back } = {}) {
       state.callReq?.abort();
       const controller = new AbortController();
       state.callReq = controller;
       const timer = setTimeout(() => controller.abort("timeout"), 15000);
-      const text = $("call-query").value.trim();
-      const limit = Math.max(1, Math.min(200, Number($("call-limit").value) || 20));
-      const back = !!code;
+      const text = callText();
+      const limit = callLimit();
+      state.call = null;
       const fetchCalls = path => get("funding-calls" + path, controller.signal);
       $("call-error").hidden = true;
       $("call-meta").textContent = "";
@@ -4406,7 +4421,7 @@
         if (!code) {
           const params = new URLSearchParams({ limit });
           if (text) params.set("q", text);
-          const found = state.live ? await fetchCalls("?" + params) : demoCalls(text);
+          const found = state.live ? await fetchCalls("?" + params) : demoCalls(text, limit);
           if (controller !== state.callReq) return;
           if (text && found.total === 1) {
             code = found.avisos[0].codigo;
@@ -4422,8 +4437,9 @@
             return;
           }
         }
-        const call = state.live ? await fetchCalls(`/${encodeURIComponent(code)}?limit=${limit}`) : demo.avisos[code];
+        const call = state.live ? await fetchCalls(`/${encodeURIComponent(code)}?limit=${limit}`) : { ...demo.avisos[code], entidades: demo.avisos[code].entidades.slice(0, limit) };
         if (controller !== state.callReq) return;
+        state.call = { code, text, limit, back };
         const [program, ...others] = call.programas;
         $("call-meta").textContent = [
           program && program + (others.length ? ` e mais ${plural(others.length, "programa", "programas")}` : ""),
@@ -4431,7 +4447,7 @@
         ].filter(Boolean).join(" · ");
         $("call-body").innerHTML = callView(call, back);
         // Quem abre um aviso a meio da página volta ao início do retrato.
-        if (back) {
+        if (focus) {
           $("call-name").focus({ preventScroll: true });
           if ($("view-calls").getBoundingClientRect().top < 0) $("view-calls").scrollIntoView();
         }
@@ -4448,10 +4464,21 @@
         if (controller === state.callReq) state.callReq = null;
       }
     }
-    $("call-run").onclick = () => loadCalls();
+    /** Atualiza o aviso aberto. Sem um aviso aberto, repete a pesquisa. */
+    function reloadCalls() {
+      const { code, back } = state.call || {};
+      if (code && (state.live || demo?.avisos?.[code])) loadCalls(code, { back, focus: false });
+      else loadCalls();
+    }
+    function submitCalls() {
+      // Com o mesmo texto e outro limite, mostra mais entidades do aviso aberto.
+      if (state.call && state.call.text === callText() && state.call.limit !== callLimit()) reloadCalls();
+      else loadCalls();
+    }
+    $("call-run").onclick = submitCalls;
     $("call-recent").onclick = () => { $("call-query").value = ""; loadCalls(); };
     for (const id of ["call-query", "call-limit"]) {
-      $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); loadCalls(); } });
+      $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitCalls(); } });
     }
     $("call-body").onclick = event => {
       const button = event.target.closest("button");

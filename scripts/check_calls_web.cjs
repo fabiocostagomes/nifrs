@@ -52,8 +52,19 @@ async function main(base) {
     await page.locator("[data-open-call]").first().click();
     await name.waitFor();
     assert.equal(await page.evaluate(() => document.activeElement.id), "call-name");
+
+    // Mudar o limite mantém o aviso aberto e a lista de onde veio.
+    const opened = await page.locator("#call-body .meta code").textContent();
+    const entities = page.locator("#call-body .link-btn.mono[data-open-nif]");
+    await page.fill("#call-limit", "1");
+    await page.press("#call-limit", "Enter");
+    await page.waitForFunction(() => document.querySelectorAll("#call-body .link-btn.mono[data-open-nif]").length === 1);
+    assert.equal(await page.locator("#call-body .meta code").textContent(), opened);
+    await page.fill("#call-limit", "20");
+    await page.click("#call-run");
+    await entities.nth(1).waitFor();
     await page.click("[data-call-list]");
-    await rows.first().waitFor();
+    await rows.nth(19).waitFor();
     await search(samples[0].codigo);
     await name.waitFor();
 
@@ -111,6 +122,20 @@ async function main(base) {
       await page.click("[data-call-list]");
       await rows.first().waitFor();
     }
+    // A pesquisa por código e o limite seguem as regras da API.
+    await search("mpr-2023-02");
+    await name.waitFor();
+    assert.equal(await page.locator("#call-body .meta code").textContent(), "MPr-2023-2");
+    await search("COMPETE2030-2024-1");
+    await page.getByText("A demonstração contém apenas alguns avisos").waitFor();
+    await search("Aviso N.º 2/C16-i04/2025");
+    await name.waitFor();
+    await page.fill("#call-limit", "1");
+    await page.press("#call-limit", "Enter");
+    await page.getByText("E mais 127 entidades.").waitFor();
+    await page.click("#call-recent");
+    await page.getByText(`E mais ${total - 1} avisos.`).waitFor();
+    assert.equal(await rows.count(), 1);
     await search("xpto");
     await page.getByText("A demonstração contém apenas alguns avisos").waitFor();
     await page.click("#mode-entities");

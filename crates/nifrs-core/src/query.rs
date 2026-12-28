@@ -2276,7 +2276,7 @@ impl Database {
                 r#"
                 SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
                        e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
-                       p.dt_inicio, p.dt_efetiva_conclusao, p.nota_final_candidatura
+                       p.dt_inicio, p.dt_efetiva_conclusao, p.nota_final_candidatura, p.cd_projeto
                 FROM prr_entidades e
                 LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
                 WHERE e.nif = ?1
@@ -2288,7 +2288,7 @@ impl Database {
                 r#"
                 SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
                        e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
-                       p.dt_inicio, p.dt_efetiva_conclusao, NULL
+                       p.dt_inicio, p.dt_efetiva_conclusao, NULL, p.cd_projeto
                 FROM prr_entidades e
                 LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
                 WHERE e.nif = ?1
@@ -2300,10 +2300,14 @@ impl Database {
             let mut stmt_proj = self.conn.prepare_cached(sql_proj)?;
             stmt_proj
                 .query_map(params![nif, limit as i64], |r| {
-                    let project: String = r.get(0)?;
+                    // A importação aceita entidades cujo projeto não consta da base.
+                    let project: Option<String> = r.get(11)?;
                     Ok(PrrProjectItem {
-                        aviso_codigo: avisos::aviso_do_projeto(&project).map(str::to_owned),
-                        cd_projeto: project,
+                        aviso_codigo: project
+                            .as_deref()
+                            .and_then(avisos::aviso_do_projeto)
+                            .map(str::to_owned),
+                        cd_projeto: r.get(0)?,
                         ds_projeto: sanitize_opt_text(r.get(1)?),
                         cd_investimento: r.get(2)?,
                         papel_entidade: r.get(3)?,

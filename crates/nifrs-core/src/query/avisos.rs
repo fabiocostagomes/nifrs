@@ -176,6 +176,16 @@ fn numero_e_letra(number: &str) -> (&str, &str) {
     number.split_at(digits)
 }
 
+/// O próprio zero mantém-se, para que um código normalizado continue válido.
+fn sem_zeros(digits: &str) -> &str {
+    let rest = digits.trim_start_matches('0');
+    if rest.is_empty() && !digits.is_empty() {
+        "0"
+    } else {
+        rest
+    }
+}
+
 fn e_ano(text: &str) -> bool {
     text.len() == 4 && text.bytes().all(|b| b.is_ascii_digit())
 }
@@ -202,7 +212,7 @@ pub fn normalizar_aviso(raw: &str) -> Option<String> {
     {
         return None;
     }
-    let digits = digits.trim_start_matches('0');
+    let digits = sem_zeros(digits);
     Some(format!("{program}-{year}-{digits}{letter}").to_ascii_uppercase())
 }
 
@@ -227,7 +237,7 @@ fn normalizar_prr(raw: &str) -> Option<String> {
     {
         return None;
     }
-    let number = number.trim_start_matches('0');
+    let number = sem_zeros(number);
     Some(format!("{number}/{investment}/{year}"))
 }
 
@@ -1054,6 +1064,8 @@ mod tests {
             (" pacs–2025–04", Some("PACS-2025-4")),
             ("COMPETE2030-2023-10", Some("COMPETE2030-2023-10")),
             ("mpr-2026-02A", Some("MPR-2026-2A")),
+            ("MPr-2024-00", Some("MPR-2024-0")),
+            ("0/C05-i14/2025", Some("0/C05-I14/2025")),
             ("MPr-2026-2ab", None),
             ("MPr-2026-2é", None),
             ("MPr-2024", None),
@@ -1076,6 +1088,9 @@ mod tests {
             ("serviços/obras", None),
         ] {
             assert_eq!(normalizar_aviso(raw).as_deref(), expected, "{raw}");
+            if let Some(code) = expected {
+                assert_eq!(normalizar_aviso(code).as_deref(), expected, "{code}");
+            }
         }
         // Um código com zeros na base continua a ser encontrado.
         let c = base();
@@ -1244,12 +1259,19 @@ mod tests {
         operacao(&c, "2", ("", ""), 10.0, None, "62010", &[(A, 10.0)]);
         projeto(&c, "01/C05-i14/2025.P1", 9.0, None, &[(A, 9.0, "0")]);
         projeto(&c, "C05-i16.P2", 5.0, None, &[(A, 5.0, "0")]);
+        // Sem o projeto na base, o aviso não teria nada para mostrar.
+        c.execute(
+            "INSERT INTO prr_entidades(cd_projeto,nif,papel_entidade,valor_contratado)
+             VALUES('02/C05-i14/2025.P3',?1,'Beneficiário Final',1)",
+            [A],
+        )
+        .unwrap();
         let profile = open(c).lookup_nif(A, 9).unwrap().unwrap();
         let operations = profile.pt2030.operacoes.iter();
         let codes: Vec<_> = operations.map(|o| o.aviso_codigo.as_deref()).collect();
         assert_eq!(codes, [Some("MPr-2024-2"), None]);
         let projects = profile.prr.projetos.iter();
         let codes: Vec<_> = projects.map(|p| p.aviso_codigo.as_deref()).collect();
-        assert_eq!(codes, [Some("01/C05-i14/2025"), None]);
+        assert_eq!(codes, [Some("01/C05-i14/2025"), None, None]);
     }
 }

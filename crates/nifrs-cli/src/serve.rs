@@ -368,6 +368,9 @@ struct AppState {
     resp_cache: Arc<ResponseCache>,
     vies_cache: Arc<Mutex<HashMap<String, (Instant, ViesCheckResult)>>>,
     external_sem: Arc<Semaphore>,
+    /// Cada consulta de avisos lê as tabelas inteiras. As que excedem este
+    /// limite esperam, sem atrasar as fichas e as outras rotas.
+    calls_sem: Arc<Semaphore>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -525,6 +528,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         )),
         vies_cache: Arc::new(Mutex::new(HashMap::new())),
         external_sem: Arc::new(Semaphore::new(3)),
+        calls_sem: Arc::new(Semaphore::new(2)),
     };
 
     Router::new()
@@ -771,6 +775,11 @@ where
                 let pool = Arc::clone(&state.db_pool);
                 let cache = Arc::clone(&state.resp_cache);
                 let key_owned = cache_key.clone();
+                let calls_sem = matches!(
+                    cache_key,
+                    CacheKey::FundingCalls { .. } | CacheKey::FundingCall { .. }
+                )
+                .then(|| Arc::clone(&state.calls_sem));
                 // Tarefa destacada: mesmo que o cliente líder cancele o pedido HTTP a meio,
                 // o `spawn_blocking` em curso conclui, atualiza a cache e responde aos restantes waiters.
                 tokio::spawn(async move {
@@ -778,6 +787,10 @@ where
                         cache: Arc::clone(&cache),
                         key: key_owned.clone(),
                         id,
+                    };
+                    let _permit = match calls_sem {
+                        Some(sem) => sem.acquire_owned().await.ok(),
+                        None => None,
                     };
                     let pool_for_block = Arc::clone(&pool);
                     let join_res = tokio::task::spawn_blocking(move || {
@@ -1540,6 +1553,7 @@ mod tests {
                 resp_cache: Arc::new(ResponseCache::new(Duration::from_secs(60), 16)),
                 vies_cache: Arc::new(Mutex::new(HashMap::new())),
                 external_sem: Arc::new(Semaphore::new(2)),
+                calls_sem: Arc::new(Semaphore::new(2)),
             };
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let raw_inputs = [
@@ -1591,6 +1605,29 @@ mod tests {
                 ),
                 None
             );
+
+            // 3. As consultas de avisos nunca ocupam mais do que o seu limite.
+            let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let peak = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let mut handles = Vec::new();
+            for limit in 1..=6 {
+                let (st, active, peak) = (state.clone(), Arc::clone(&active), Arc::clone(&peak));
+                handles.push(tokio::spawn(async move {
+                    let key = CacheKey::FundingCalls { text: None, limit };
+                    cached_json_query(&st, key, false, move |_db| {
+                        use std::sync::atomic::Ordering::SeqCst;
+                        peak.fetch_max(active.fetch_add(1, SeqCst) + 1, SeqCst);
+                        std::thread::sleep(Duration::from_millis(20));
+                        active.fetch_sub(1, SeqCst);
+                        Ok(limit)
+                    })
+                    .await
+                }));
+            }
+            for h in handles {
+                assert!(h.await.unwrap().is_ok());
+            }
+            assert_eq!(peak.load(std::sync::atomic::Ordering::SeqCst), 2);
             let _ = fs::remove_dir_all(&dir);
         });
     }
