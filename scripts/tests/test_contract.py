@@ -3,7 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
-from contract import SPEC, breaking, check, validate
+from contract import CLI, SPEC, breaking, breaking_cli, check, validate
 
 ROOT = Path(__file__).parents[2]
 
@@ -88,6 +88,89 @@ class ContractTests(unittest.TestCase):
         for names in [*self.spec["x-cli"].values(), *self.spec["x-mcp"].values()]:
             for name in [names] if isinstance(names, str) else names:
                 self.assertIn(name, self.spec["components"]["schemas"])
+
+        commands = json.loads((ROOT / CLI).read_text())["commands"]
+        for label in self.spec["x-cli"]:
+            level = commands
+            for word in label.split():
+                if word.startswith("<"):
+                    break
+                self.assertIn(word, level)
+                level = level[word]["commands"]
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self):
+        self.old = json.loads((ROOT / CLI).read_text())
+        self.new = copy.deepcopy(self.old)
+        self.commands = self.new["commands"]
+
+    def option(self, command, name):
+        return next(o for o in self.commands[command]["options"] if name in o["long"])
+
+    def errors(self):
+        return "\n".join(breaking_cli(self.old, self.new))
+
+    def test_accepts_additions(self):
+        self.commands["novo"] = self.commands["status"]
+        self.commands["status"]["options"].append({"long": ["novo"], "min": 0, "max": 0})
+        self.commands["status"]["positionals"].append({"min": 1, "max": 1})
+        self.option("top", "ano")["long"].append("year")
+        self.commands["watch"]["commands"]["notify"]["positionals"][0]["values"].append("daily")
+        self.commands["compare"]["positionals"][0]["max"] = 20
+        self.commands["market"]["positionals"][0].pop("required")
+        self.assertEqual(self.errors(), "")
+
+    def test_flags_removed_commands_and_options(self):
+        del self.commands["market"]
+        del self.commands["watch"]["commands"]["sync"]
+        self.commands["top"]["options"].remove(self.option("top", "ano"))
+        self.option("report", "output").pop("short")
+        self.new["options"] = [o for o in self.new["options"] if "json" not in o["long"]]
+        self.commands["analyze"]["positionals"].clear()
+        self.assertEqual(self.errors().splitlines(), [
+            "nifrs analyze, argumento 1, desapareceu", "nifrs market desapareceu", "nifrs perdeu --json",
+            "nifrs report perdeu -o", "nifrs top perdeu --ano", "nifrs watch sync desapareceu"])
+
+    def test_flags_narrower_arguments(self):
+        self.option("top", "ano")["required"] = True
+        self.option("top", "startup").update(min=1, max=1)
+        self.option("serve", "port")["default"] = ["9090"]
+        self.option("build", "igf-years").pop("delimiter")
+        self.option("search", "pme")["values"].remove("false")
+        self.option("search", "fonte")["values"] = ["prr"]
+        self.commands["compare"]["positionals"][0]["max"] = 4
+        self.commands["status"]["options"].append({"long": ["base"], "min": 1, "max": 1, "required": True})
+        self.commands["doctor"]["positionals"].append({"min": 1, "max": 1, "required": True})
+        next(o for o in self.new["options"] if "db" in o["long"]).pop("global")
+        self.assertEqual(self.errors().splitlines(), [
+            "nifrs --db deixou de servir para todos os comandos",
+            "nifrs build --igf-years mudou o separador",
+            "nifrs compare, argumento 1, mudou o número de valores",
+            "nifrs doctor passou a exigir mais um argumento",
+            "nifrs search --fonte restringiu os valores", "nifrs search --pme restringiu os valores",
+            "nifrs serve --port mudou o valor por omissão", "nifrs status passou a exigir --base",
+            "nifrs top --ano passou a ser obrigatório", "nifrs top --startup mudou o número de valores"])
+
+    def test_renames_need_an_alias(self):
+        self.commands["mercado"] = self.commands.pop("market")
+        self.assertIn("nifrs market desapareceu", self.errors())
+        self.commands["mercado"]["aliases"] = ["market"]
+        self.assertEqual(self.errors(), "")
+        self.assertIn("nifrs mercado desapareceu", breaking_cli(self.new, self.old))
+
+    def test_option_can_become_global(self):
+        self.new["options"].append({**self.option("doctor", "deep"), "global": True})
+        self.commands["doctor"]["options"].clear()
+        self.assertEqual(self.errors(), "")
+
+    def test_hidden_options_and_commands_can_be_removed(self):
+        for option in self.old["commands"]["top"]["options"]:
+            option["hidden"] = True
+        self.old["commands"]["market"]["hidden"] = True
+        self.commands["top"]["options"].clear()
+        del self.commands["market"]
+        self.assertEqual(self.errors(), "")
 
 
 if __name__ == "__main__":

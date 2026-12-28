@@ -8,6 +8,8 @@ macro_rules! println {
     ($($arg:tt)*) => { crate::emit(format_args!($($arg)*), "\n") };
 }
 
+#[cfg(test)]
+mod contrato;
 mod format;
 mod mcp;
 mod serve;

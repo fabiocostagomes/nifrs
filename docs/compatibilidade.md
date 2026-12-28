@@ -6,6 +6,7 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 - Os campos obrigatórios de cada resposta estão em `required`. Aceita campos adicionais. Um campo opcional pode estar ausente. Um valor nulo indica ausência de informação. Os montantes são em euros e os prazos em dias.
 - Uma evolução compatível pode acrescentar campos, rotas e valores às enumerações. A remoção de campos obrigatórios e as mudanças de tipo ou significado exigem uma nova versão da API ou um período de migração documentado. Antes da versão 1.0 do programa, este compromisso abrange os campos documentados na especificação. As tabelas SQLite internas podem mudar.
 - Usa `--json` na CLI. Os textos, o HTML e a disposição do terminal podem mudar. `x-cli` e `x-mcp`, na especificação, associam cada comando e cada ferramenta ao esquema da resposta.
+- Os comandos, os argumentos e as opções da CLI seguem a mesma regra, incluindo os valores por omissão. Uma opção que deixe de fazer falta é primeiro ocultada da ajuda e continua a funcionar durante pelo menos uma versão.
 - No MCP, lê `result.isError` e o texto de `result.content`. O texto é o mesmo JSON da CLI e da API, exceto em `generate_entity_report`, que devolve Markdown ou HTML. `database_diagnostics` executa o diagnóstico rápido. Usa `nifrs doctor --deep` na CLI para verificar todo o SQLite.
 - A validação VIES e as duas consultas individuais ao INE contactam serviços externos. As restantes consultas funcionam offline. A lista `watch` e o seu histórico estão disponíveis na CLI e, mediante opção explícita, na [sessão local](acompanhamento.md#histórico-privado-na-web) de `serve --watch` (leitura) ou `serve --watch-edit` (edição). A API pública e o MCP continuam sem acesso. Os dados importados voluntariamente para `*.indicators.sqlite` tornam-se consultáveis pela API e pelo MCP. Mantém o servidor em `127.0.0.1` se só quiseres acesso local. Os dossiês HTML e Markdown incluem apenas dados calculados a partir da base principal.
 
@@ -51,14 +52,16 @@ O valor `public` de `origin` corresponde a `publica` em `origem`.
 python3 -B scripts/check_interfaces.py target/release/nifrs data/nifrs.sqlite "$(command -v nifrs)"
 ```
 
-`openapi.json` é gerado a partir dos tipos que o programa serializa. O teste `openapi_matches_serialized_types` falha se divergirem. Depois de uma alteração intencional, regenera o ficheiro e compara-o com a última versão publicada.
+Dois ficheiros descrevem os formatos e são gerados a partir do código. [`openapi.json`](../crates/nifrs-cli/src/openapi.json) contém as respostas e [`cli.json`](../crates/nifrs-cli/src/cli.json) contém os comandos e as opções. Os testes `openapi_matches_serialized_types` e `cli_matches_documented_commands` falham se divergirem. Depois de uma alteração intencional, regenera-os e compara-os com a última versão publicada.
 
 ```bash
-NIFRS_UPDATE_CONTRACT=1 cargo test -p nifrs-core openapi_matches
+NIFRS_UPDATE_CONTRACT=1 cargo test --workspace _matches_
 python3 -B scripts/contract.py
 ```
 
-O segundo comando falha se uma resposta perder um campo, mudar de tipo ou deixar de garantir um valor. Só aceita retirar campos assinalados com `deprecated`.
+O segundo comando falha se uma resposta perder um campo, mudar de tipo ou deixar de garantir um valor. Falha também se um comando ou uma opção desaparecer, passar a ser obrigatório, mudar o valor por omissão ou aceitar menos valores. Para mudar um nome, conserva o anterior como alternativa visível. Só podem sair os campos assinalados com `deprecated` e os comandos e opções já ocultos na versão anterior.
+
+`cli.json` não inclui os limites numéricos, como os de `--days`, nem as dependências entre opções. Revê estas alterações à mão.
 
 Com Chrome e Playwright, acrescenta `--web` para testar também a rede de relações, a concentração e a comparação na interface.
 

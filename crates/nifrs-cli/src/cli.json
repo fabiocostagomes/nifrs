@@ -1,0 +1,723 @@
+{
+  "commands": {
+    "analyze": {
+      "commands": {},
+      "options": [
+        {
+          "default": [
+            "10"
+          ],
+          "long": [
+            "top"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
+    "batch": {
+      "commands": {},
+      "options": [
+        {
+          "default": [
+            "csv"
+          ],
+          "long": [
+            "format"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1
+        }
+      ]
+    },
+    "build": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "from-source"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "cache-dir"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "output"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "full"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "if-changed-from"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "delimiter": ",",
+          "long": [
+            "base-years"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "delimiter": ",",
+          "long": [
+            "igf-years"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "delimiter": ",",
+          "long": [
+            "bf-years"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "delimiter": ",",
+          "long": [
+            "eu-fts-years"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "delimiter": ",",
+          "long": [
+            "consignacao-years"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "skip-gleif"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "skip-bpstat"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "skip-ine-municipais"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "only-explicit-licenses"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "bundle-dir"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": []
+    },
+    "changes": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "nif"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "default": [
+            "30"
+          ],
+          "long": [
+            "days"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "default": [
+            "100"
+          ],
+          "long": [
+            "limit"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": []
+    },
+    "compare": {
+      "commands": {},
+      "options": [],
+      "positionals": [
+        {
+          "max": 10,
+          "min": 2,
+          "required": true
+        }
+      ]
+    },
+    "doctor": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "deep"
+          ],
+          "max": 0,
+          "min": 0
+        }
+      ],
+      "positionals": []
+    },
+    "indicators": {
+      "commands": {},
+      "options": [],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
+    "lookup": {
+      "commands": {},
+      "options": [
+        {
+          "default": [
+            "10"
+          ],
+          "long": [
+            "limit"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "vies"
+          ],
+          "max": 0,
+          "min": 0
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
+    "market": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "cpv"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
+    "mcp": {
+      "commands": {},
+      "options": [],
+      "positionals": []
+    },
+    "region": {
+      "commands": {},
+      "options": [
+        {
+          "default": [
+            "15"
+          ],
+          "long": [
+            "top"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1
+        }
+      ]
+    },
+    "report": {
+      "commands": {},
+      "options": [
+        {
+          "default": [
+            "md"
+          ],
+          "long": [
+            "format"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "default": [
+            "15"
+          ],
+          "long": [
+            "limit"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "output"
+          ],
+          "max": 1,
+          "min": 1,
+          "short": [
+            "o"
+          ]
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
+    "search": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "sede"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "cae"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "cpv"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "pme"
+          ],
+          "max": 1,
+          "min": 1,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "long": [
+            "startup"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "fonte"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "default": [
+            "20"
+          ],
+          "long": [
+            "limit"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1
+        }
+      ]
+    },
+    "sector": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "ine-revisao"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "default": [
+            "15"
+          ],
+          "long": [
+            "top"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1
+        }
+      ]
+    },
+    "serve": {
+      "commands": {},
+      "options": [
+        {
+          "default": [
+            "127.0.0.1"
+          ],
+          "long": [
+            "host"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "default": [
+            "8080"
+          ],
+          "long": [
+            "port"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "watch"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "watch-edit"
+          ],
+          "max": 0,
+          "min": 0
+        }
+      ],
+      "positionals": []
+    },
+    "status": {
+      "commands": {},
+      "options": [],
+      "positionals": []
+    },
+    "top": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "ano"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "imposto"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "papel"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "sede"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "cae"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "pme"
+          ],
+          "max": 1,
+          "min": 1,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "long": [
+            "startup"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "default": [
+            "20"
+          ],
+          "long": [
+            "limit"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
+    "tui": {
+      "commands": {},
+      "options": [],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1
+        }
+      ]
+    },
+    "update": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "full"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "release-url"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": []
+    },
+    "watch": {
+      "commands": {
+        "add": {
+          "commands": {},
+          "options": [],
+          "positionals": [
+            {
+              "max": 1,
+              "min": 1,
+              "required": true
+            }
+          ]
+        },
+        "list": {
+          "commands": {},
+          "options": [],
+          "positionals": []
+        },
+        "notify": {
+          "commands": {},
+          "options": [],
+          "positionals": [
+            {
+              "default": [
+                "status"
+              ],
+              "max": 1,
+              "min": 1,
+              "values": [
+                "status",
+                "off",
+                "on",
+                "weekly",
+                "test",
+                "deliver"
+              ]
+            }
+          ]
+        },
+        "remove": {
+          "commands": {},
+          "options": [],
+          "positionals": [
+            {
+              "max": 1,
+              "min": 1,
+              "required": true
+            }
+          ]
+        },
+        "summary": {
+          "commands": {},
+          "options": [
+            {
+              "long": [
+                "nif"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "default": [
+                "7"
+              ],
+              "long": [
+                "days"
+              ],
+              "max": 1,
+              "min": 1
+            }
+          ],
+          "positionals": []
+        },
+        "sync": {
+          "commands": {},
+          "options": [],
+          "positionals": []
+        }
+      },
+      "options": [],
+      "positionals": []
+    }
+  },
+  "options": [
+    {
+      "global": true,
+      "long": [
+        "db"
+      ],
+      "max": 1,
+      "min": 1
+    },
+    {
+      "global": true,
+      "long": [
+        "json"
+      ],
+      "max": 0,
+      "min": 0
+    },
+    {
+      "default": [
+        "10"
+      ],
+      "long": [
+        "limit"
+      ],
+      "max": 1,
+      "min": 1
+    },
+    {
+      "long": [
+        "vies"
+      ],
+      "max": 0,
+      "min": 0
+    },
+    {
+      "global": true,
+      "long": [
+        "ine-cae"
+      ],
+      "max": 0,
+      "min": 0
+    }
+  ],
+  "positionals": [
+    {
+      "max": 1,
+      "min": 1
+    }
+  ]
+}

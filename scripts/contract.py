@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 SPEC = "crates/nifrs-cli/src/openapi.json"
+CLI = "crates/nifrs-cli/src/cli.json"
 JSON_TYPES = {dict: "object", list: "array", str: "string", bool: "boolean",
               int: "integer", float: "number", type(None): "null"}
 
@@ -145,6 +146,64 @@ def breaking(old, new):
     return sorted(set(errors))
 
 
+def argument(before, after, label):
+    """Mudanças num argumento capazes de quebrar um comando já escrito."""
+    errors = []
+    unlimited = float("inf")
+    if after["min"] > before["min"] or after.get("max", unlimited) < before.get("max", unlimited):
+        errors.append(f"{label} mudou o número de valores")
+    if after.get("required") and not before.get("required"):
+        errors.append(f"{label} passou a ser obrigatório")
+    if not before.get("required") and before.get("default", []) != after.get("default", []):
+        errors.append(f"{label} mudou o valor por omissão")
+    if before.get("delimiter") != after.get("delimiter"):
+        errors.append(f"{label} mudou o separador")
+    if "values" in after and ("values" not in before or set(before["values"]) - set(after["values"])):
+        errors.append(f"{label} restringiu os valores")
+    return errors
+
+
+def names(option):
+    return [f"--{n}" for n in option.get("long", [])] + [f"-{n}" for n in option.get("short", [])]
+
+
+def breaking_cli(old, new, path="nifrs", old_globals=(), new_globals=()):
+    """Comandos, argumentos e opções retirados ou restringidos. O que já estava oculto pode sair."""
+    errors = []
+    accepted = {name: option for option in (*new_globals, *new["options"]) for name in names(option)}
+    known = {name for option in (*old_globals, *old["options"]) for name in names(option)}
+    for option in old["options"]:
+        if option.get("hidden"):
+            continue
+        for name in names(option):
+            if name not in accepted:
+                errors.append(f"{path} perdeu {name}")
+                continue
+            errors += argument(option, accepted[name], f"{path} {name}")
+            if option.get("global") and not accepted[name].get("global"):
+                errors.append(f"{path} {name} deixou de servir para todos os comandos")
+    errors += [f"{path} passou a exigir {names(option)[0]}" for option in new["options"]
+               if option.get("required") and known.isdisjoint(names(option))]
+    for i, before in enumerate(old["positionals"]):
+        label = f"{path}, argumento {i + 1},"
+        if i < len(new["positionals"]):
+            errors += argument(before, new["positionals"][i], label)
+        elif not before.get("hidden"):
+            errors.append(f"{label} desapareceu")
+    errors += [f"{path} passou a exigir mais um argumento" for item in new["positionals"][len(old["positionals"]):]
+               if item.get("required")]
+    commands = {alias: item for name, item in new["commands"].items() for alias in (name, *item.get("aliases", []))}
+    old_globals = (*old_globals, *(o for o in old["options"] if o.get("global")))
+    new_globals = (*new_globals, *(o for o in new["options"] if o.get("global")))
+    for name, before in old["commands"].items():
+        for alias in (name, *before.get("aliases", [])):
+            if alias in commands:
+                errors += breaking_cli(before, commands[alias], f"{path} {alias}", old_globals, new_globals)
+            elif not before.get("hidden"):
+                errors.append(f"{path} {alias} desapareceu")
+    return sorted(set(errors))
+
+
 def main(reference=None):
     root = Path(__file__).parent.parent
     git = lambda *args: subprocess.check_output(["git", *args], cwd=root, text=True).strip()
@@ -152,6 +211,11 @@ def main(reference=None):
     old = json.loads(git("show", f"{reference}:{SPEC}"))
     new = json.loads((root / SPEC).read_text())
     errors = breaking(old, new)
+    # A v0.17.0 é anterior à descrição da CLI. Até à versão seguinte, serve a primeira edição guardada.
+    first = git("log", "--diff-filter=A", "--format=%H", "--", CLI).splitlines()
+    source = reference if git("ls-tree", "--name-only", reference, "--", CLI) else first[-1] if first else None
+    if source:
+        errors += breaking_cli(json.loads(git("show", f"{source}:{CLI}")), json.loads((root / CLI).read_text()))
     # Só uma nova versão principal pode retirar campos sem aviso prévio.
     major = re.search(r'(?m)^version = "(\d+)\.', (root / "Cargo.toml").read_text())[1]
     if errors and int(major) <= max(1, int(reference.lstrip("v").split(".")[0])):

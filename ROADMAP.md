@@ -247,6 +247,11 @@
 - [x] Passar os nomes de `indicators` para português, com os anteriores disponíveis até à v1.0.
 - [x] [Reduzir o espaço](docs/automacao.md#espaço-em-disco) ocupado pela publicação da base completa e pelas compilações.
 
+## Preparação da v1.0
+
+- [x] [Comparar os comandos e as opções da CLI](docs/compatibilidade.md#verificação) com a versão anterior antes de cada publicação.
+- [ ] Retirar os nomes anteriores de `indicators` e publicar a regra de versões.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.
