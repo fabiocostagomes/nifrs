@@ -247,6 +247,11 @@
 - [x] Passar os nomes de `indicators` para português, com os anteriores disponíveis até à v1.0.
 - [x] [Reduzir o espaço](docs/automacao.md#espaço-em-disco) ocupado pela publicação da base completa e pelas compilações.
 
+## v0.18.0 — Histórico dos avisos
+
+- [x] Mostrar na CLI o [histórico de um aviso](docs/avisos.md) do Portugal 2030 ou do PRR e pesquisar avisos por texto.
+- [ ] Disponibilizar os mesmos dados na API, no MCP e na Web, depois de recolher opiniões sobre o comando.
+
 ## Preparação da v1.0
 
 - [x] [Comparar os comandos e as opções da CLI](docs/compatibilidade.md#verificação) com a versão anterior antes de cada publicação.

@@ -2,7 +2,7 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
-## Por publicar
+## [0.18.0] — 2026-12-28
 
 Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir.
 
