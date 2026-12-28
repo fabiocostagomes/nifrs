@@ -15,11 +15,36 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  origem:
+    name: Identificar a revisão da tag
+    runs-on: ubuntu-latest
+    # Os binários e os pacotes saem todos deste commit.
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+
+      - name: Confirmar que a tag corresponde à versão dos pacotes
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '[.packages[].version] | unique | join(" ")')"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::A tag $TAG não corresponde à versão $version dos pacotes."
+            exit 1
+          fi
+
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.target }})
+    needs: origem
     if: ${{ !inputs.apenas_crates }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -43,6 +68,8 @@ jobs:
             archive: zip
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.origem.outputs.commit }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -93,10 +120,26 @@ jobs:
           name: dist-${{ matrix.target }}
           path: dist/*
 
+  pacotes:
+    name: Verificar os pacotes Rust
+    needs: origem
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.origem.outputs.commit }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Empacotar e compilar
+        run: cargo package --locked --workspace
+
   publish:
     name: Publicar GitHub Release
-    needs: build
+    needs: [build, pacotes]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -123,35 +166,21 @@ jobs:
 
   crates:
     name: Publicar no crates.io
-    needs: publish
-    if: ${{ !cancelled() && (needs.publish.result == 'success' || inputs.apenas_crates) }}
+    needs: [origem, pacotes, publish]
+    if: ${{ !cancelled() && needs.pacotes.result == 'success' && (needs.publish.result == 'success' || inputs.apenas_crates) }}
     runs-on: ubuntu-latest
     # O crates.io só aceita este repositório, este ficheiro e este ambiente.
     environment: crates-io
+    # Esta permissão abrange o job inteiro, por isso aqui nada se compila: o código
+    # das dependências poderia pedir um token para publicar.
     permissions:
       contents: read
       id-token: write
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ needs.origem.outputs.commit }}
           persist-credentials: false
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Confirmar que a tag corresponde à versão dos pacotes
-        run: |
-          version="$(cargo metadata --no-deps --format-version 1 | jq -r '[.packages[].version] | unique | join(" ")')"
-          if [ "v$version" != "$TAG" ]; then
-            echo "::error::A tag $TAG não corresponde à versão $version dos pacotes."
-            exit 1
-          fi
-
-      # As dependências compilam antes de o token existir.
-      - name: Empacotar e compilar
-        run: cargo package --locked --workspace
 
       - name: Pedir ao crates.io um token temporário
         id: auth
@@ -162,11 +191,12 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')"
           # O que já estiver publicado mantém-se, para se poder repetir após uma falha.
           for crate in nifrs-core nifrs-cli; do
             versions="$(curl -fsS --retry 3 "https://index.crates.io/ni/fr/$crate" | jq -r .vers)"
-            if grep -Fxq "${TAG#v}" <<< "$versions"; then
-              echo "$crate ${TAG#v} já está no crates.io."
+            if grep -Fxq "$version" <<< "$versions"; then
+              echo "$crate $version já está no crates.io."
             else
               cargo publish --locked --no-verify -p "$crate"
             fi

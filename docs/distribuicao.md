@@ -10,7 +10,7 @@ As [versões no GitHub](https://github.com/fabiocostagomes/nifrs/releases) inclu
 cargo publish --locked --workspace --dry-run
 ```
 
-Os pacotes [`nifrs-core`](https://crates.io/crates/nifrs-core) e [`nifrs-cli`](https://crates.io/crates/nifrs-cli) estão no crates.io desde a v0.19.0. Ao enviar uma tag, o [workflow da versão](../.github/workflows/release.yml) publica os binários no GitHub e, se todos compilarem, os dois pacotes. Confirma depois a instalação numa pasta temporária.
+Os pacotes [`nifrs-core`](https://crates.io/crates/nifrs-core) e [`nifrs-cli`](https://crates.io/crates/nifrs-cli) estão no crates.io desde a v0.19.0. Ao enviar uma tag, o [workflow da versão](../.github/workflows/release.yml) compila os binários e verifica os dois pacotes a partir do mesmo commit. Se tudo passar, publica primeiro no GitHub e depois no crates.io. Confirma depois a instalação numa pasta temporária.
 
 ```bash
 cargo install nifrs-cli --locked --root <pasta-temporária>
@@ -20,7 +20,7 @@ A [publicação](https://doc.rust-lang.org/cargo/reference/publishing.html) é d
 
 ### Autorização
 
-O workflow usa a [publicação de confiança](https://crates.io/docs/trusted-publishing) do crates.io. O GitHub comprova a origem do pedido e recebe um token que dura 30 minutos, por isso não há tokens guardados no repositório. Cada pacote tem de autorizar a mesma origem em **Settings → Trusted Publishing**.
+O workflow usa a [publicação de confiança](https://crates.io/docs/trusted-publishing) do crates.io. O GitHub comprova a origem do pedido e recebe um token que dura 30 minutos, por isso não há tokens guardados no repositório. O job que publica não compila nada, para que o código das dependências não possa pedir esse token. Cada pacote tem de autorizar a mesma origem em **Settings → Trusted Publishing**.
 
 | Campo | Valor |
 |---|---|
