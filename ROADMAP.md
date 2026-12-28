@@ -251,7 +251,7 @@
 
 - [x] Mostrar na CLI o [histórico de um aviso](docs/avisos.md) do Portugal 2030 ou do PRR e pesquisar avisos por texto.
 
-## Próxima versão — Avisos em todas as interfaces
+## v0.19.0 — Avisos em todas as interfaces
 
 - [x] Disponibilizar o [histórico dos avisos](docs/avisos.md#integrações) na API e no MCP, com as mesmas respostas da CLI.
 - [x] Pesquisar e consultar avisos [na interface Web](docs/avisos.md#na-interface-web) e abri-los a partir da ficha de uma entidade.

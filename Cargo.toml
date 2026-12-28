@@ -6,9 +6,9 @@ members = [
 ]
 
 [workspace.package]
-version = "0.18.0"
+version = "0.19.0"
 edition = "2024"
-authors = ["Fábio Gomes <fabiogomes127@gmail.com>"]
+authors = ["Fábio Gomes"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/fabiocostagomes/nifrs"
 homepage = "https://fabiocostagomes.github.io/nifrs/"

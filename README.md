@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.18.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 instalada continua a servir. Se ainda não a atualizaste desde a v0.16.1, corre `nifrs update` ou `nifrs update --full` para acelerar as comparações. Se lês o JSON de `indicators`, consulta os [nomes em transição](https://github.com/fabiocostagomes/nifrs/blob/main/docs/compatibilidade.md#nomes-em-transição).
+**Atualização para a v0.19.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 instalada continua a servir. Se ainda não a atualizaste desde a v0.16.1, corre `nifrs update` ou `nifrs update --full` para acelerar as comparações. Se lês o JSON de `indicators`, consulta os [nomes em transição](https://github.com/fabiocostagomes/nifrs/blob/main/docs/compatibilidade.md#nomes-em-transição).
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -96,7 +96,15 @@ Consulta os tamanhos e as fontes de cada publicação em [data-latest](https://g
 
 Em Windows x64, podes usar os [manifestos locais do WinGet ou do Scoop](https://github.com/fabiocostagomes/nifrs/blob/main/docs/distribuicao.md#windows-x64). O mesmo guia inclui a [construção do pacote para Arch Linux](https://github.com/fabiocostagomes/nifrs/blob/main/docs/distribuicao.md#arch-linux).
 
-### Opção 3 — Compilar a partir do código-fonte (Rust)
+### Opção 3 — Cargo (Rust)
+```bash
+cargo install nifrs-cli --locked
+nifrs update
+```
+
+O pacote chama-se `nifrs-cli` e instala o comando `nifrs`. A compilação inclui o SQLite e o Zstandard, por isso precisa de um compilador de C.
+
+### Opção 4 — Compilar a partir do repositório (Rust)
 ```bash
 cargo build --release
 ln -sf "$(pwd)/target/release/nifrs" ~/.local/bin/nifrs

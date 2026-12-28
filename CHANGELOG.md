@@ -2,7 +2,7 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
-## Por publicar
+## [0.19.0] — 2026-12-28
 
 Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir.
 
@@ -11,6 +11,7 @@ Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalad
 - `nifrs aviso` sem argumentos lista os avisos mais recentes.
 - Nas respostas sobre uma entidade, `aviso_codigo` indica o aviso de cada operação do Portugal 2030 e de cada projeto do PRR.
 - Ao ligar ou desligar a API local, as vistas de rankings, comparação e setores passam a atualizar os dados que mostram.
+- Também podes instalar com o Cargo, com `cargo install nifrs-cli --locked`.
 
 ## [0.18.0] — 2026-12-28
 

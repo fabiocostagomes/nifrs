@@ -1402,7 +1402,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nifrs-cli"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "axum",
  "clap",
@@ -1422,7 +1422,7 @@ dependencies = [
 
 [[package]]
 name = "nifrs-core"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "calamine",
  "chrono",
