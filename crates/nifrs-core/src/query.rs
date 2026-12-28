@@ -1,7 +1,7 @@
 mod avisos;
 pub use avisos::{
-    AtividadeAviso, Aviso, AvisoResumo, DistribuicaoAviso, EntidadeAviso, EstadoAviso, OutraEdicao,
-    PesquisaAvisos, normalizar_aviso,
+    AtividadeAviso, Aviso, AvisoRelacionado, AvisoResumo, DistribuicaoAviso, EdicoesAvisos,
+    EntidadeAviso, EstadoAviso, FonteAviso, PesquisaAvisos, normalizar_aviso,
 };
 mod indicators;
 pub use indicators::{

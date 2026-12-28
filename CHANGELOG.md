@@ -6,8 +6,8 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir.
 
-- `nifrs aviso` mostra o [histórico de um aviso do Portugal 2030](docs/avisos.md) a partir das operações aprovadas. Inclui o fundo por operação, as notas, as atividades, a execução, as entidades e os outros avisos com a mesma designação.
-- O mesmo comando pesquisa avisos por parte da designação, como em `nifrs aviso "inovação produtiva"`.
+- `nifrs aviso` mostra o [histórico de um aviso do Portugal 2030 ou do PRR](docs/avisos.md) a partir das operações aprovadas. Inclui o fundo por operação, as notas, as atividades, a parte já paga, as entidades e os avisos relacionados.
+- O mesmo comando pesquisa avisos por texto, como em `nifrs aviso "inovação produtiva"`. No PRR, a pesquisa usa o nome do investimento, porque a fonte não publica o do aviso.
 
 ## [0.17.0] — 2026-12-28
 

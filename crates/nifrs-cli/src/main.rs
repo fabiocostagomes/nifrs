@@ -28,7 +28,8 @@ use nifrs_core::bundle::{
 use nifrs_core::ingest::{BuildOptions, build_database, build_if_changed};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
 use nifrs_core::query::{
-    Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter, normalizar_aviso,
+    Database, FonteAviso, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter,
+    normalizar_aviso,
 };
 use nifrs_core::report::{ReportFormat, render_database_report};
 
@@ -200,9 +201,9 @@ enum Commands {
         #[arg(long)]
         cpv: Option<String>,
     },
-    /// Mostra o que foi aprovado num aviso do Portugal 2030 ou pesquisa avisos pela designação
+    /// Mostra o que foi aprovado num aviso do Portugal 2030 ou do PRR ou pesquisa avisos por texto
     Aviso {
-        /// Código (ex.: MPr-2024-2) ou parte da designação (ex.: "inovação produtiva")
+        /// Código (ex.: MPr-2024-2 ou 01/C05-i14.01/2025) ou texto (ex.: "inovação produtiva")
         aviso: String,
         /// Número máximo de entidades do aviso ou de avisos encontrados
         #[arg(long, default_value_t = 10)]
@@ -999,7 +1000,7 @@ fn cmd_aviso(
     as_json: bool,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(path)?;
-    if normalizar_aviso(text).is_none() {
+    let Some(code) = normalizar_aviso(text) else {
         let found = db.pesquisar_avisos(text, limit)?;
         if as_json {
             println!("{}", serde_json::to_string_pretty(&found)?);
@@ -1007,7 +1008,7 @@ fn cmd_aviso(
             format::print_avisos(&found, text);
         }
         return Ok(());
-    }
+    };
     match (db.aviso(text, limit)?, as_json) {
         (Some(report), true) => println!("{}", serde_json::to_string_pretty(&report)?),
         (Some(report), false) => format::print_aviso(&report),
@@ -1015,7 +1016,11 @@ fn cmd_aviso(
             "{}",
             serde_json::json!({ "found": false, "aviso": text.trim() })
         ),
-        (None, false) => format::print_aviso_ausente(text.trim(), db.edicao_pt2030()?.as_deref()),
+        (None, false) => {
+            let fonte = FonteAviso::do_codigo(&code);
+            let edition = db.edicao_avisos(fonte)?;
+            format::print_aviso_ausente(text.trim(), fonte, edition.as_deref());
+        }
     }
     Ok(())
 }

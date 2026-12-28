@@ -125,14 +125,15 @@ nifrs market 500051070 --cpv 452
 
 O comando mostra a concentração por ano e compara a entidade com outras de valor próximo na mesma categoria de contratos. Na interface Web, a ficha inclui também uma rede interativa de relações. O [guia de relações e comparação](https://github.com/fabiocostagomes/nifrs/blob/main/docs/mercado.md) explica os critérios e as limitações.
 
-## Histórico de um aviso do Portugal 2030
+## Histórico de um aviso do Portugal 2030 ou do PRR
 
 ```bash
 nifrs aviso MPr-2024-2
+nifrs aviso 01/C05-i14.01/2025
 nifrs aviso "inovação produtiva"
 ```
 
-O comando mostra as operações aprovadas num aviso, com o fundo habitual por projeto, as notas, as atividades, a execução e as entidades com mais apoio. Com texto, procura avisos pela designação. Não indica que avisos estão abertos. O [guia dos avisos](https://github.com/fabiocostagomes/nifrs/blob/main/docs/avisos.md) explica as limitações.
+O comando mostra as operações aprovadas num aviso, com o fundo habitual por projeto, as notas, as atividades, a parte já paga e as entidades com mais apoio. Com texto, procura avisos pela designação. No PRR, a designação é a do investimento, porque a fonte não publica o nome do aviso. Não indica que avisos estão abertos. O [guia dos avisos](https://github.com/fabiocostagomes/nifrs/blob/main/docs/avisos.md) explica as limitações.
 
 ## Acompanhar entidades
 

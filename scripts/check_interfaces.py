@@ -146,32 +146,47 @@ def check_market(command, get, nif, reports, cpv="452"):
 
 
 def check_calls(command, db):
-    """O retrato de um aviso coincide com as operações da base e não revela nomes de projetos."""
+    """O retrato de um aviso coincide com a base e não revela nomes de projetos."""
     run = lambda *args: json.loads(subprocess.check_output([*command, "aviso", *args, "--json"]))
     with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-        code, count, fund = conn.execute(
+        pt2030 = conn.execute(
             "SELECT aviso_codigo,COUNT(*),SUM(fundo_aprovado) FROM pt2030_operacoes "
             "GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 1").fetchone()
-        names = [n for n, in conn.execute(
-            "SELECT nome FROM pt2030_operacoes WHERE aviso_codigo=? AND length(nome)>20", [code])]
-        entities = conn.execute(
-            "SELECT COUNT(DISTINCT e.nif) FROM pt2030_entidades e JOIN pt2030_operacoes o "
-            "USING(codigo_operacao) WHERE o.aviso_codigo=?", [code]).fetchone()[0]
-    call = run(code.lower(), "--limit", "3")
-    check_contract(SPEC, SPEC["x-cli"]["aviso <CÓDIGO>"], call, "aviso")
-    assert (call["codigo"], call["total_operacoes"], call["total_entidades"]) == (code, count, entities)
-    assert abs(call["fundo_aprovado"] - fund) < 0.01 and len(call["entidades"]) == min(3, entities)
-    assert sum(a["operacoes"] for a in call["estados"]) == count
-    text = json.dumps(call, ensure_ascii=False)
-    assert not any(name in text for name in names), "O retrato revela o nome de um projeto"
-    found = run(code.rsplit("-", 1)[0], "--limit", "1000")
-    check_contract(SPEC, SPEC["x-cli"]["aviso <TEXTO>"], found, "aviso")
-    assert found["total"] == len(found["avisos"])
-    same = next(a for a in found["avisos"] if a["codigo"] == code)
-    assert all(call[key] == value for key, value in same.items() if key != "fundo_mediano")
-    assert same["fundo_mediano"] == call["fundo_por_operacao"]["mediana"]
-    assert run("XPTO-2000-1") == {"found": False, "aviso": "XPTO-2000-1"}
-    print(f"OK · Aviso {code} com {count} operações")
+        # O PRR só identifica o aviso no início do código do projeto.
+        prr = conn.execute(
+            "SELECT substr(cd_projeto,1,instr(cd_projeto,'.P')-1),COUNT(*),SUM(valor_aprovado) FROM prr_projetos "
+            "WHERE cd_projeto GLOB '[0-9]*/C*/20[0-9][0-9].P*' GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 1").fetchone()
+        samples = [
+            ("pt2030", *pt2030, "SELECT nome FROM pt2030_operacoes WHERE aviso_codigo=?1",
+             "SELECT COUNT(DISTINCT e.nif) FROM pt2030_entidades e JOIN pt2030_operacoes o "
+             "USING(codigo_operacao) WHERE o.aviso_codigo=?1")]
+        if prr:
+            samples.append(
+                ("prr", *prr, "SELECT ds_projeto FROM prr_projetos WHERE cd_projeto LIKE ?1||'.%'",
+                 "SELECT COUNT(DISTINCT nif) FROM prr_entidades WHERE cd_projeto LIKE ?1||'.%' "
+                 "AND papel_entidade='Beneficiário Final'"))
+        samples = [(*s[:4], {n for n, in conn.execute(s[4], [s[1]]) if n and len(n) > 20},
+                    conn.execute(s[5], [s[1]]).fetchone()[0]) for s in samples]
+    for source, code, count, fund, names, entities in samples:
+        call = run(code.lower(), "--limit", "3")
+        check_contract(SPEC, SPEC["x-cli"]["aviso <CÓDIGO>"], call, "aviso")
+        assert (call["fonte"], call["codigo"], call["total_operacoes"], call["total_entidades"]) == (
+            source, code, count, entities)
+        assert abs(call["fundo_aprovado"] - fund) < 0.01 and len(call["entidades"]) == min(3, entities)
+        assert sum(a["operacoes"] for a in call["estados"]) == (count if source == "pt2030" else 0)
+        # O nome do investimento é público e pode coincidir com o de um projeto.
+        shown = {call["designacao"], *(r["aviso"]["designacao"] for r in call["avisos_relacionados"])}
+        text = json.dumps(call, ensure_ascii=False)
+        assert not any(name in text for name in names - shown), "O retrato revela o nome de um projeto"
+        found = run(code.rsplit("-" if source == "pt2030" else "/", 1)[0], "--limit", "1000")
+        check_contract(SPEC, SPEC["x-cli"]["aviso <TEXTO>"], found, "aviso")
+        assert found["total"] == len(found["avisos"])
+        same = next(a for a in found["avisos"] if a["codigo"] == code)
+        assert all(call[key] == value for key, value in same.items() if key != "fundo_mediano")
+        assert same["fundo_mediano"] == call["fundo_por_operacao"]["mediana"]
+        print(f"OK · Aviso {code} com {count} operações")
+    for missing in ("XPTO-2000-1", "99/C99-i99/2000"):
+        assert run(missing) == {"found": False, "aviso": missing}
 
 
 def check(binary, db, previous=None, web=False):

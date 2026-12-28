@@ -261,9 +261,16 @@
       "Aviso": {
         "properties": {
           "atividades": {
-            "description": "CAE das operações, que pode diferir da atividade das entidades.",
+            "description": "CAE das operações, que pode diferir do das entidades. No PRR é o das entidades.",
             "items": {
               "$ref": "#/components/schemas/AtividadeAviso"
+            },
+            "type": "array"
+          },
+          "avisos_relacionados": {
+            "description": "Avisos do mesmo programa com a mesma designação ou do mesmo investimento do PRR.",
+            "items": {
+              "$ref": "#/components/schemas/AvisoRelacionado"
             },
             "type": "array"
           },
@@ -279,10 +286,15 @@
             ]
           },
           "custo_elegivel_aprovado": {
+            "description": "O PRR não publica este valor.",
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "designacao": {
+            "description": "Designação do aviso. No PRR é a do investimento, a única publicada.",
             "type": "string"
           },
           "edicao": {
@@ -305,6 +317,7 @@
             "type": "integer"
           },
           "estados": {
+            "description": "Vazio no PRR, que não publica o estado dos projetos.",
             "items": {
               "$ref": "#/components/schemas/EstadoAviso"
             },
@@ -318,13 +331,20 @@
               "null"
             ]
           },
+          "fonte": {
+            "$ref": "#/components/schemas/FonteAviso"
+          },
           "fundo_aprovado": {
             "format": "double",
             "type": "number"
           },
           "fundo_executado": {
+            "description": "O PRR não publica este valor.",
             "format": "double",
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "fundo_pago": {
             "format": "double",
@@ -349,20 +369,21 @@
                 "type": "null"
               }
             ],
-            "description": "Notas das candidaturas aprovadas. Nem todos os programas as publicam."
+            "description": "Notas das candidaturas aprovadas, na escala de cada aviso. Nem todos as publicam."
           },
           "operacoes_sem_entidade": {
-            "description": "Operações em que a fonte não indica o NIF de nenhum beneficiário.",
+            "description": "Operações sem nenhum beneficiário identificado como entidade.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
           },
-          "outras_edicoes": {
-            "description": "Avisos do mesmo programa com a mesma designação.",
-            "items": {
-              "$ref": "#/components/schemas/OutraEdicao"
-            },
-            "type": "array"
+          "pago_pct": {
+            "description": "Parte do fundo aprovado já paga.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "programas": {
             "items": {
@@ -371,6 +392,7 @@
             "type": "array"
           },
           "total_entidades": {
+            "description": "Beneficiários com NIF. No PRR contam apenas os beneficiários finais.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
@@ -382,6 +404,7 @@
           }
         },
         "required": [
+          "fonte",
           "codigo",
           "designacao",
           "edicao",
@@ -396,12 +419,31 @@
           "fundo_pago",
           "cofinanciamento_pct",
           "execucao_pct",
+          "pago_pct",
           "fundo_por_operacao",
           "nota",
           "atividades",
           "estados",
           "entidades",
-          "outras_edicoes"
+          "avisos_relacionados"
+        ],
+        "type": "object"
+      },
+      "AvisoRelacionado": {
+        "properties": {
+          "aviso": {
+            "$ref": "#/components/schemas/AvisoResumo"
+          },
+          "entidades_comuns": {
+            "description": "Entidades aprovadas nos dois avisos.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "aviso",
+          "entidades_comuns"
         ],
         "type": "object"
       },
@@ -410,31 +452,31 @@
           "codigo": {
             "type": "string"
           },
-          "custo_elegivel_aprovado": {
+          "designacao": {
+            "description": "Designação do aviso. No PRR é a do investimento, a única publicada.",
+            "type": "string"
+          },
+          "fonte": {
+            "$ref": "#/components/schemas/FonteAviso"
+          },
+          "fundo_aprovado": {
             "format": "double",
             "type": "number"
           },
-          "designacao": {
-            "type": "string"
-          },
-          "execucao_pct": {
-            "description": "Parte do fundo aprovado já executada.",
+          "fundo_mediano": {
+            "description": "Mediana do fundo aprovado por operação.",
             "format": "double",
             "type": [
               "number",
               "null"
             ]
           },
-          "fundo_aprovado": {
+          "fundo_pago": {
             "format": "double",
             "type": "number"
           },
-          "fundo_executado": {
-            "format": "double",
-            "type": "number"
-          },
-          "fundo_mediano": {
-            "description": "Mediana do fundo aprovado por operação.",
+          "pago_pct": {
+            "description": "Parte do fundo aprovado já paga.",
             "format": "double",
             "type": [
               "number",
@@ -448,14 +490,14 @@
           }
         },
         "required": [
+          "fonte",
           "codigo",
           "designacao",
           "total_operacoes",
-          "custo_elegivel_aprovado",
           "fundo_aprovado",
           "fundo_mediano",
-          "fundo_executado",
-          "execucao_pct"
+          "fundo_pago",
+          "pago_pct"
         ],
         "type": "object"
       },
@@ -2395,6 +2437,28 @@
       "Doctor": {
         "$ref": "#/components/schemas/Diagnosis"
       },
+      "EdicoesAvisos": {
+        "description": "Data em que cada edição dos dados foi publicada.",
+        "properties": {
+          "prr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pt2030": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pt2030",
+          "prr"
+        ],
+        "type": "object"
+      },
       "EntidadeAviso": {
         "properties": {
           "fundo_aprovado": {
@@ -3142,6 +3206,13 @@
         ],
         "type": "object"
       },
+      "FonteAviso": {
+        "enum": [
+          "pt2030",
+          "prr"
+        ],
+        "type": "string"
+      },
       "Freguesia": {
         "properties": {
           "codigo_ine": {
@@ -3785,24 +3856,6 @@
         ],
         "type": "object"
       },
-      "OutraEdicao": {
-        "properties": {
-          "aviso": {
-            "$ref": "#/components/schemas/AvisoResumo"
-          },
-          "entidades_comuns": {
-            "description": "Entidades aprovadas nos dois avisos.",
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "aviso",
-          "entidades_comuns"
-        ],
-        "type": "object"
-      },
       "ParceiroPrincipal": {
         "properties": {
           "nif": {
@@ -3869,12 +3922,8 @@
             },
             "type": "array"
           },
-          "edicao": {
-            "description": "Data em que a edição dos dados foi publicada.",
-            "type": [
-              "string",
-              "null"
-            ]
+          "edicoes": {
+            "$ref": "#/components/schemas/EdicoesAvisos"
           },
           "total": {
             "description": "Avisos encontrados, incluindo os que o limite deixou de fora.",
@@ -3884,7 +3933,7 @@
           }
         },
         "required": [
-          "edicao",
+          "edicoes",
           "total",
           "avisos"
         ],
