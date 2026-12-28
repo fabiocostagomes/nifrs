@@ -9,6 +9,12 @@ import urllib.request
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from contract import check as check_contract
+
+SPEC = json.loads((Path(__file__).parent.parent / "crates/nifrs-cli/src/openapi.json").read_text())
+# Válido, mas sem registos em nenhuma das bases publicadas.
+MISSING = "599999993"
+
 
 @contextmanager
 def serve(command):
@@ -27,9 +33,13 @@ def serve(command):
 
 
 def mcp(command, nif, extra=()):
+    return call_tools(command, [("entity_indicators", {"nif": nif}), ("database_diagnostics", {}),
+                                ("data_sources_status", {}), *extra])
+
+
+def call_tools(command, calls):
     requests = [{"method": "tools/list", "params": {}}]
-    for name, args in [("entity_indicators", {"nif": nif}), ("database_diagnostics", {}),
-                       ("data_sources_status", {}), *extra]:
+    for name, args in calls:
         requests.append({"method": "tools/call", "params": {"name": name, "arguments": args}})
     body = "".join(json.dumps(dict(req, id=i, jsonrpc="2.0")) + "\n"
                    for i, req in enumerate(requests, 1))
@@ -39,7 +49,74 @@ def mcp(command, nif, extra=()):
     assert not any("watch" in name or "changes" in name for name in names)
     assert all(item["params"]["name"] in names for item in requests[1:])
     assert not any(r["isError"] for r in results[1:])
-    return [json.loads(r["content"][0]["text"]) for r in results[1:]]
+    assert names == {*SPEC["x-mcp"], "generate_entity_report"}
+    answers = [json.loads(r["content"][0]["text"]) for r in results[1:]]
+    for (name, _), answer in zip(calls, answers):
+        check_contract(SPEC, SPEC["x-mcp"][name], answer, name)
+    return answers
+
+
+def check_errors(command, base, opener):
+    """Todos os erros da API vêm em JSON e a ausência de registo é igual nas três interfaces."""
+    entity = "/api/v1/entities/"
+    for path, code in [
+            ("/api/v1/inexistente", 404), (entity + "506811913?limit=x", 400), (entity + "abc", 400),
+            (entity + "%FF", 400), ("/api/v1/search", 400), ("/api/v1/search?q=porto&pme=x", 400),
+            ("/api/v1/rankings?ano=x", 400), ("/api/v1/sectors/62010/ine/x", 400), ("/api/v1/sectors/x", 400),
+            ("/api/v1/compare?nifs=506811913", 400), (entity + "506811913/market?cpv=x", 400),
+            *[(entity + MISSING + suffix, 404) for suffix in ("", "/analytics", "/indicators", "/market", "/report")]]:
+        try:
+            opener.open(base + path, timeout=60)
+        except urllib.error.HTTPError as error:
+            assert error.code == code, (path, error.code)
+            assert error.headers["Content-Type"].startswith("application/json"), path
+            check_contract(SPEC, "Error", json.load(error), path)
+        else:
+            raise AssertionError(f"{path} devia falhar")
+    try:
+        opener.open(urllib.request.Request(base + "/api/v1/status", data=b""), timeout=60)
+    except urllib.error.HTTPError as error:
+        assert error.code == 405
+        check_contract(SPEC, "Error", json.load(error), "POST")
+    else:
+        raise AssertionError("POST aceite")
+    missing = {"found": False, "nif": MISSING}
+    for name in ("lookup", "analyze", "indicators", "market"):
+        assert json.loads(subprocess.check_output([*command, name, MISSING, "--json"])) == missing, name
+    tools = ("lookup_nif", "analyze_entity", "entity_indicators", "entity_market")
+    assert call_tools(command, [(name, {"nif": MISSING}) for name in tools]) == [missing] * len(tools)
+    failed = subprocess.run([*command, "lookup", "abc", "--json"], capture_output=True, text=True)
+    assert failed.returncode == 1 and not failed.stdout
+    check_contract(SPEC, "Error", json.loads(failed.stderr), "CLI")
+    print("OK · Erros e entidades sem registo coerentes")
+
+
+def check_outputs(command, get, nif):
+    """A CLI, a API e o MCP devolvem o mesmo e cumprem o contrato, sem campos por documentar."""
+    other = "500391670"
+    cases = [
+        ("lookup", [nif, "--limit", "15"], "lookup_nif", {"nif": nif}, f"/api/v1/entities/{nif}"),
+        ("analyze", [nif], "analyze_entity", {"nif": nif}, f"/api/v1/entities/{nif}/analytics"),
+        ("compare", [nif, other], "compare_entities", {"nifs": [nif, other]}, f"/api/v1/compare?nifs={nif},{other}"),
+        ("search", ["Porto"], "search_entities", {"query": "Porto"}, "/api/v1/search?q=Porto"),
+        ("top", ["base", "--limit", "20"], "top_entities", {"fonte": "base"}, "/api/v1/rankings?fonte=base"),
+        ("sector <CAE>", ["62"], "sector_summary", {"cae": "62"}, "/api/v1/sectors/62"),
+        ("sector", ["--top", "20"], "sector_summary", {"top": 20}, "/api/v1/sectors"),
+        ("region <SEDE>", ["Lisboa"], "region_summary", {"sede": "Lisboa"}, "/api/v1/regions/Lisboa"),
+        ("region", ["--top", "20"], "region_summary", {"top": 20}, "/api/v1/regions"),
+    ]
+    tools = call_tools(command, [(tool, args) for _, _, tool, args, _ in cases])
+    for (name, args, tool, _, path), answer in zip(cases, tools):
+        value = json.loads(subprocess.check_output([*command, name.split()[0], *args, "--json"]))
+        check_contract(SPEC, SPEC["x-cli"][name], value, name)
+        assert value == answer, tool
+        assert value == get(path), path
+    doctor = json.loads(subprocess.check_output([*command, "doctor", "--json"]))
+    check_contract(SPEC, "Doctor", doctor, "doctor")
+    batch = json.loads(subprocess.check_output([*command, "batch", "--json"], text=True,
+                                               input=f"{nif}\n{MISSING}\n123456789\nabc\n"))
+    check_contract(SPEC, "Batch", batch, "batch")
+    print(f"OK · {len(cases)} consultas iguais na CLI, na API e no MCP")
 
 
 def check_market(command, get, nif, reports, cpv="452"):
@@ -90,16 +167,19 @@ def check(binary, db, previous=None, web=False):
                 return json.load(response)
 
         spec = get("/api/v1/openapi.json")
+        assert spec == SPEC, "O executável tem outra edição do contrato"
         assert get("/api/v1/status") == status
         assert get(entity + "/indicators") == report
         check_market(command, get, nif, market)
+        check_outputs(command, get, nif)
+        check_errors(command, base, opener)
         if status.get("indicator_coverage"):
             with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
                 sample, count = conn.execute(
                     "SELECT nif,COUNT(*) FROM public_indicators GROUP BY nif ORDER BY 2 DESC,nif LIMIT 1"
                 ).fetchone()
             cli = json.loads(subprocess.check_output([*command, "indicators", sample, "--json"]))
-            assert len(cli["extra"]) >= count
+            assert len(cli["fontes"]) >= count
             assert get(f"/api/v1/entities/{sample}/indicators") == cli == mcp(command, sample)[0]
             print(f"OK · {count} fontes de indicadores para {sample}")
         assert get("/health")["status"] == "ok"
@@ -124,12 +204,8 @@ def check(binary, db, previous=None, web=False):
             val = get(url)
             content = meta["get"]["responses"]["200"]["content"]
             name = content["application/json"]["schema"]["$ref"].split("/")[-1]
-            schema = spec["components"]["schemas"][name]
-            if schema["type"] == "array":
-                assert isinstance(val, list) and val, url
-                assert all(row.keys() >= set(schema["items"]["required"]) for row in val), url
-            else:
-                assert val.keys() >= set(schema["required"]), url
+            check_contract(SPEC, name, val, url)
+            assert val, url
             print(f"OK · {path}")
         if web:
             subprocess.run(["node", Path(__file__).with_name("check_network_web.cjs"), base], check=True, timeout=120)

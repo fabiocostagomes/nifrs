@@ -96,6 +96,7 @@ impl BuildOptions {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BuildReport {
     pub output_db: String,
     pub db_size_bytes: u64,

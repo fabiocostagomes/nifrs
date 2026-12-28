@@ -262,9 +262,17 @@ def sync_local(stack, db, manifest, tag, transaction=None):
     return dest
 
 
-def check_replica(tag, db, manifest):
+def check_replica(tag, db, bundle, manifest):
     """Verificar a base de cada temporizador, mesmo sem uma nova edição."""
-    if not enabled("SYNC_LOCAL_DB") or not db.is_file():
+    if not enabled("SYNC_LOCAL_DB"):
+        return
+    if not db.is_file():
+        # Com KEEP_DB=false fica só o pacote, que contém a mesma base comprimida.
+        archive = bundle / BUNDLE
+        if os.getenv("KEEP_DB") == "false":
+            if not archive.is_file() or sha256(archive) != manifest["zst_sha256"]:
+                raise RuntimeError(f"{tag}: o pacote {archive} não corresponde à publicação")
+            print(f"{tag}: pacote verificado em {archive}.")
         return
     if sha256(db) != manifest["sqlite_sha256"]:
         raise RuntimeError(f"{tag}: a base {db} não corresponde à publicação")
@@ -304,7 +312,7 @@ def run(tag, cache, out, bundle, work):
         check_freshness(previous["sources"], today)
         print(f"{tag}: sem alterações nas fontes. Mantida a publicação.")
         if not enabled("DRY_RUN"):
-            check_replica(tag, out, previous)
+            check_replica(tag, out, bundle, previous)
             with ExitStack() as stack:
                 dest = sync_local(stack, out, previous, tag)
             sync_watch(dest)
@@ -382,7 +390,7 @@ def publish_candidate(tag, out, bundle, work, old, previous, record=None):
             stack.enter_context(install(db, out, transaction=transaction))
             for name in (BUNDLE, MANIFEST):
                 stack.enter_context(install(folder / name, bundle / name, transaction=transaction))
-            check_replica(tag, out, candidate)
+            check_replica(tag, out, bundle, candidate)
             dest = sync_local(stack, out, candidate, tag, transaction)
     sync_watch(dest)
     if record:
@@ -397,6 +405,9 @@ def publish_candidate(tag, out, bundle, work, old, previous, record=None):
         # Retirar a pasta da fila atomicamente antes de apagar as cópias de trabalho.
         with tempfile.TemporaryDirectory(dir=out.parent, prefix=".nifrs-done-") as done:
             work.rename(Path(done) / "finished")
+    if os.getenv("KEEP_DB") == "false":
+        # A edição já está publicada e o pacote local permite recuperá-la.
+        out.unlink(missing_ok=True)
     print(f"{tag}: publicação verificada e cópias locais atualizadas.")
 
 

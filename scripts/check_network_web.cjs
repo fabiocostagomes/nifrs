@@ -82,6 +82,30 @@ async function main(base) {
     await page.locator("#meta", { hasText: target }).waitFor();
     assert.ok(!await page.locator("#explore").evaluate(el => el.open));
 
+    // Os indicadores são iguais com os nomes novos e com os de um servidor anterior à v0.17.
+    const views = [];
+    for (const removed of [["annual", "signing", "extra", "notices", "excluded"],
+                           ["anos", "prazos_assinatura", "fontes", "anuncios", "anuncios_excluidos"]]) {
+      await page.route("**/indicators", async route => {
+        const response = await route.fetch(), data = await response.json();
+        const local = [["dgal", { data: "2025-12-31", prazo_medio_dias: 12 }], ["apa", { registos: ["PT001"] }]];
+        for (const [fonte, valores] of local) {
+          data.fontes.push({ fonte, edicao: "2025", url: "", valores, origem: "local" });
+          data.extra.push({ source: fonte, edition: "2025", url: "", values: valores, origin: "local" });
+        }
+        for (const name of removed) delete data[name];
+        await route.fulfill({ response, json: data });
+      });
+      await page.goto(base + "/ui");
+      await open(page, "508085888");
+      await page.locator("#indicator-body table").first().waitFor();
+      views.push(await page.locator("#indicator-body").innerHTML());
+      await page.unroute("**/indicators");
+    }
+    assert.equal(views[0], views[1]);
+    for (const text of ["Fornecedor", "ACSS", "CORDIS", "TED", "12 dias", "PT001"]) assert.ok(views[0].includes(text), text);
+    assert.ok(!/undefined|NaN/.test(views[0]));
+
     // A página pública usa apenas os exemplos incluídos.
     await page.route("http://127.0.0.1:8080/**", route => route.abort());
     await page.goto(pathToFileURL(path.join(__dirname, "../site/index.html")).href);
@@ -89,7 +113,7 @@ async function main(base) {
     assert.ok(await nodes.count() > 5 && await inside());
     assert.match(await page.locator("#market-body").textContent(), /Liga a API local/);
     assert.deepEqual(errors, []);
-    console.log("OK · Rede, concentração e comparação na Web");
+    console.log("OK · Rede, concentração, comparação e indicadores na Web");
   } finally {
     await browser.close();
   }

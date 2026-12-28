@@ -286,26 +286,26 @@ mod tests {
         let db = Database::open_readonly(&db_path).unwrap();
         assert_eq!(db.diagnose(true).unwrap().indicator_coverage.len(), 3);
         let report = db.indicators("506811913").unwrap();
-        assert_eq!(report.extra.len(), 3);
-        assert_eq!(report.extra[0].values[0]["atos"], 7);
+        assert_eq!(report.fontes.len(), 3);
+        assert_eq!(report.fontes[0].valores[0]["atos"], 7);
         assert!(
             report
-                .extra
+                .fontes
                 .iter()
-                .all(|e| e.origin == "public" && e.license_url.is_some())
+                .all(|e| e.origem == "publica" && e.licenca_url.is_some())
         );
         let local = Connection::open(root.join("sample.sqlite.indicators.sqlite")).unwrap();
         local.execute_batch("CREATE TABLE editions(source,edition,url); CREATE TABLE indicators(source,nif,payload);
             INSERT INTO editions VALUES('acss','privada','local');
             INSERT INTO indicators VALUES('acss','506811913','[1]');").unwrap();
         let report = db.indicators("506811913").unwrap();
-        assert_eq!(report.extra.len(), 3);
-        assert_eq!(report.extra[0].origin, "local");
-        assert_eq!(report.extra[0].values, json!([1]));
+        assert_eq!(report.fontes.len(), 3);
+        assert_eq!(report.fontes[0].origem, "local");
+        assert_eq!(report.fontes[0].valores, json!([1]));
         assert!(
             db.contract_indicators("506811913")
                 .unwrap()
-                .extra
+                .fontes
                 .is_empty()
         );
         drop(local);

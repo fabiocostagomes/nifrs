@@ -4,22 +4,61 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 
 - Trata o NIF como uma cadeia de nove dígitos. Uma consulta direta de ficha inexistente devolve HTTP 404. Na comparação, verifica `found` antes de usar `summary`.
 - Os campos obrigatórios de cada resposta estão em `required`. Aceita campos adicionais. Um campo opcional pode estar ausente. Um valor nulo indica ausência de informação. Os montantes são em euros e os prazos em dias.
-- Uma evolução compatível pode acrescentar campos e novas rotas. A remoção de campos obrigatórios e as mudanças de tipo ou significado exigem uma nova versão da API ou um período de migração documentado. Antes da versão 1.0 do programa, este compromisso abrange os campos documentados na especificação. As tabelas SQLite internas podem mudar.
-- Usa `--json` na CLI. Os textos, o HTML e a disposição do terminal podem mudar. Os erros de argumentos HTTP podem vir em texto simples e os erros da aplicação incluem `error` em JSON.
-- No MCP, lê `result.isError` e o texto de `result.content`. As ferramentas `entity_indicators`, `entity_market`, `data_sources_status` e `database_diagnostics` devolvem JSON no texto. A última executa o diagnóstico rápido. Usa `nifrs doctor --deep` na CLI para verificar todo o SQLite.
+- Uma evolução compatível pode acrescentar campos, rotas e valores às enumerações. A remoção de campos obrigatórios e as mudanças de tipo ou significado exigem uma nova versão da API ou um período de migração documentado. Antes da versão 1.0 do programa, este compromisso abrange os campos documentados na especificação. As tabelas SQLite internas podem mudar.
+- Usa `--json` na CLI. Os textos, o HTML e a disposição do terminal podem mudar. `x-cli` e `x-mcp`, na especificação, associam cada comando e cada ferramenta ao esquema da resposta.
+- No MCP, lê `result.isError` e o texto de `result.content`. O texto é o mesmo JSON da CLI e da API, exceto em `generate_entity_report`, que devolve Markdown ou HTML. `database_diagnostics` executa o diagnóstico rápido. Usa `nifrs doctor --deep` na CLI para verificar todo o SQLite.
 - A validação VIES e as duas consultas individuais ao INE contactam serviços externos. As restantes consultas funcionam offline. A lista `watch` e o seu histórico estão disponíveis na CLI e, mediante opção explícita, na [sessão local](acompanhamento.md#histórico-privado-na-web) de `serve --watch` (leitura) ou `serve --watch-edit` (edição). A API pública e o MCP continuam sem acesso. Os dados importados voluntariamente para `*.indicators.sqlite` tornam-se consultáveis pela API e pelo MCP. Mantém o servidor em `127.0.0.1` se só quiseres acesso local. Os dossiês HTML e Markdown incluem apenas dados calculados a partir da base principal.
+
+## Erros e entidades sem registo
+
+| Situação | API | CLI com `--json` | MCP |
+|---|---|---|---|
+| Entidade sem registo na base | 404 e `error` | `{"found": false, "nif": "…"}`, código 0 | `{"found": false, "nif": "…"}` |
+| NIF ou parâmetro inválido | 400 e `error` | `{"error": "…"}` em stderr, código 1 | `isError` e uma mensagem |
+| Rota ou método inexistente | 404 ou 405 e `error` | Mensagem de ajuda em stderr, código 2 | `isError` ou erro JSON-RPC |
+| Falha na consulta ao INE | 502 e `error` | Campo `erro` no resultado | `isError` e uma mensagem |
+| Base em falta | 503 e `error` | `{"error": "…"}` em stderr, código 1 | O servidor não arranca |
+
+`report` não tem resultado em JSON e termina com erro se a entidade não constar da base. `doctor --json` escreve a falha em stdout, com `ok` a falso e código 1. Os textos das mensagens podem mudar.
+
+## Nomes dos campos
+
+Os dados das entidades usam nomes em português. O estado do programa e o histórico local (`status`, `doctor`, `update`, `build`, `watch` e `changes`) usam nomes em inglês. Mantêm-se como exceções `kind`, `found`, `summary`, `entries` e `rank`, já usados desde as primeiras versões.
+
+### Nomes em transição
+
+Na v0.17.0, `indicators` devolve os nomes novos e os anteriores, com os mesmos valores. Os anteriores estão assinalados com `deprecated` na especificação e saem na v1.0.
+
+| Anterior | Novo | Campos de cada elemento, do anterior para o novo |
+|---|---|---|
+| `annual` | `anos` | `year` → `ano`, `role` → `papel`, `contracts` → `contratos`, `amount` → `valor_total` |
+| `signing` | `prazos_assinatura` | `procedure` → `procedimento`, `notices` → `anuncios`, `median_days` → `mediana_dias` |
+| `extra` | `fontes` | `source` → `fonte`, `edition` → `edicao`, `values` → `valores`, `origin` → `origem`, `attribution` → `atribuicao`, `license_url` → `licenca_url` |
+| `notices` | `anuncios` | |
+| `excluded` | `anuncios_excluidos` | |
+
+O valor `public` de `origin` corresponde a `publica` em `origem`.
 
 ## Indicadores desde a v0.13.0
 
-`status` pode incluir `indicator_coverage`. Cada elemento indica a fonte, o período, as entidades elegíveis e com correspondência, o número de observações e a percentagem de correspondência. A ausência do campo numa base antiga equivale a uma lista vazia. No resultado de `indicators`, os objetos de `extra` passam a indicar `origin` (`public` ou `local`). Os públicos incluem ainda `attribution` e `license_url`. Lê os [campos e limitações de cada fonte](indicadores.md) antes de combinar edições.
+`status` pode incluir `indicator_coverage`. Cada elemento indica a fonte, o período, as entidades elegíveis e com correspondência, o número de observações e a percentagem de correspondência. A ausência do campo numa base antiga equivale a uma lista vazia. No resultado de `indicators`, cada elemento de `fontes` indica em `origem` se a fonte é `publica` ou `local`. As públicas incluem ainda `atribuicao` e `licenca_url`. Lê os [campos e limitações de cada fonte](indicadores.md) antes de combinar edições.
 
 ## Verificação
 
-`scripts/check-release.sh` verifica as rotas locais, compara o estado com o binário anterior, confronta os indicadores da CLI, da API e do MCP e compara as 16 consultas de referência. Os testes usam uma base oficial com os dados do município de Ponte de Lima e arrancam o serviço em loopback numa porta temporária. As rotas VIES e INE com acesso à rede ficam de fora. Para repetir apenas a integração, executa o comando seguinte.
+`scripts/check-release.sh` verifica as rotas locais, compara o estado com o binário anterior, confronta as respostas da CLI, da API e do MCP entre si e com a especificação e compara as 16 consultas de referência. Os testes usam uma base oficial com os dados do município de Ponte de Lima e arrancam o serviço em loopback numa porta temporária. As rotas VIES e INE com acesso à rede ficam de fora. Para repetir apenas a integração, executa o comando seguinte.
 
 ```bash
 python3 -B scripts/check_interfaces.py target/release/nifrs data/nifrs.sqlite "$(command -v nifrs)"
 ```
+
+`openapi.json` é gerado a partir dos tipos que o programa serializa. O teste `openapi_matches_serialized_types` falha se divergirem. Depois de uma alteração intencional, regenera o ficheiro e compara-o com a última versão publicada.
+
+```bash
+NIFRS_UPDATE_CONTRACT=1 cargo test -p nifrs-core openapi_matches
+python3 -B scripts/contract.py
+```
+
+O segundo comando falha se uma resposta perder um campo, mudar de tipo ou deixar de garantir um valor. Só aceita retirar campos assinalados com `deprecated`.
 
 Com Chrome e Playwright, acrescenta `--web` para testar também a rede de relações, a concentração e a comparação na interface.
 

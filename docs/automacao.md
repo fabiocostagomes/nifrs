@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.16.1 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.17.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Preparar os indicadores públicos
 
@@ -52,6 +52,14 @@ O ensaio consulta a publicação e pode atualizar a cache. Para testar toda a co
 - As execuções que partilham `CACHE_DIR` (por omissão `cache/release`) usam o mesmo bloqueio local. Evita publicar a mesma variante em simultâneo noutra máquina.
 - `SYNC_LOCAL_DB=true` também sincroniza a base de consulta do utilizador. Os dois serviços só substituem a variante correspondente, reconhecida pelos primeiros anos BASE, AT e EU FTS. O semanal instala a compacta se o destino estiver vazio. O mensal atualiza uma base completa já selecionada com `nifrs update --full`. Uma base desconhecida, com fontes adicionais ou ligada por um link simbólico é preservada.
 - `ONLY_EXPLICIT=true` exclui as fontes sem licença aberta explícita. Confirma o impacto na cobertura antes de mudar a seleção de fontes ou anos.
+
+### Espaço em disco
+
+A base completa descomprimida ocupa cerca de 3,5 GB e só serve para verificar a edição publicada. Com `KEEP_DB=false`, o publicador apaga-a no fim e guarda o pacote de 600 MB, que contém a mesma base. Nas execuções sem novidades, confere o SHA-256 do pacote em vez do da base. O serviço mensal já usa esta opção. A construção seguinte continua a precisar de cerca de 8 GB livres, para a base em preparação e a sua cópia compactada.
+
+Para voltar a ter a base descomprimida, corre `zstd -d data/bundle-full/nifrs.sqlite.zst -o data/nifrs-full.sqlite`.
+
+As compilações de desenvolvimento acumulam-se em `target/debug`. Se faltar espaço, `cargo clean --profile dev` apaga-as sem afetar o executável usado pelos temporizadores.
 
 ## Validações e recuperação
 

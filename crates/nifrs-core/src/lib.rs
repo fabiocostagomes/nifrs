@@ -3,6 +3,8 @@
 
 pub mod bundle;
 pub mod catalog;
+#[cfg(test)]
+mod contrato;
 pub mod error;
 pub mod http;
 pub mod ine_cae;

@@ -9,33 +9,44 @@ use super::Database;
 use crate::error::{NifrsError, Result};
 use crate::nif::{NifParseOutcome, parse_collective_nif};
 
+/// Contratos de um ano, num dos papéis.
 #[derive(Debug, Serialize)]
-pub struct AnnualContracts {
-    pub year: i64,
-    pub role: String,
-    pub contracts: u64,
-    pub amount: f64,
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ContratosAno {
+    pub ano: i64,
+    #[cfg_attr(test, schemars(extend("enum" = ["adjudicatario", "adjudicante"])))]
+    pub papel: String,
+    pub contratos: u64,
+    pub valor_total: f64,
 }
+/// Tempo entre a publicação do anúncio e a primeira assinatura.
 #[derive(Debug, Serialize)]
-pub struct SigningTime {
-    pub procedure: String,
-    pub notices: usize,
-    pub median_days: f64,
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct PrazoAssinatura {
+    pub procedimento: String,
+    pub anuncios: usize,
+    pub mediana_dias: f64,
 }
+/// Observações de uma fonte pública ou importada localmente.
 #[derive(Debug, Serialize)]
-pub struct ExtraIndicator {
-    pub source: String,
-    pub edition: String,
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct IndicadorFonte {
+    pub fonte: String,
+    pub edicao: String,
     pub url: String,
-    pub values: serde_json::Value,
-    pub origin: &'static str,
+    /// Registos próprios de cada fonte.
+    #[cfg_attr(test, schemars(extend("type" = ["array", "object"])))]
+    pub valores: serde_json::Value,
+    #[cfg_attr(test, schemars(extend("enum" = ["publica", "local"])))]
+    pub origem: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub attribution: Option<String>,
+    pub atribuicao: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub license_url: Option<&'static str>,
+    pub licenca_url: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct IndicatorCoverage {
     pub source: String,
     pub period: String,
@@ -45,16 +56,110 @@ pub struct IndicatorCoverage {
     pub match_pct: f64,
 }
 #[derive(Debug, Serialize)]
-pub struct Indicators {
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Indicadores {
     pub nif: String,
-    pub annual: Vec<AnnualContracts>,
-    pub notices: usize,
-    pub excluded: usize,
-    pub signing: Vec<SigningTime>,
-    pub extra: Vec<ExtraIndicator>,
+    pub anos: Vec<ContratosAno>,
+    pub anuncios: usize,
+    /// Anúncios sem contrato associado ou com datas inválidas.
+    pub anuncios_excluidos: usize,
+    pub prazos_assinatura: Vec<PrazoAssinatura>,
+    pub fontes: Vec<IndicadorFonte>,
+    #[serde(flatten)]
+    pub(crate) antigos: antigos::Indicators,
 }
 
-fn external(path: &str, nif: &str) -> Result<Vec<ExtraIndicator>> {
+/// Nomes anteriores à v0.17, repetidos na resposta até à v1.0.
+mod antigos {
+    use super::{Indicadores, Serialize};
+
+    #[derive(Debug, Serialize)]
+    #[cfg_attr(test, derive(schemars::JsonSchema))]
+    pub struct AnnualContracts {
+        year: i64,
+        role: String,
+        contracts: u64,
+        amount: f64,
+    }
+    #[derive(Debug, Serialize)]
+    #[cfg_attr(test, derive(schemars::JsonSchema))]
+    pub struct SigningTime {
+        procedure: String,
+        notices: usize,
+        median_days: f64,
+    }
+    #[derive(Debug, Serialize)]
+    #[cfg_attr(test, derive(schemars::JsonSchema))]
+    pub struct ExtraIndicator {
+        source: String,
+        edition: String,
+        url: String,
+        #[cfg_attr(test, schemars(extend("type" = ["array", "object"])))]
+        values: serde_json::Value,
+        origin: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        attribution: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        license_url: Option<&'static str>,
+    }
+    #[derive(Debug, Default, Serialize)]
+    #[cfg_attr(test, derive(schemars::JsonSchema))]
+    pub struct Indicators {
+        /// Usa `anos`.
+        #[cfg_attr(test, schemars(extend("deprecated" = true)))]
+        annual: Vec<AnnualContracts>,
+        /// Usa `anuncios`.
+        #[cfg_attr(test, schemars(extend("deprecated" = true)))]
+        notices: usize,
+        /// Usa `anuncios_excluidos`.
+        #[cfg_attr(test, schemars(extend("deprecated" = true)))]
+        excluded: usize,
+        /// Usa `prazos_assinatura`.
+        #[cfg_attr(test, schemars(extend("deprecated" = true)))]
+        signing: Vec<SigningTime>,
+        /// Usa `fontes`.
+        #[cfg_attr(test, schemars(extend("deprecated" = true)))]
+        extra: Vec<ExtraIndicator>,
+    }
+
+    impl From<&Indicadores> for Indicators {
+        fn from(r: &Indicadores) -> Self {
+            let annual = r.anos.iter().map(|a| AnnualContracts {
+                year: a.ano,
+                role: a.papel.clone(),
+                contracts: a.contratos,
+                amount: a.valor_total,
+            });
+            let signing = r.prazos_assinatura.iter().map(|p| SigningTime {
+                procedure: p.procedimento.clone(),
+                notices: p.anuncios,
+                median_days: p.mediana_dias,
+            });
+            let extra = r.fontes.iter().map(|f| ExtraIndicator {
+                source: f.fonte.clone(),
+                edition: f.edicao.clone(),
+                url: f.url.clone(),
+                values: f.valores.clone(),
+                origin: if f.origem == "publica" {
+                    "public"
+                } else {
+                    "local"
+                },
+                attribution: f.atribuicao.clone(),
+                license_url: f.licenca_url,
+            });
+            Self {
+                annual: annual.collect(),
+                notices: r.anuncios,
+                excluded: r.anuncios_excluidos,
+                signing: signing.collect(),
+                extra: extra.collect(),
+            }
+        }
+    }
+}
+
+fn external(path: &str, nif: &str) -> Result<Vec<IndicadorFonte>> {
     let file = format!("{path}.indicators.sqlite");
     if !Path::new(&file).is_file() {
         return Ok(vec![]);
@@ -64,14 +169,14 @@ fn external(path: &str, nif: &str) -> Result<Vec<ExtraIndicator>> {
     let mut rows = stmt.query([nif])?;
     let mut items = Vec::new();
     while let Some(row) = rows.next()? {
-        items.push(ExtraIndicator {
-            origin: "local",
-            attribution: None,
-            license_url: None,
-            source: row.get(0)?,
-            edition: row.get(1)?,
+        items.push(IndicadorFonte {
+            origem: "local",
+            atribuicao: None,
+            licenca_url: None,
+            fonte: row.get(0)?,
+            edicao: row.get(1)?,
             url: row.get(2)?,
-            values: serde_json::from_str(&row.get::<_, String>(3)?)?,
+            valores: serde_json::from_str(&row.get::<_, String>(3)?)?,
         });
     }
     Ok(items)
@@ -104,7 +209,7 @@ impl Database {
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    fn published(&self, nif: &str) -> Result<Vec<ExtraIndicator>> {
+    fn published(&self, nif: &str) -> Result<Vec<IndicadorFonte>> {
         if !self.caps.has_public_indicators {
             return Ok(vec![]);
         }
@@ -135,36 +240,37 @@ impl Database {
             };
             let (date, period, org, license): (String, String, String, String) =
                 (row.get(1)?, row.get(2)?, row.get(4)?, row.get(5)?);
-            items.push(ExtraIndicator {
-                source,
-                edition: format!("{date} · {period}"),
+            items.push(IndicadorFonte {
+                fonte: source,
+                edicao: format!("{date} · {period}"),
                 url: row.get(3)?,
-                values: serde_json::from_str(&row.get::<_, String>(6)?)?,
-                origin: "public",
-                attribution: Some(format!(
+                valores: serde_json::from_str(&row.get::<_, String>(6)?)?,
+                origem: "publica",
+                atribuicao: Some(format!(
                     "{org} · {license} · Seleção de entidades coletivas pelo nifrs. {method}"
                 )),
-                license_url: Some(terms),
+                licenca_url: Some(terms),
             });
         }
         Ok(items)
     }
 
-    pub fn indicators(&self, raw: &str) -> Result<Indicators> {
+    pub fn indicators(&self, raw: &str) -> Result<Indicadores> {
         let mut result = self.contract_indicators(raw)?;
-        result.extra = self.published(&result.nif)?;
+        result.fontes = self.published(&result.nif)?;
         // Uma edição importada explicitamente mantém a prioridade para este
         // NIF e fonte, sem misturar nem somar valores das duas edições.
         for item in external(&self.path, &result.nif)? {
-            result.extra.retain(|p| p.source != item.source);
-            result.extra.push(item);
+            result.fontes.retain(|p| p.fonte != item.fonte);
+            result.fontes.push(item);
         }
-        result.extra.sort_by(|a, b| a.source.cmp(&b.source));
+        result.fontes.sort_by(|a, b| a.fonte.cmp(&b.fonte));
+        result.antigos = (&result).into();
         Ok(result)
     }
 
     /// Apenas Portal BASE, sem consultar ou exportar ficheiros locais opcionais.
-    pub fn contract_indicators(&self, raw: &str) -> Result<Indicators> {
+    pub fn contract_indicators(&self, raw: &str) -> Result<Indicadores> {
         let NifParseOutcome::Accepted { nif, .. } = parse_collective_nif(raw) else {
             return Err(NifrsError::InvalidOrFilteredNif(
                 "indica um NIF coletivo válido".into(),
@@ -176,7 +282,7 @@ impl Database {
             [&nif],
             |r| r.get::<_, bool>(0),
         )? {
-            return Err(NifrsError::Other("Entidade ausente da base atual".into()));
+            return Err(NifrsError::EntityNotFound);
         }
         let sql = if self.is_base_resumo_ready()? {
             "SELECT ano,papel,num_contratos,valor_total FROM base_nif_papel_ano_resumo
@@ -186,36 +292,37 @@ impl Database {
              FROM (SELECT DISTINCT papel,id_contrato FROM base_contrato_partes WHERE nif=?1) p
              JOIN base_contratos c USING(id_contrato) WHERE c.ano>0 GROUP BY c.ano,p.papel ORDER BY c.ano,p.papel"
         };
-        let annual = self
+        let anos = self
             .conn
             .prepare_cached(sql)?
             .query_map([&nif], |r| {
-                Ok(AnnualContracts {
-                    year: r.get(0)?,
-                    role: r.get(1)?,
-                    contracts: r.get(2)?,
-                    amount: r.get(3)?,
+                Ok(ContratosAno {
+                    ano: r.get(0)?,
+                    papel: r.get(1)?,
+                    contratos: r.get(2)?,
+                    valor_total: r.get(3)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut result = Indicators {
-            annual,
-            extra: vec![],
+        let mut result = Indicadores {
+            anos,
+            fontes: vec![],
             nif,
-            notices: 0,
-            excluded: 0,
-            signing: vec![],
+            anuncios: 0,
+            anuncios_excluidos: 0,
+            prazos_assinatura: vec![],
+            antigos: Default::default(),
         };
         if !self.caps.has_base_anuncios {
             return Ok(result);
         }
-        result.notices = self.conn.query_row(
+        result.anuncios = self.conn.query_row(
             "SELECT COUNT(*) FROM base_anuncios WHERE nif_entidade=?1",
             [&result.nif],
             |r| r.get(0),
         )?;
-        result.excluded = result.notices;
-        if result.notices == 0 {
+        result.anuncios_excluidos = result.anuncios;
+        if result.anuncios == 0 {
             return Ok(result);
         }
         // Exigir comprador, número e identificador coincidentes. Contratos por
@@ -245,7 +352,7 @@ impl Database {
                 *slot = item;
             }
         }
-        result.excluded -= first.len();
+        result.anuncios_excluidos -= first.len();
         let mut grouped = BTreeMap::<String, Vec<i64>>::new();
         for (days, procedure) in first.into_values() {
             grouped.entry(procedure).or_default().push(days);
@@ -253,10 +360,10 @@ impl Database {
         for (procedure, mut times) in grouped {
             times.sort_unstable();
             let n = times.len();
-            result.signing.push(SigningTime {
-                procedure,
-                notices: n,
-                median_days: (times[(n - 1) / 2] + times[n / 2]) as f64 / 2.0,
+            result.prazos_assinatura.push(PrazoAssinatura {
+                procedimento: procedure,
+                anuncios: n,
+                mediana_dias: (times[(n - 1) / 2] + times[n / 2]) as f64 / 2.0,
             });
         }
         Ok(result)
@@ -284,9 +391,9 @@ mod tests {
         ").unwrap();
         let db = Database::from_connection(c, ":memory:".into()).unwrap();
         let result = db.indicators("506811913").unwrap();
-        assert_eq!(result.notices, 4);
-        assert_eq!(result.excluded, 2);
-        assert_eq!(result.signing[0].median_days, 5.5);
+        assert_eq!(result.anuncios, 4);
+        assert_eq!(result.anuncios_excluidos, 2);
+        assert_eq!(result.prazos_assinatura[0].mediana_dias, 5.5);
         assert!(db.indicators("123456789").is_err());
     }
 }

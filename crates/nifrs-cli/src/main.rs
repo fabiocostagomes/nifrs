@@ -318,6 +318,7 @@ fn emit(args: std::fmt::Arguments<'_>, end: &str) {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    let as_json = cli.json;
     let db_path = cli.db.unwrap_or_else(default_db_path);
 
     let result = match cli.command {
@@ -445,7 +446,11 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Erro: {e}");
+            if as_json {
+                eprintln!("{}", serde_json::json!({"error": e.to_string()}));
+            } else {
+                eprintln!("Erro: {e}");
+            }
             ExitCode::FAILURE
         }
     }
@@ -937,13 +942,35 @@ fn cmd_top(
     Ok(())
 }
 
+/// `None` se a entidade não constar da base, depois de o comunicar.
+fn found<T>(
+    result: nifrs_core::error::Result<T>,
+    nif: &str,
+    as_json: bool,
+) -> nifrs_core::error::Result<Option<T>> {
+    match result {
+        Err(nifrs_core::error::NifrsError::EntityNotFound) => {
+            if as_json {
+                println!("{}", serde_json::json!({ "found": false, "nif": nif }));
+            } else {
+                println!("Nenhum registo encontrado para o NIF {nif}.");
+            }
+            Ok(None)
+        }
+        other => other.map(Some),
+    }
+}
+
 fn cmd_market(
     path: &Path,
     nif: &str,
     cpv: Option<&str>,
     as_json: bool,
 ) -> nifrs_core::error::Result<()> {
-    let report = Database::open_readonly(path)?.market(nif, cpv)?;
+    let result = Database::open_readonly(path)?.market(nif, cpv);
+    let Some(report) = found(result, nif, as_json)? else {
+        return Ok(());
+    };
     if as_json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
@@ -953,50 +980,53 @@ fn cmd_market(
 }
 
 fn cmd_indicators(path: &Path, nif: &str, as_json: bool) -> nifrs_core::error::Result<()> {
-    let report = Database::open_readonly(path)?.indicators(nif)?;
+    let result = Database::open_readonly(path)?.indicators(nif);
+    let Some(report) = found(result, nif, as_json)? else {
+        return Ok(());
+    };
     if as_json {
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
     }
     println!("Portal BASE · {}", report.nif);
-    for year in report.annual {
+    for year in report.anos {
         println!(
             "{}  {:<16} {:>7} contratos  {:>18}",
-            year.year,
-            year.role,
-            year.contracts,
-            format::fmt_eur(year.amount)
+            year.ano,
+            year.papel,
+            year.contratos,
+            format::fmt_eur(year.valor_total)
         );
     }
     println!(
         "Prazo até à primeira assinatura · {} anúncios · {} excluídos",
-        report.notices, report.excluded
+        report.anuncios, report.anuncios_excluidos
     );
-    for item in report.signing {
+    for item in report.prazos_assinatura {
         println!(
             "{} · mediana de {:.1} dias · {} anúncios",
-            item.procedure, item.median_days, item.notices
+            item.procedimento, item.mediana_dias, item.anuncios
         );
     }
-    for source in report.extra {
+    for source in report.fontes {
         println!(
             "\n{} · {} · {}",
-            source.source.to_uppercase(),
-            source.edition,
+            source.fonte.to_uppercase(),
+            source.edicao,
             source.url
         );
-        if let (Some(credit), Some(terms)) = (&source.attribution, source.license_url) {
+        if let (Some(credit), Some(terms)) = (&source.atribuicao, source.licenca_url) {
             println!("{credit}\n{terms}");
-            if let Some(records) = source.values.as_array() {
+            if let Some(records) = source.valores.as_array() {
                 for row in records {
-                    print_public_indicator(&source.source, row);
+                    print_public_indicator(&source.fonte, row);
                 }
                 continue;
             }
         } else {
             println!("Importação local");
         }
-        println!("{}", serde_json::to_string_pretty(&source.values)?);
+        println!("{}", serde_json::to_string_pretty(&source.valores)?);
     }
     Ok(())
 }
@@ -1038,14 +1068,7 @@ fn cmd_doctor(path: &Path, deep: bool, as_json: bool) -> ExitCode {
     match checked {
         Ok(report) => {
             if as_json {
-                println!(
-                    "{}",
-                    serde_json::json!({"ok":true,"version":version,"deep":deep,
-                    "db_path":report.database.db_path,"schema_version":report.schema_version,
-                    "variant":report.variant,"total_entities":report.database.total_entities,
-                    "snapshot_age_days":report.snapshot_age_days,"sources":report.database.sources.len(),
-                    "indicator_coverage":report.indicator_coverage,"warnings":report.warnings})
-                );
+                println!("{}", serde_json::json!(report));
             } else {
                 println!(
                     "nifrs {version} · {} · SQLite v{} · {}",
@@ -1055,8 +1078,7 @@ fn cmd_doctor(path: &Path, deep: bool, as_json: bool) -> ExitCode {
                 );
                 println!(
                     "OK · {} entidades · {} fontes · pesquisa FTS5",
-                    report.database.total_entities,
-                    report.database.sources.len()
+                    report.total_entities, report.sources
                 );
                 if deep {
                     println!("OK · PRAGMA quick_check");

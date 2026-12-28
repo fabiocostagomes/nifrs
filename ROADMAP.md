@@ -239,13 +239,21 @@
 - [x] Acrescentar a concentração e a comparação aos relatórios HTML e Markdown.
 - [x] Escolher a categoria inicial pelo valor e exigir pelo menos três contratos.
 
+## v0.17.0 — Preparação dos formatos definitivos
+
+- [x] Descrever na especificação todos os campos da API, da CLI e do MCP, [a partir dos tipos do programa](docs/compatibilidade.md#verificação).
+- [x] Impedir a publicação de uma versão que retire campos, rotas ou ferramentas sem transição.
+- [x] Uniformizar os [erros e as entidades sem registo](docs/compatibilidade.md#erros-e-entidades-sem-registo) nas três interfaces.
+- [x] Passar os nomes de `indicators` para português, com os anteriores disponíveis até à v1.0.
+- [x] [Reduzir o espaço](docs/automacao.md#espaço-em-disco) ocupado pela publicação da base completa e pelas compilações.
+
 ## Próximas validações
 
 - [ ] Confirmar nos registos de 3 de janeiro de 2027 a primeira execução automática das duas variantes com as novas verificações.
 - [x] [Rever as condições das cinco fontes opcionais](docs/reutilizacao.md) e identificar as condições de atribuição e as restrições de cada uma.
 - [ ] Confirmar as condições de reutilização e um acesso repetível ao SIOE antes de integrar a DGAEP. Manter os indicadores de pagamentos da DGAL e de produtores da APA em consulta local até esclarecer as restrições.
 - [x] [Testar instalação, execução e remoção com WinGet e Scoop](https://github.com/fabiocostagomes/nifrs/actions/runs/52103333026) em Windows x64.
-- [ ] Estabilizar e documentar os contratos da CLI, da API e do MCP antes de declarar a versão 1.0.
+- [ ] Manter os formatos da v0.17.0 sem alterações durante algumas semanas e recolher opiniões antes de declarar a versão 1.0.
 
 ## Distribuição e automação
 

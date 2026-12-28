@@ -9,6 +9,7 @@ use crate::error::{NifrsError, Result};
 use crate::schema::SCHEMA_VERSION;
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct StatusReport {
     #[serde(flatten)]
     pub database: DatabaseStatus,
@@ -19,6 +20,24 @@ pub struct StatusReport {
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub indicator_coverage: Vec<IndicatorCoverage>,
+}
+
+/// Resultado de `doctor` e da ferramenta MCP `database_diagnostics`.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Diagnosis {
+    pub ok: bool,
+    pub version: &'static str,
+    pub deep: bool,
+    pub db_path: String,
+    pub schema_version: Option<u32>,
+    pub variant: &'static str,
+    pub total_entities: u64,
+    pub built_at: Option<String>,
+    pub snapshot_age_days: Option<i64>,
+    pub sources: usize,
+    pub indicator_coverage: Vec<IndicatorCoverage>,
+    pub warnings: Vec<String>,
 }
 
 fn date(value: &str) -> Option<NaiveDate> {
@@ -149,7 +168,7 @@ impl Database {
     }
 
     /// Confirma o esquema e o índice sem escrever. A verificação física é opcional.
-    pub fn diagnose(&self, deep: bool) -> Result<StatusReport> {
+    pub fn diagnose(&self, deep: bool) -> Result<Diagnosis> {
         let report = self.status_report()?;
         match report.schema_version {
             None | Some(0) => {
@@ -235,7 +254,20 @@ impl Database {
                 return Err(NifrsError::Other(format!("Falha no SQLite — {check}")));
             }
         }
-        Ok(report)
+        Ok(Diagnosis {
+            ok: true,
+            version: crate::VERSION,
+            deep,
+            schema_version: report.schema_version,
+            variant: report.variant,
+            total_entities: report.database.total_entities,
+            built_at: report.database.built_at,
+            snapshot_age_days: report.snapshot_age_days,
+            sources: report.database.sources.len(),
+            db_path: report.database.db_path,
+            indicator_coverage: report.indicator_coverage,
+            warnings: report.warnings,
+        })
     }
 }
 

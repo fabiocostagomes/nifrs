@@ -1,6 +1,7 @@
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
+use nifrs_core::error::NifrsError;
 use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
 use nifrs_core::report::{ReportFormat, render_database_report};
 use serde::Deserialize;
@@ -510,8 +511,7 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 .get("nif")
                 .and_then(Value::as_str)
                 .ok_or("Indica o NIF.")?;
-            let report = db.indicators(nif).map_err(|e| e.to_string())?;
-            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
+            found(db.indicators(nif), nif)
         }
         "entity_market" => {
             let nif = args
@@ -522,17 +522,11 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 None | Some(Value::Null) => None,
                 Some(value) => Some(value.as_str().ok_or("Indica o código CPV como texto.")?),
             };
-            let report = db.market(nif, cpv).map_err(|e| e.to_string())?;
-            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
+            found(db.market(nif, cpv), nif)
         }
         "database_diagnostics" => {
             let report = db.diagnose(false).map_err(|e| e.to_string())?;
-            Ok(
-                json!({"ok":true,"variant":report.variant,"schema_version":report.schema_version,
-                "total_entities":report.database.total_entities,"indicator_coverage":report.indicator_coverage,
-                "warnings":report.warnings})
-                .to_string(),
-            )
+            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
         }
         "data_sources_status" => {
             let st = db.status_report().map_err(|e| e.to_string())?;
@@ -604,6 +598,17 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
             }
         }
         _ => Err(format!("Ferramenta MCP desconhecida: {name}")),
+    }
+}
+
+fn found<T: serde::Serialize>(
+    result: nifrs_core::error::Result<T>,
+    nif: &str,
+) -> Result<String, String> {
+    match result {
+        Ok(report) => serde_json::to_string_pretty(&report).map_err(|e| e.to_string()),
+        Err(NifrsError::EntityNotFound) => Ok(json!({ "found": false, "nif": nif }).to_string()),
+        Err(e) => Err(e.to_string()),
     }
 }
 

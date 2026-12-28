@@ -1,5 +1,7 @@
 mod indicators;
-pub use indicators::{AnnualContracts, ExtraIndicator, IndicatorCoverage, Indicators, SigningTime};
+pub use indicators::{
+    ContratosAno, IndicadorFonte, Indicadores, IndicatorCoverage, PrazoAssinatura,
+};
 mod market;
 pub use market::{
     CategoriaMercado, Comparacao, Concentracao, ConcentracaoPapel, EntidadeSemelhante, Mercado,
@@ -10,7 +12,7 @@ pub use watch::{
     Change, ChangeGroup, MAX_WATCH_CENTS, WatchFilter, WatchList, WatchSummary, Watched, watch_path,
 };
 mod health;
-pub use health::StatusReport;
+pub use health::{Diagnosis, StatusReport};
 mod base_fast;
 mod enriquecimento;
 pub use enriquecimento::*;
@@ -4200,6 +4202,7 @@ fn dedup_alt_names(main: &str, candidates: Vec<String>, max_items: usize) -> Vec
 // =====================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SearchHit {
     pub nif: String,
     pub kind: EntityKind,
@@ -4212,6 +4215,7 @@ pub struct SearchHit {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EntityProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contexto: Option<ContextoEntidade>,
@@ -4245,6 +4249,7 @@ pub struct EntityProfile {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EntityAnalytics {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categorias_cpv: Vec<CategoriaCpv>,
@@ -4292,6 +4297,7 @@ impl EntityAnalytics {
 /// Indicadores factuais e objetivos sobre padrões de contratação pública no Portal BASE.
 /// Não constituem juízo de ilegalidade ou irregularidade.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ProcurementIndicators {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ajustes_diretos_acima_limiar: Vec<DirectAwardThresholdCluster>,
@@ -4316,6 +4322,7 @@ impl ProcurementIndicators {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct DirectAwardThresholdCluster {
     pub papel_entidade: String,
     pub contraparte_nif: String,
@@ -4329,6 +4336,7 @@ pub struct DirectAwardThresholdCluster {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SignificantModificationAlert {
     pub id_contrato: String,
     pub papel_entidade: String,
@@ -4345,6 +4353,7 @@ pub struct SignificantModificationAlert {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SingleBidderStats {
     pub total_concursos_com_dados: u64,
     pub concursos_1_concorrente: u64,
@@ -4353,6 +4362,7 @@ pub struct SingleBidderStats {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ConcentrationAlert {
     pub papel_entidade: String,
     pub contraparte_nif: String,
@@ -4364,6 +4374,7 @@ pub struct ConcentrationAlert {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EntityAnalyticsReport {
     pub nif: String,
     pub kind: EntityKind,
@@ -4374,6 +4385,7 @@ pub struct EntityAnalyticsReport {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseProcurementSignals {
     pub total_contratos: u64,
     pub valor_total: f64,
@@ -4404,6 +4416,7 @@ pub struct BaseProcurementSignals {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PartnerSummary {
     pub nif: String,
     pub nome: String,
@@ -4416,6 +4429,7 @@ pub struct PartnerSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct StartupInfo {
     pub firma: String,
     pub estatuto: String,
@@ -4423,6 +4437,7 @@ pub struct StartupInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ConsignacaoIrsInfo {
     pub designacao: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4435,6 +4450,7 @@ pub struct ConsignacaoIrsInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct GleifInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forma_juridica: Option<String>,
@@ -4473,6 +4489,7 @@ pub struct GleifInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct GleifGroupInfo {
     pub lei: String,
     #[serde(default)]
@@ -4487,6 +4504,7 @@ pub struct GleifGroupInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct GleifRelationNode {
     pub lei: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4504,6 +4522,7 @@ pub struct GleifRelationNode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BpstatBenchmarkInfo {
     pub cae_entidade: String,
     pub cae_cat_id: String,
@@ -4517,6 +4536,7 @@ pub struct BpstatBenchmarkInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BpstatSectorMetrics {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub num_empresas: Option<i64>,
@@ -4557,6 +4577,7 @@ pub struct BpstatSectorMetrics {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BpstatYearPoint {
     pub ano: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4570,6 +4591,7 @@ pub struct BpstatYearPoint {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct IneFinancasMunicipaisSummary {
     pub dico: String,
     pub municipio_nome: String,
@@ -4579,6 +4601,7 @@ pub struct IneFinancasMunicipaisSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct IneFinancasMunicipaisAno {
     pub ano: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4636,6 +4659,7 @@ fn gleif_rel_label_pt(rel_type: &str, as_child: bool) -> &'static str {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EuFtsSummary {
     pub total_registos: u64,
     pub total_projetos_distintos: u64,
@@ -4647,6 +4671,7 @@ pub struct EuFtsSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EuFtsProgramaTotal {
     pub programa: String,
     pub num_registos: u64,
@@ -4655,6 +4680,7 @@ pub struct EuFtsProgramaTotal {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EuFtsGrantItem {
     pub ano: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4706,6 +4732,7 @@ pub struct EuFtsGrantItem {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Pt2030Summary {
     pub total_operacoes: u64,
     pub entidade_valor_contratualizado_total: f64,
@@ -4716,6 +4743,7 @@ pub struct Pt2030Summary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Pt2030Operation {
     pub codigo_operacao: String,
     pub nome: Option<String>,
@@ -4748,6 +4776,7 @@ pub struct Pt2030Operation {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Pt2020Summary {
     pub total_operacoes: u64,
     pub apoio_aprovado_proporcional_estimado: f64,
@@ -4756,6 +4785,7 @@ pub struct Pt2020Summary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Pt2020Operation {
     pub codigo_operacao: String,
     pub programa_fonte: String,
@@ -4779,6 +4809,7 @@ pub struct Pt2020Operation {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PrrSummary {
     pub totais_por_papel: Vec<PrrRoleTotal>,
     pub projetos: Vec<PrrProjectItem>,
@@ -4786,6 +4817,7 @@ pub struct PrrSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PrrRoleTotal {
     pub papel: String,
     pub num_projetos: u64,
@@ -4794,6 +4826,7 @@ pub struct PrrRoleTotal {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PrrProjectItem {
     pub cd_projeto: String,
     pub ds_projeto: Option<String>,
@@ -4810,6 +4843,7 @@ pub struct PrrProjectItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PrrContratualizacaoItem {
     pub cd_contrato: Option<String>,
     pub ds_contrato: Option<String>,
@@ -4822,6 +4856,7 @@ pub struct PrrContratualizacaoItem {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PortalBaseSummary {
     pub resumo_historico: Option<BaseHistoricalTotals>,
     pub como_adjudicatario: BaseRoleContracts,
@@ -4833,6 +4868,7 @@ pub struct PortalBaseSummary {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseAnunciosSummary {
     pub total_anuncios: u64,
     pub preco_base_total: f64,
@@ -4840,6 +4876,7 @@ pub struct BaseAnunciosSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseAnuncioItem {
     pub id_anuncio: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4876,6 +4913,7 @@ pub struct BaseAnuncioItem {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseModificacoesSummary {
     pub total_modificacoes: u64,
     pub total_contratos_modificados: u64,
@@ -4885,6 +4923,7 @@ pub struct BaseModificacoesSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseModificacaoItem {
     pub id_contrato: String,
     pub papel: String,
@@ -4906,6 +4945,7 @@ pub struct BaseModificacaoItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseHistoricalTotals {
     pub num_contratos: u64,
     pub tot_adjudicatario: u64,
@@ -4915,6 +4955,7 @@ pub struct BaseHistoricalTotals {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseRoleContracts {
     pub total_no_periodo: u64,
     pub valor_total_contratos_no_periodo: f64,
@@ -4922,6 +4963,7 @@ pub struct BaseRoleContracts {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseContractItem {
     pub id_contrato: String,
     pub ano: Option<i64>,
@@ -4993,6 +5035,7 @@ pub struct BaseContractItem {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SubvencoesSummary {
     pub total_recebidas: u64,
     pub valor_total_recebido: f64,
@@ -5002,6 +5045,7 @@ pub struct SubvencoesSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SubvencaoItem {
     pub ano: i64,
     pub tipo: String,
@@ -5013,6 +5057,7 @@ pub struct SubvencaoItem {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BeneficiosFiscaisSummary {
     pub total_registos: u64,
     pub valor_total: f64,
@@ -5023,6 +5068,7 @@ pub struct BeneficiosFiscaisSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BeneficioFiscalAnoTotal {
     pub ano: i64,
     pub num_registos: u64,
@@ -5031,6 +5077,7 @@ pub struct BeneficioFiscalAnoTotal {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BeneficioFiscalImpostoTotal {
     pub imposto: String,
     pub num_registos: u64,
@@ -5038,6 +5085,7 @@ pub struct BeneficioFiscalImpostoTotal {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BeneficioFiscalItem {
     pub ano: i64,
     pub imposto: String,
@@ -5049,6 +5097,7 @@ pub struct BeneficioFiscalItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct DatabaseStatus {
     pub db_path: String,
     pub db_size_bytes: u64,
@@ -5058,6 +5107,7 @@ pub struct DatabaseStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SourceSyncInfo {
     pub fonte: String,
     pub entidade_oficial: String,
@@ -5066,6 +5116,8 @@ pub struct SourceSyncInfo {
     pub resource_url: String,
     pub license: String,
     pub last_modified: Option<String>,
+    // A importação preenche sempre este campo, embora a coluna admita nulos.
+    #[cfg_attr(test, schemars(with = "String"))]
     pub sha256: Option<String>,
     pub rows_total: u64,
     pub rows_kept: u64,
@@ -5075,6 +5127,7 @@ pub struct SourceSyncInfo {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum SearchSourceFilter {
     Prr,
@@ -5132,6 +5185,7 @@ pub struct SearchFilter {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EntityCompactSummary {
     pub nif: String,
     pub kind: EntityKind,
@@ -5171,6 +5225,7 @@ pub struct EntityCompactSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CompareEntityItem {
     pub nif: String,
     pub found: bool,
@@ -5179,6 +5234,7 @@ pub struct CompareEntityItem {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum BatchStatus {
     Ok,
@@ -5199,6 +5255,7 @@ impl BatchStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BatchEntityRow {
     pub nif: String,
     pub status: BatchStatus,
@@ -5207,6 +5264,7 @@ pub struct BatchEntityRow {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum RankingSource {
     Bf,
@@ -5267,6 +5325,7 @@ pub struct RankingFilter {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct RankingResult {
     pub fonte: String,
     pub metrica: String,
@@ -5274,6 +5333,7 @@ pub struct RankingResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct RankingEntry {
     pub rank: usize,
     pub nif: String,
@@ -5289,6 +5349,7 @@ pub struct RankingEntry {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CohortTotals {
     pub total_entidades: u64,
     pub entidades_pme: u64,
@@ -5316,6 +5377,7 @@ pub struct CohortTotals {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BucketCount {
     pub chave: String,
     pub designacao: String,
@@ -5323,6 +5385,7 @@ pub struct BucketCount {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SectorRankEntry {
     pub cae_divisao: String,
     pub designacao: String,
@@ -5332,6 +5395,7 @@ pub struct SectorRankEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct RegionRankEntry {
     pub sede: String,
     pub total_entidades: u64,
@@ -5340,6 +5404,7 @@ pub struct RegionRankEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SectorSummary {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ine_portugal: Vec<SetorIne>,
@@ -5356,6 +5421,7 @@ pub struct SectorSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct RegionSummary {
     pub sede_pesquisada: String,
     pub sede_canonica: String,

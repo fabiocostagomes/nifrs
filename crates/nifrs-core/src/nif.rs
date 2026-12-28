@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Classificação legal do NIF admitido no `nifrs` (apenas pessoas coletivas e entidades públicas).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum EntityKind {
     /// Prefixo 5: Pessoa coletiva (empresas, associações, fundações, cooperativas).

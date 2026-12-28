@@ -5,6 +5,7 @@ use super::Database;
 use crate::{error::Result, ingest::bpstat::normalize_cae5, nif::sanitize_cp1252_control_chars};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ContextoEntidade {
     pub caes_prr: Vec<String>,
     pub caes_operacoes_pt2030: Vec<String>,
@@ -17,6 +18,7 @@ pub struct ContextoEntidade {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Freguesia {
     pub codigo_ine: String,
     pub nome: String,
@@ -25,6 +27,7 @@ pub struct Freguesia {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CategoriaCpv {
     pub codigo: String,
     pub descricao: String,
@@ -34,12 +37,14 @@ pub struct CategoriaCpv {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ConvitesBase {
     pub procedimentos: u64,
     pub compradores: Vec<Convidante>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Convidante {
     pub nif: String,
     pub nome: String,
@@ -47,6 +52,7 @@ pub struct Convidante {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SetorIne {
     pub ano: i64,
     pub cae: String,

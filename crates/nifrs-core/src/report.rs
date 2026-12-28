@@ -8,7 +8,7 @@ use crate::error::{NifrsError, Result};
 use crate::nif::sanitize_cp1252_control_chars;
 use crate::query::{
     BaseContractItem, BaseProcurementSignals, BpstatBenchmarkInfo, Database, EntityProfile,
-    Indicators, IneFinancasMunicipaisSummary, Mercado, PartnerSummary, ProcurementIndicators,
+    Indicadores, IneFinancasMunicipaisSummary, Mercado, PartnerSummary, ProcurementIndicators,
 };
 
 const DM_SANS_LATIN_WOFF2: &[u8] = include_bytes!("../assets/dm-sans-latin.woff2");
@@ -99,7 +99,7 @@ pub fn render_database_report(
 fn render_report(
     profile: &EntityProfile,
     format: ReportFormat,
-    indicators: Option<&Indicators>,
+    indicators: Option<&Indicadores>,
     market: Option<&Mercado>,
 ) -> String {
     let blocks = market
@@ -107,7 +107,7 @@ fn render_report(
         .map(market_blocks)
         .unwrap_or_default();
     let data =
-        indicators.filter(|d| d.nif == profile.nif && (!d.annual.is_empty() || d.notices > 0));
+        indicators.filter(|d| d.nif == profile.nif && (!d.anos.is_empty() || d.anuncios > 0));
     match format {
         ReportFormat::Markdown => render_markdown(profile, data, &blocks),
         ReportFormat::Html => render_html(profile, data, &blocks),
@@ -333,7 +333,7 @@ fn write_html_blocks(out: &mut String, blocks: &[ReportBlock]) {
 
 fn render_markdown(
     p: &EntityProfile,
-    indicators: Option<&Indicators>,
+    indicators: Option<&Indicadores>,
     market: &[ReportBlock],
 ) -> String {
     let mut out = String::with_capacity(8192);
@@ -795,39 +795,39 @@ fn render_markdown(
     if let Some(data) = indicators {
         let _ = writeln!(out, "## {sec_num}. Evolução da contratação — Portal BASE\n");
         sec_num += 1;
-        if !data.annual.is_empty() {
+        if !data.anos.is_empty() {
             out.push_str(
                 "| Ano | Papel | Contratos | Valor contratual |\n| ---: | --- | ---: | ---: |\n",
             );
-            for row in &data.annual {
+            for row in &data.anos {
                 let _ = writeln!(
                     out,
                     "| {} | {} | {} | {} |",
-                    row.year,
-                    escape_md_cell(&row.role),
-                    row.contracts,
-                    fmt_eur(row.amount)
+                    row.ano,
+                    escape_md_cell(&row.papel),
+                    row.contratos,
+                    fmt_eur(row.valor_total)
                 );
             }
             out.push('\n');
         }
-        if data.notices > 0 {
+        if data.anuncios > 0 {
             let _ = writeln!(
                 out,
                 "Tempo até à primeira assinatura. Anúncios publicados {} · excluídos por falta de ligação ou datas válidas {}.\n",
-                data.notices, data.excluded
+                data.anuncios, data.anuncios_excluidos
             );
-            if !data.signing.is_empty() {
+            if !data.prazos_assinatura.is_empty() {
                 out.push_str(
                     "| Procedimento | Anúncios | Mediana em dias |\n| --- | ---: | ---: |\n",
                 );
-                for row in &data.signing {
+                for row in &data.prazos_assinatura {
                     let _ = writeln!(
                         out,
                         "| {} | {} | {} |",
-                        escape_md_cell(&row.procedure),
-                        row.notices,
-                        row.median_days.to_string().replace('.', ",")
+                        escape_md_cell(&row.procedimento),
+                        row.anuncios,
+                        row.mediana_dias.to_string().replace('.', ",")
                     );
                 }
                 out.push('\n');
@@ -1283,7 +1283,7 @@ fn write_md_financas_municipais(out: &mut String, sec_num: u32, fm: &IneFinancas
 
 fn render_html(
     p: &EntityProfile,
-    indicators: Option<&Indicators>,
+    indicators: Option<&Indicadores>,
     market: &[ReportBlock],
 ) -> String {
     let mut out = String::with_capacity(110_000);
@@ -2264,35 +2264,35 @@ fn render_html(
             r#"<section><h2><span class="sec-num">{sec_num:02}</span>Evolução da contratação — Portal BASE</h2>"#
         );
         sec_num += 1;
-        if !data.annual.is_empty() {
+        if !data.anos.is_empty() {
             out.push_str("<table><thead><tr><th>Ano</th><th>Papel</th><th>Contratos</th><th>Valor contratual</th></tr></thead><tbody>");
-            for row in &data.annual {
+            for row in &data.anos {
                 let _ = writeln!(
                     out,
                     r#"<tr><td>{}</td><td>{}</td><td class="num">{}</td><td class="num">{}</td></tr>"#,
-                    row.year,
-                    escape_html(&row.role),
-                    row.contracts,
-                    fmt_eur(row.amount)
+                    row.ano,
+                    escape_html(&row.papel),
+                    row.contratos,
+                    fmt_eur(row.valor_total)
                 );
             }
             out.push_str("</tbody></table>");
         }
-        if data.notices > 0 {
+        if data.anuncios > 0 {
             let _ = writeln!(
                 out,
                 "<p>Tempo até à primeira assinatura. Anúncios publicados {} · excluídos por falta de ligação ou datas válidas {}.</p>",
-                data.notices, data.excluded
+                data.anuncios, data.anuncios_excluidos
             );
-            if !data.signing.is_empty() {
+            if !data.prazos_assinatura.is_empty() {
                 out.push_str("<table><thead><tr><th>Procedimento</th><th>Anúncios</th><th>Mediana em dias</th></tr></thead><tbody>");
-                for row in &data.signing {
+                for row in &data.prazos_assinatura {
                     let _ = writeln!(
                         out,
                         r#"<tr><td>{}</td><td class="num">{}</td><td class="num">{}</td></tr>"#,
-                        escape_html(&row.procedure),
-                        row.notices,
-                        row.median_days.to_string().replace('.', ",")
+                        escape_html(&row.procedimento),
+                        row.anuncios,
+                        row.mediana_dias.to_string().replace('.', ",")
                     );
                 }
                 out.push_str("</tbody></table>");
@@ -3844,22 +3844,23 @@ mod tests {
             built_at: Some("2026-12-26T12:00:00Z".into()),
         };
 
-        let data = Indicators {
+        let data = Indicadores {
             nif: profile.nif.clone(),
-            annual: vec![crate::query::AnnualContracts {
-                year: 2025,
-                role: "adjudicante".into(),
-                contracts: 2,
-                amount: 130.5,
+            anos: vec![crate::query::ContratosAno {
+                ano: 2025,
+                papel: "adjudicante".into(),
+                contratos: 2,
+                valor_total: 130.5,
             }],
-            notices: 3,
-            excluded: 1,
-            signing: vec![crate::query::SigningTime {
-                procedure: "A | <B>".into(),
-                notices: 2,
-                median_days: 12.5,
+            anuncios: 3,
+            anuncios_excluidos: 1,
+            prazos_assinatura: vec![crate::query::PrazoAssinatura {
+                procedimento: "A | <B>".into(),
+                anuncios: 2,
+                mediana_dias: 12.5,
             }],
-            extra: vec![],
+            fontes: vec![],
+            antigos: Default::default(),
         };
         let expanded = render_report(&profile, ReportFormat::Markdown, Some(&data), None);
         assert!(expanded.contains(r"A \| <B> | 2 | 12,5"));

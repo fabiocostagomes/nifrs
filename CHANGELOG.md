@@ -2,6 +2,17 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## [0.17.0] — 2026-12-28
+
+Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir. Esta versão prepara os [formatos definitivos da v1.0](docs/compatibilidade.md).
+
+- `nifrs indicators` passa a usar nomes em português, como as restantes consultas. Os [nomes anteriores](docs/compatibilidade.md#nomes-em-transição) continuam na resposta até à v1.0.
+- Todos os erros da API vêm em JSON, incluindo parâmetros inválidos, rotas inexistentes e métodos não suportados. Com `--json`, os erros da CLI seguem o mesmo formato em stderr.
+- Quando uma entidade não consta da base, `indicators` e `market` respondem como as outras consultas. A API devolve 404 em vez de 400. A CLI e o MCP devolvem `"found": false`.
+- A especificação OpenAPI descreve todos os campos de cada resposta e indica o esquema de cada comando com `--json` e de cada ferramenta MCP.
+- Cada versão é comparada com a anterior antes da publicação. A verificação falha se um campo, uma rota ou uma ferramenta desaparecer ou mudar de tipo.
+- Quem publica as bases pode guardar só a [cópia comprimida da base completa](docs/automacao.md#espaço-em-disco), com `KEEP_DB=false`.
+
 ## [0.16.1] — 2026-12-27
 
 Atualiza o executável e corre `nifrs update` ou `nifrs update --full` para receber o novo índice. O esquema SQLite v11 mantém-se e as bases anteriores continuam a servir.

@@ -26,6 +26,7 @@ pub fn watch_path(db: &Path) -> PathBuf {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Watched {
     pub nif: String,
     pub name: String,
@@ -33,7 +34,9 @@ pub struct Watched {
     pub snapshot: Option<String>,
 }
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Change {
+    #[cfg_attr(test, schemars(extend("enum" = ["award", "purchase", "contract", "contract_changed", "amendment", "indicator_added", "indicator_changed", "added", "changed"])))]
     pub kind: String,
     pub nif: String,
     pub source: String,
@@ -45,6 +48,7 @@ pub struct Change {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ChangeGroup {
     pub nif: String,
     pub name: String,
@@ -54,6 +58,7 @@ pub struct ChangeGroup {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct WatchSummary {
     pub days: u32,
     pub total: usize,

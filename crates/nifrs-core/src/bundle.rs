@@ -414,6 +414,7 @@ pub fn create_bundle(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct UpdateResult {
     pub updated: bool,
     pub db_path: String,
@@ -440,10 +441,9 @@ fn install_snapshot(
     // ou exigir uma versão mais recente do nifrs. Preservar a cópia anterior.
     let report = Database::open_readonly(candidate.path())?.diagnose(false)?;
     if report.schema_version != Some(manifest.schema_version)
-        || report.database.total_entities != manifest.total_entities
+        || report.total_entities != manifest.total_entities
         || report.indicator_coverage != manifest.indicator_coverage
         || report
-            .database
             .built_at
             .as_deref()
             .is_some_and(|date| date != manifest.built_at)

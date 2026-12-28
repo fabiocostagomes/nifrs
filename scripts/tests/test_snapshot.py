@@ -200,6 +200,22 @@ class SnapshotTests(unittest.TestCase):
                 install.assert_called_once()
                 publish.assert_not_called()
 
+    def test_compressed_copy_replaces_the_database_between_editions(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(os.environ, SYNC_LOCAL_DB="true", KEEP_DB="false"):
+            root = Path(tmp)
+            archive = root / sync.BUNDLE
+            archive.write_bytes(b"snapshot")
+            manifest = dict(self.old, zst_sha256=remote.sha256(archive))
+            args = ("data-full", root / "db", root, manifest)
+            sync.check_replica(*args)
+            for damage in (lambda: archive.write_bytes(b"truncated"), archive.unlink):
+                damage()
+                with self.assertRaisesRegex(RuntimeError, "pacote"):
+                    sync.check_replica(*args)
+            with patch.dict(os.environ, KEEP_DB="true"):
+                sync.check_replica(*args)
+
     def test_explicit_years_and_full(self):
         with tempfile.TemporaryDirectory() as tmp:
             baseline = Path(tmp) / "old.json"

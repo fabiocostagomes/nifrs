@@ -10,6 +10,7 @@ Environment=RELEASE_TAG=data-full
 Environment=SYNC_LOCAL_DB=true
 Environment=OUT_DB=./data/nifrs-full.sqlite
 Environment=BUNDLE_DIR=./data/bundle-full
+Environment=KEEP_DB=false
 Nice=15
 IOSchedulingClass=idle
 ExecStart=%h/Projects/nifrs/scripts/publish-snapshot.sh

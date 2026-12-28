@@ -154,6 +154,15 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.uploads[-1], prefix + remote.BUNDLE)
         self.check_result()
 
+    def test_only_the_compressed_copy_stays_after_a_complete_publication(self):
+        with patch.dict(os.environ, KEEP_DB="false"):
+            with patch.object(remote, "cleanup"), self.assertRaisesRegex(RuntimeError, "por confirmar"):
+                self.start()
+            self.assertTrue(self.out.is_file())
+            sync.main()
+        self.assertFalse(self.out.exists())
+        self.assertEqual(remote.sha256(self.bundle / remote.BUNDLE), self.candidate["zst_sha256"])
+
     def test_retry_cleanup_without_rolling_back_a_complete_installation(self):
         with patch.object(remote, "cleanup"):
             with self.assertRaisesRegex(RuntimeError, "por confirmar"):

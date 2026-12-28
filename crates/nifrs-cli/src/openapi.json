@@ -1,660 +1,5721 @@
 {
-  "openapi": "3.1.0",
-  "info": {
-    "title": "nifrs",
-    "version": "1.0",
-    "description": "Consulta de dados públicos de entidades coletivas portuguesas. Os objetos podem conter campos adicionais."
+  "components": {
+    "parameters": {
+      "ano": {
+        "in": "query",
+        "name": "ano",
+        "required": false,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "cae": {
+        "in": "query",
+        "name": "cae",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "cae5": {
+        "in": "path",
+        "name": "cae",
+        "required": true,
+        "schema": {
+          "pattern": "^[0-9]{5}$",
+          "type": "string"
+        }
+      },
+      "caePath": {
+        "in": "path",
+        "name": "cae",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "cpv": {
+        "in": "query",
+        "name": "cpv",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "fonte": {
+        "in": "query",
+        "name": "fonte",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "format": {
+        "in": "query",
+        "name": "format",
+        "required": false,
+        "schema": {
+          "default": "md",
+          "enum": [
+            "html",
+            "md"
+          ],
+          "type": "string"
+        }
+      },
+      "imposto": {
+        "in": "query",
+        "name": "imposto",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "limit": {
+        "in": "query",
+        "name": "limit",
+        "required": false,
+        "schema": {
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "nifPath": {
+        "in": "path",
+        "name": "nif",
+        "required": true,
+        "schema": {
+          "pattern": "^[0-9]{9}$",
+          "type": "string"
+        }
+      },
+      "nifs": {
+        "in": "query",
+        "name": "nifs",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "papel": {
+        "in": "query",
+        "name": "papel",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "pme": {
+        "in": "query",
+        "name": "pme",
+        "required": false,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "q": {
+        "in": "query",
+        "name": "q",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "rankingSource": {
+        "in": "query",
+        "name": "fonte",
+        "required": false,
+        "schema": {
+          "default": "bf",
+          "enum": [
+            "bf",
+            "base",
+            "base-mod",
+            "base-anuncios",
+            "prr",
+            "pt2030",
+            "pt2020",
+            "eu-fts",
+            "igf"
+          ],
+          "type": "string"
+        }
+      },
+      "revisaoPath": {
+        "in": "path",
+        "name": "revisao",
+        "required": true,
+        "schema": {
+          "enum": [
+            3,
+            4
+          ],
+          "type": "integer"
+        }
+      },
+      "sede": {
+        "in": "query",
+        "name": "sede",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "sedePath": {
+        "in": "path",
+        "name": "sede",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "startup": {
+        "in": "query",
+        "name": "startup",
+        "required": false,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "top": {
+        "in": "query",
+        "name": "top",
+        "required": false,
+        "schema": {
+          "maximum": 50,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    },
+    "responses": {
+      "Error": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Falha de validação, consulta ou serviço externo. 400 pedido inválido, 404 sem registo ou rota, 405 método não suportado, 502 falha no INE, 503 base em falta."
+      }
+    },
+    "schemas": {
+      "Analytics": {
+        "$ref": "#/components/schemas/EntityAnalyticsReport"
+      },
+      "AnnualContracts": {
+        "properties": {
+          "amount": {
+            "format": "double",
+            "type": "number"
+          },
+          "contracts": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "role": {
+            "type": "string"
+          },
+          "year": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "role",
+          "contracts",
+          "amount"
+        ],
+        "type": "object"
+      },
+      "BaseAnuncioItem": {
+        "properties": {
+          "acordo_quadro": {
+            "type": "boolean"
+          },
+          "ano": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cpv": {
+            "type": "string"
+          },
+          "criterio_ambiental": {
+            "type": "boolean"
+          },
+          "data_limite_propostas": {
+            "type": "string"
+          },
+          "data_publicacao": {
+            "type": "string"
+          },
+          "descricao": {
+            "type": "string"
+          },
+          "id_anuncio": {
+            "type": "string"
+          },
+          "link_pecas": {
+            "type": "string"
+          },
+          "modelo_anuncio": {
+            "type": "string"
+          },
+          "n_anuncio": {
+            "type": "string"
+          },
+          "prazo_propostas": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "preco_base": {
+            "format": "double",
+            "type": "number"
+          },
+          "sistema_dinamico": {
+            "type": "boolean"
+          },
+          "tipo_ato": {
+            "type": "string"
+          },
+          "tipos_contrato": {
+            "type": "string"
+          },
+          "url_dr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id_anuncio",
+          "ano"
+        ],
+        "type": "object"
+      },
+      "BaseAnunciosSummary": {
+        "properties": {
+          "preco_base_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "registos": {
+            "items": {
+              "$ref": "#/components/schemas/BaseAnuncioItem"
+            },
+            "type": "array"
+          },
+          "total_anuncios": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_anuncios",
+          "preco_base_total",
+          "registos"
+        ],
+        "type": "object"
+      },
+      "BaseContractItem": {
+        "properties": {
+          "acordo_quadro": {
+            "type": "string"
+          },
+          "ano": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "causas_altera_prazo": {
+            "type": "string"
+          },
+          "causas_altera_preco": {
+            "type": "string"
+          },
+          "centralizado": {
+            "type": "boolean"
+          },
+          "compra_conjunta": {
+            "type": "boolean"
+          },
+          "cpv": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "criterios_materiais": {
+            "type": "boolean"
+          },
+          "data_celebracao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data_decisao_adjudicacao": {
+            "type": "string"
+          },
+          "data_fecho": {
+            "type": "string"
+          },
+          "delta_prazo_dias": {
+            "default": null,
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "delta_preco": {
+            "default": null,
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "delta_preco_pct": {
+            "default": null,
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ecologico": {
+            "type": "boolean"
+          },
+          "estado": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fundamentacao": {
+            "type": "string"
+          },
+          "fundamento_ajuste_direto": {
+            "type": "string"
+          },
+          "id_anuncio": {
+            "type": "string"
+          },
+          "id_contrato": {
+            "type": "string"
+          },
+          "link_pecas": {
+            "type": "string"
+          },
+          "n_anuncio": {
+            "type": "string"
+          },
+          "num_adjudicatarios": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "num_concorrentes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "num_convidados": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "num_modificacoes": {
+            "default": 0,
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "objeto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prazo_alterado_final": {
+            "default": null,
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "preco_alterado_final": {
+            "default": null,
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "preco_base": {
+            "format": "double",
+            "type": "number"
+          },
+          "preco_contratual": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "preco_estimado": {
+            "format": "double",
+            "type": "number"
+          },
+          "preco_total_efetivo": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "prr_linked": {
+            "type": "boolean"
+          },
+          "regime": {
+            "type": "string"
+          },
+          "tipo_fim_contrato": {
+            "type": "string"
+          },
+          "tipo_mec": {
+            "type": "string"
+          },
+          "tipo_procedimento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variacao_vs_base_pct": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id_contrato",
+          "ano",
+          "tipo_procedimento",
+          "objeto",
+          "data_celebracao",
+          "preco_contratual",
+          "preco_total_efetivo",
+          "estado",
+          "cpv",
+          "prr_linked",
+          "num_adjudicatarios",
+          "num_modificacoes",
+          "preco_alterado_final",
+          "delta_preco",
+          "delta_preco_pct",
+          "prazo_alterado_final",
+          "delta_prazo_dias"
+        ],
+        "type": "object"
+      },
+      "BaseHistoricalTotals": {
+        "properties": {
+          "num_contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tot_adjudicante": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tot_adjudicatario": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tot_valor_adjudicante": {
+            "format": "double",
+            "type": "number"
+          },
+          "tot_valor_adjudicatario": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "num_contratos",
+          "tot_adjudicatario",
+          "tot_valor_adjudicatario",
+          "tot_adjudicante",
+          "tot_valor_adjudicante"
+        ],
+        "type": "object"
+      },
+      "BaseModificacaoItem": {
+        "properties": {
+          "data_modificacao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delta_prazo_dias": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "delta_preco": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "delta_preco_pct": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fundamento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id_contrato": {
+            "type": "string"
+          },
+          "justif_nao_escrito": {
+            "type": "string"
+          },
+          "objeto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "papel": {
+            "type": "string"
+          },
+          "prazo_alterado": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "prazo_inicial": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "preco_alterado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "preco_inicial": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "subcontratados": {
+            "type": "string"
+          },
+          "tipo_ato": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id_contrato",
+          "papel",
+          "objeto",
+          "data_modificacao",
+          "tipo_ato",
+          "fundamento",
+          "preco_inicial",
+          "preco_alterado",
+          "delta_preco",
+          "delta_preco_pct",
+          "prazo_inicial",
+          "prazo_alterado",
+          "delta_prazo_dias"
+        ],
+        "type": "object"
+      },
+      "BaseModificacoesSummary": {
+        "properties": {
+          "delta_prazo_dias_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "delta_preco_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "registos": {
+            "items": {
+              "$ref": "#/components/schemas/BaseModificacaoItem"
+            },
+            "type": "array"
+          },
+          "total_contratos_modificados": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_modificacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_modificacoes",
+          "total_contratos_modificados",
+          "delta_preco_total",
+          "delta_prazo_dias_total",
+          "registos"
+        ],
+        "type": "object"
+      },
+      "BaseProcurementSignals": {
+        "properties": {
+          "ajustes_diretos_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ajustes_diretos_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "ajustes_diretos_valor_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "concentracao_top1_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "concentracao_top3_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "concursos_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "concursos_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "concursos_valor_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "consultas_previas_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "consultas_previas_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "consultas_previas_valor_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "contratos_ecologicos_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contratos_ecologicos_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "contratos_modificados_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contratos_modificados_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "contratos_regime_especial_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "media_concorrentes": {
+            "format": "double",
+            "type": "number"
+          },
+          "media_convidados": {
+            "format": "double",
+            "type": "number"
+          },
+          "total_contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "variacao_media_vs_base_pct": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_contratos",
+          "valor_total",
+          "ajustes_diretos_count",
+          "ajustes_diretos_pct",
+          "ajustes_diretos_valor_pct",
+          "consultas_previas_count",
+          "consultas_previas_pct",
+          "consultas_previas_valor_pct",
+          "concursos_count",
+          "concursos_pct",
+          "concursos_valor_pct",
+          "contratos_modificados_count",
+          "contratos_modificados_pct",
+          "contratos_ecologicos_count",
+          "contratos_ecologicos_pct",
+          "contratos_regime_especial_count"
+        ],
+        "type": "object"
+      },
+      "BaseRoleContracts": {
+        "properties": {
+          "contratos": {
+            "items": {
+              "$ref": "#/components/schemas/BaseContractItem"
+            },
+            "type": "array"
+          },
+          "total_no_periodo": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valor_total_contratos_no_periodo": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_no_periodo",
+          "valor_total_contratos_no_periodo",
+          "contratos"
+        ],
+        "type": "object"
+      },
+      "Batch": {
+        "items": {
+          "$ref": "#/components/schemas/BatchEntityRow"
+        },
+        "type": "array"
+      },
+      "BatchEntityRow": {
+        "properties": {
+          "nif": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/EntityCompactSummary"
+          }
+        },
+        "required": [
+          "nif",
+          "status"
+        ],
+        "type": "object"
+      },
+      "BatchStatus": {
+        "enum": [
+          "ok",
+          "not_found",
+          "filtered_rgpd",
+          "invalid"
+        ],
+        "type": "string"
+      },
+      "BeneficioFiscalAnoTotal": {
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "num_registos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "retgs": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ano",
+          "num_registos",
+          "valor_total",
+          "retgs"
+        ],
+        "type": "object"
+      },
+      "BeneficioFiscalImpostoTotal": {
+        "properties": {
+          "imposto": {
+            "type": "string"
+          },
+          "num_registos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "imposto",
+          "num_registos",
+          "valor_total"
+        ],
+        "type": "object"
+      },
+      "BeneficioFiscalItem": {
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "beneficio": {
+            "type": "string"
+          },
+          "categoria": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imposto": {
+            "type": "string"
+          },
+          "retgs": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sub_imposto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valor": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ano",
+          "imposto",
+          "sub_imposto",
+          "categoria",
+          "beneficio",
+          "valor",
+          "retgs"
+        ],
+        "type": "object"
+      },
+      "BeneficiosFiscaisSummary": {
+        "properties": {
+          "anos_abrangidos": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "registos": {
+            "items": {
+              "$ref": "#/components/schemas/BeneficioFiscalItem"
+            },
+            "type": "array"
+          },
+          "totais_por_ano": {
+            "items": {
+              "$ref": "#/components/schemas/BeneficioFiscalAnoTotal"
+            },
+            "type": "array"
+          },
+          "totais_por_imposto": {
+            "items": {
+              "$ref": "#/components/schemas/BeneficioFiscalImpostoTotal"
+            },
+            "type": "array"
+          },
+          "total_registos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_registos",
+          "valor_total",
+          "anos_abrangidos",
+          "totais_por_ano",
+          "totais_por_imposto",
+          "registos"
+        ],
+        "type": "object"
+      },
+      "BpstatBenchmarkInfo": {
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cae_cat_id": {
+            "type": "string"
+          },
+          "cae_entidade": {
+            "type": "string"
+          },
+          "media_nacional_snf": {
+            "$ref": "#/components/schemas/BpstatSectorMetrics"
+          },
+          "serie_historica": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BpstatYearPoint"
+            },
+            "type": "array"
+          },
+          "setor": {
+            "$ref": "#/components/schemas/BpstatSectorMetrics"
+          },
+          "setor_nome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cae_entidade",
+          "cae_cat_id",
+          "setor_nome",
+          "ano",
+          "setor",
+          "serie_historica"
+        ],
+        "type": "object"
+      },
+      "BpstatSectorMetrics": {
+        "properties": {
+          "autonomia_financeira_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "cobertura_gastos_fin": {
+            "format": "double",
+            "type": "number"
+          },
+          "custo_financiamento_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "endividamento_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "financiamentos_ativo_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "margem_ebitda_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "margem_liquida_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "num_empresas": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "num_pessoas": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pct_cp_negativo": {
+            "format": "double",
+            "type": "number"
+          },
+          "pct_gastos_fin_gt_ebitda": {
+            "format": "double",
+            "type": "number"
+          },
+          "pct_rl_negativo": {
+            "format": "double",
+            "type": "number"
+          },
+          "peso_gastos_pessoal_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "prazo_medio_pag_dias": {
+            "format": "double",
+            "type": "number"
+          },
+          "prazo_medio_receb_dias": {
+            "format": "double",
+            "type": "number"
+          },
+          "rendibilidade_ativo_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "rendibilidade_cp_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "volume_negocios_medio_eur": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "BpstatYearPoint": {
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "autonomia_financeira_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "endividamento_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "margem_ebitda_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "rendibilidade_cp_pct": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ano"
+        ],
+        "type": "object"
+      },
+      "BucketCount": {
+        "properties": {
+          "chave": {
+            "type": "string"
+          },
+          "contagem": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "designacao": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chave",
+          "designacao",
+          "contagem"
+        ],
+        "type": "object"
+      },
+      "Build": {
+        "$ref": "#/components/schemas/BuildReport"
+      },
+      "BuildReport": {
+        "properties": {
+          "built_at": {
+            "type": "string"
+          },
+          "db_size_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_db": {
+            "type": "string"
+          },
+          "sources_ingested": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_entities": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_orphans": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_rows_filtered_rgpd": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_rows_kept": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "output_db",
+          "db_size_bytes",
+          "total_entities",
+          "sources_ingested",
+          "total_rows_kept",
+          "total_rows_filtered_rgpd",
+          "total_orphans",
+          "built_at"
+        ],
+        "type": "object"
+      },
+      "CategoriaCpv": {
+        "properties": {
+          "ano_fim": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ano_inicio": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "descricao": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "codigo",
+          "descricao",
+          "contratos",
+          "ano_inicio",
+          "ano_fim"
+        ],
+        "type": "object"
+      },
+      "CategoriaMercado": {
+        "properties": {
+          "contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cpv": {
+            "type": "string"
+          },
+          "descricao": {
+            "type": "string"
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cpv",
+          "descricao",
+          "contratos",
+          "valor_total"
+        ],
+        "type": "object"
+      },
+      "Change": {
+        "properties": {
+          "current": true,
+          "detected_at": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "award",
+              "purchase",
+              "contract",
+              "contract_changed",
+              "amendment",
+              "indicator_added",
+              "indicator_changed",
+              "added",
+              "changed"
+            ],
+            "type": "string"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "previous": true,
+          "snapshot": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "nif",
+          "source",
+          "key",
+          "detected_at",
+          "snapshot",
+          "previous",
+          "current"
+        ],
+        "type": "object"
+      },
+      "ChangeGroup": {
+        "properties": {
+          "count": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nif",
+          "name",
+          "source",
+          "kind",
+          "count"
+        ],
+        "type": "object"
+      },
+      "Changes": {
+        "items": {
+          "$ref": "#/components/schemas/Change"
+        },
+        "type": "array"
+      },
+      "CodigoCae": {
+        "properties": {
+          "codigo": {
+            "type": "string"
+          },
+          "designacao": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "codigo",
+          "designacao"
+        ],
+        "type": "object"
+      },
+      "CohortTotals": {
+        "properties": {
+          "base_adjudicante_contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "base_adjudicante_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "base_adjudicatario_contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "base_adjudicatario_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "bf_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bf_total_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "entidades_consignacao_irs": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entidades_gleif": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entidades_nao_pme": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entidades_pme": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entidades_startup": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eu_fts_contratado_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "eu_fts_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "igf_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "igf_recebido_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "prr_contratado_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "prr_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prr_pago_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "pt2020_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pt2020_quota_estimada_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "pt2030_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pt2030_fundo_aprovado_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "total_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_entidades",
+          "entidades_pme",
+          "entidades_nao_pme",
+          "entidades_startup",
+          "entidades_consignacao_irs",
+          "entidades_gleif",
+          "base_adjudicatario_contratos",
+          "base_adjudicatario_eur",
+          "base_adjudicante_contratos",
+          "base_adjudicante_eur",
+          "prr_entidades",
+          "prr_contratado_eur",
+          "prr_pago_eur",
+          "pt2030_entidades",
+          "pt2030_fundo_aprovado_eur",
+          "pt2020_entidades",
+          "pt2020_quota_estimada_eur",
+          "eu_fts_entidades",
+          "eu_fts_contratado_eur",
+          "bf_entidades",
+          "bf_total_eur",
+          "igf_entidades",
+          "igf_recebido_eur"
+        ],
+        "type": "object"
+      },
+      "Comparacao": {
+        "properties": {
+          "categorias": {
+            "description": "Principais categorias da entidade, por valor, para repetir a consulta com `cpv`.",
+            "items": {
+              "$ref": "#/components/schemas/CategoriaMercado"
+            },
+            "type": "array"
+          },
+          "contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contratos_sem_contraparte": {
+            "description": "Contratos na categoria cuja contraparte não está identificada.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cpv": {
+            "type": "string"
+          },
+          "descricao": {
+            "type": "string"
+          },
+          "entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "metricas": {
+            "description": "Vazio se a amostra for insuficiente.",
+            "items": {
+              "$ref": "#/components/schemas/Metrica"
+            },
+            "type": "array"
+          },
+          "papel": {
+            "enum": [
+              "adjudicatario",
+              "adjudicante"
+            ],
+            "type": "string"
+          },
+          "posicao": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "quota_valor_pct": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "semelhantes": {
+            "items": {
+              "$ref": "#/components/schemas/EntidadeSemelhante"
+            },
+            "type": "array"
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "papel",
+          "cpv",
+          "descricao",
+          "contratos",
+          "valor_total",
+          "quota_valor_pct",
+          "posicao",
+          "entidades",
+          "contratos_sem_contraparte",
+          "metricas",
+          "semelhantes",
+          "categorias"
+        ],
+        "type": "object"
+      },
+      "CompareEntityItem": {
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/EntityCompactSummary"
+          }
+        },
+        "required": [
+          "nif",
+          "found"
+        ],
+        "type": "object"
+      },
+      "Comparison": {
+        "items": {
+          "$ref": "#/components/schemas/CompareEntityItem"
+        },
+        "type": "array"
+      },
+      "Concentracao": {
+        "properties": {
+          "ano": {
+            "description": "`None` no resumo de todo o período.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "contrapartes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contratos_sem_contraparte": {
+            "description": "Contam para o valor total, embora a contraparte não esteja identificada.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "parcial": {
+            "description": "O ano ainda não tinha terminado quando a base foi construída.",
+            "type": "boolean"
+          },
+          "principal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParceiroPrincipal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top1_pct": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "top3_pct": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ano",
+          "parcial",
+          "contratos",
+          "valor_total",
+          "contrapartes",
+          "contratos_sem_contraparte",
+          "top1_pct",
+          "top3_pct",
+          "principal"
+        ],
+        "type": "object"
+      },
+      "ConcentracaoPapel": {
+        "properties": {
+          "anos": {
+            "items": {
+              "$ref": "#/components/schemas/Concentracao"
+            },
+            "type": "array"
+          },
+          "papel": {
+            "enum": [
+              "adjudicatario",
+              "adjudicante"
+            ],
+            "type": "string"
+          },
+          "periodo": {
+            "$ref": "#/components/schemas/Concentracao"
+          }
+        },
+        "required": [
+          "papel",
+          "periodo",
+          "anos"
+        ],
+        "type": "object"
+      },
+      "Concentration": {
+        "$ref": "#/components/schemas/Concentracao"
+      },
+      "ConcentrationAlert": {
+        "properties": {
+          "contraparte_nif": {
+            "type": "string"
+          },
+          "contraparte_nome": {
+            "type": "string"
+          },
+          "num_contratos_parceiro": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "papel_entidade": {
+            "type": "string"
+          },
+          "quota_valor_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "total_contratos_papel": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valor_parceiro": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "papel_entidade",
+          "contraparte_nif",
+          "contraparte_nome",
+          "num_contratos_parceiro",
+          "total_contratos_papel",
+          "valor_parceiro",
+          "quota_valor_pct"
+        ],
+        "type": "object"
+      },
+      "ConsignacaoIrsInfo": {
+        "properties": {
+          "anos_autorizados": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "ativo_ultimo_ano_disponivel": {
+            "type": "boolean"
+          },
+          "designacao": {
+            "type": "string"
+          },
+          "localidade": {
+            "type": "string"
+          },
+          "ultima_atualizacao": {
+            "type": "string"
+          },
+          "ultimo_ano": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "designacao",
+          "anos_autorizados",
+          "ultimo_ano",
+          "ativo_ultimo_ano_disponivel"
+        ],
+        "type": "object"
+      },
+      "ContextoEntidade": {
+        "properties": {
+          "caes_operacoes_pt2030": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "caes_prr": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "concelho": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "freguesia": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Freguesia"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pme_ano": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "regioes_base": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sede_fonte": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_freguesias": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "caes_prr",
+          "caes_operacoes_pt2030",
+          "sede_fonte",
+          "concelho",
+          "regioes_base",
+          "pme_ano",
+          "freguesia",
+          "total_freguesias"
+        ],
+        "type": "object"
+      },
+      "ContratosAno": {
+        "description": "Contratos de um ano, num dos papéis.",
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "papel": {
+            "enum": [
+              "adjudicatario",
+              "adjudicante"
+            ],
+            "type": "string"
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ano",
+          "papel",
+          "contratos",
+          "valor_total"
+        ],
+        "type": "object"
+      },
+      "ConversaoCae": {
+        "properties": {
+          "correspondencias": {
+            "items": {
+              "$ref": "#/components/schemas/CodigoCae"
+            },
+            "type": "array"
+          },
+          "fonte": {
+            "type": "string"
+          },
+          "origem": {
+            "$ref": "#/components/schemas/CodigoCae"
+          },
+          "revisao": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "revisao_destino": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "origem",
+          "revisao",
+          "revisao_destino",
+          "correspondencias",
+          "fonte"
+        ],
+        "type": "object"
+      },
+      "Conversion": {
+        "$ref": "#/components/schemas/ConversaoCae"
+      },
+      "Convidante": {
+        "properties": {
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "procedimentos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "procedimentos"
+        ],
+        "type": "object"
+      },
+      "ConvitesBase": {
+        "properties": {
+          "compradores": {
+            "items": {
+              "$ref": "#/components/schemas/Convidante"
+            },
+            "type": "array"
+          },
+          "procedimentos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "procedimentos",
+          "compradores"
+        ],
+        "type": "object"
+      },
+      "Diagnosis": {
+        "description": "Resultado de `doctor` e da ferramenta MCP `database_diagnostics`.",
+        "properties": {
+          "built_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "db_path": {
+            "type": "string"
+          },
+          "deep": {
+            "type": "boolean"
+          },
+          "indicator_coverage": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorCoverage"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "schema_version": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "snapshot_age_days": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sources": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_entities": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "variant": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "version",
+          "deep",
+          "db_path",
+          "schema_version",
+          "variant",
+          "total_entities",
+          "built_at",
+          "snapshot_age_days",
+          "sources",
+          "indicator_coverage",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "DirectAwardThresholdCluster": {
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "categoria": {
+            "type": "string"
+          },
+          "contraparte_nif": {
+            "type": "string"
+          },
+          "contraparte_nome": {
+            "type": "string"
+          },
+          "limiar_ccp_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "num_contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "papel_entidade": {
+            "type": "string"
+          },
+          "valor_medio": {
+            "format": "double",
+            "type": "number"
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "papel_entidade",
+          "contraparte_nif",
+          "contraparte_nome",
+          "ano",
+          "categoria",
+          "limiar_ccp_eur",
+          "num_contratos",
+          "valor_total",
+          "valor_medio"
+        ],
+        "type": "object"
+      },
+      "Doctor": {
+        "$ref": "#/components/schemas/Diagnosis"
+      },
+      "EntidadeSemelhante": {
+        "properties": {
+          "ajustes_diretos_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "contrapartes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contratos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contratos_sem_contraparte": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "top1_pct": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "valor_medio": {
+            "format": "double",
+            "type": "number"
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "contratos",
+          "valor_total",
+          "valor_medio",
+          "contrapartes",
+          "contratos_sem_contraparte",
+          "top1_pct",
+          "ajustes_diretos_pct"
+        ],
+        "type": "object"
+      },
+      "Entity": {
+        "$ref": "#/components/schemas/EntityProfile"
+      },
+      "EntityAnalytics": {
+        "properties": {
+          "base_como_adjudicante": {
+            "$ref": "#/components/schemas/BaseProcurementSignals"
+          },
+          "base_como_adjudicatario": {
+            "$ref": "#/components/schemas/BaseProcurementSignals"
+          },
+          "benchmark_setor": {
+            "$ref": "#/components/schemas/BpstatBenchmarkInfo"
+          },
+          "categorias_cpv": {
+            "items": {
+              "$ref": "#/components/schemas/CategoriaCpv"
+            },
+            "type": "array"
+          },
+          "convites_base": {
+            "$ref": "#/components/schemas/ConvitesBase"
+          },
+          "grupo_economico": {
+            "$ref": "#/components/schemas/GleifGroupInfo"
+          },
+          "indicadores_contratacao": {
+            "$ref": "#/components/schemas/ProcurementIndicators"
+          },
+          "top_compradores_base": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PartnerSummary"
+            },
+            "type": "array"
+          },
+          "top_concedentes_igf": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PartnerSummary"
+            },
+            "type": "array"
+          },
+          "top_fornecedores_base": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PartnerSummary"
+            },
+            "type": "array"
+          },
+          "top_parceiros_consorcio": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PartnerSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "top_compradores_base",
+          "top_fornecedores_base",
+          "top_parceiros_consorcio",
+          "top_concedentes_igf"
+        ],
+        "type": "object"
+      },
+      "EntityAnalyticsReport": {
+        "properties": {
+          "analise": {
+            "$ref": "#/components/schemas/EntityAnalytics"
+          },
+          "cae": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome_principal": {
+            "type": "string"
+          },
+          "sede": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nif",
+          "kind",
+          "nome_principal",
+          "sede",
+          "cae",
+          "analise"
+        ],
+        "type": "object"
+      },
+      "EntityCompactSummary": {
+        "properties": {
+          "base_anuncios_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "base_anuncios_preco_base_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "base_hist_adjudicante_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "base_hist_adjudicante_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "base_hist_adjudicatario_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "base_hist_adjudicatario_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "base_mod_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "base_mod_delta_preco_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "bf_registos_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bf_total_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "cae": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eu_fts_consumido_eur": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "eu_fts_contratado_eur": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "eu_fts_registos_count": {
+            "default": 0,
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "igf_recebido_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "igf_recebido_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "is_consignacao_irs": {
+            "default": false,
+            "type": "boolean"
+          },
+          "is_startup": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "lei": {
+            "type": "string"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome_principal": {
+            "type": "string"
+          },
+          "pme": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "prr_beneficiario_final_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "prr_projetos_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pt2020_operacoes_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pt2020_quota_estimada_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "pt2030_fundo_aprovado_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "pt2030_operacoes_count": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sede": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nif",
+          "kind",
+          "nome_principal",
+          "sede",
+          "cae",
+          "pme",
+          "is_startup",
+          "is_consignacao_irs",
+          "prr_projetos_count",
+          "prr_beneficiario_final_eur",
+          "pt2030_operacoes_count",
+          "pt2030_fundo_aprovado_eur",
+          "pt2020_operacoes_count",
+          "pt2020_quota_estimada_eur",
+          "eu_fts_registos_count",
+          "eu_fts_contratado_eur",
+          "eu_fts_consumido_eur",
+          "base_hist_adjudicatario_count",
+          "base_hist_adjudicatario_eur",
+          "base_hist_adjudicante_count",
+          "base_hist_adjudicante_eur",
+          "base_mod_count",
+          "base_mod_delta_preco_eur",
+          "base_anuncios_count",
+          "base_anuncios_preco_base_eur",
+          "igf_recebido_count",
+          "igf_recebido_eur",
+          "bf_registos_count",
+          "bf_total_eur"
+        ],
+        "type": "object"
+      },
+      "EntityKind": {
+        "description": "Classificação legal do NIF admitido no `nifrs` (apenas pessoas coletivas e entidades públicas).",
+        "oneOf": [
+          {
+            "const": "pessoa_coletiva",
+            "description": "Prefixo 5: Pessoa coletiva (empresas, associações, fundações, cooperativas).",
+            "type": "string"
+          },
+          {
+            "const": "administracao_publica",
+            "description": "Prefixo 6: Administração Pública (Estado, municípios, institutos públicos, universidades).",
+            "type": "string"
+          },
+          {
+            "const": "entidade_especial_coletiva",
+            "description": "Prefixos 71, 72, 77, 78, 79: Fundos de investimento, coletivos não residentes e regimes especiais coletivos.",
+            "type": "string"
+          },
+          {
+            "const": "entidade_coletiva_outros",
+            "description": "Prefixos 90, 91, 98, 99: Condomínios, sociedades irregulares, sociedades civis, não residentes coletivos.",
+            "type": "string"
+          }
+        ]
+      },
+      "EntityProfile": {
+        "properties": {
+          "analise": {
+            "$ref": "#/components/schemas/EntityAnalytics",
+            "default": {
+              "top_compradores_base": [],
+              "top_concedentes_igf": [],
+              "top_fornecedores_base": [],
+              "top_parceiros_consorcio": []
+            }
+          },
+          "beneficios_fiscais": {
+            "$ref": "#/components/schemas/BeneficiosFiscaisSummary",
+            "default": {
+              "anos_abrangidos": [],
+              "registos": [],
+              "totais_por_ano": [],
+              "totais_por_imposto": [],
+              "total_registos": 0,
+              "valor_total": 0.0
+            }
+          },
+          "built_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cae": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "consignacao_irs": {
+            "$ref": "#/components/schemas/ConsignacaoIrsInfo"
+          },
+          "contexto": {
+            "$ref": "#/components/schemas/ContextoEntidade"
+          },
+          "eu_fts": {
+            "$ref": "#/components/schemas/EuFtsSummary",
+            "default": {
+              "anos_abrangidos": [],
+              "montante_consumido_total": 0.0,
+              "montante_contratado_total": 0.0,
+              "registos": [],
+              "totais_por_programa": [],
+              "total_projetos_distintos": 0,
+              "total_registos": 0
+            }
+          },
+          "financas_municipais": {
+            "$ref": "#/components/schemas/IneFinancasMunicipaisSummary"
+          },
+          "gleif": {
+            "$ref": "#/components/schemas/GleifInfo"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome_principal": {
+            "type": "string"
+          },
+          "nomes_alternativos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pais": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pme": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "portal_base": {
+            "$ref": "#/components/schemas/PortalBaseSummary"
+          },
+          "prr": {
+            "$ref": "#/components/schemas/PrrSummary"
+          },
+          "pt2020": {
+            "$ref": "#/components/schemas/Pt2020Summary"
+          },
+          "pt2030": {
+            "$ref": "#/components/schemas/Pt2030Summary"
+          },
+          "sede": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartupInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subvencoes": {
+            "$ref": "#/components/schemas/SubvencoesSummary"
+          }
+        },
+        "required": [
+          "nif",
+          "kind",
+          "nome_principal",
+          "nomes_alternativos",
+          "cae",
+          "sede",
+          "pme",
+          "pais",
+          "startup",
+          "pt2030",
+          "pt2020",
+          "prr",
+          "eu_fts",
+          "portal_base",
+          "subvencoes",
+          "beneficios_fiscais",
+          "analise",
+          "built_at"
+        ],
+        "type": "object"
+      },
+      "Error": {
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "EuFtsGrantItem": {
+        "properties": {
+          "acronimo": {
+            "type": "string"
+          },
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "assunto": {
+            "type": "string"
+          },
+          "call_id": {
+            "type": "string"
+          },
+          "cidade": {
+            "type": "string"
+          },
+          "codigo_postal": {
+            "type": "string"
+          },
+          "compromisso_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "coordenador": {
+            "type": "boolean"
+          },
+          "data_fim": {
+            "type": "string"
+          },
+          "data_inicio": {
+            "type": "string"
+          },
+          "departamento": {
+            "type": "string"
+          },
+          "montante_consumido": {
+            "format": "double",
+            "type": "number"
+          },
+          "montante_contratado": {
+            "format": "double",
+            "type": "number"
+          },
+          "montante_estimado": {
+            "format": "double",
+            "type": "number"
+          },
+          "morada": {
+            "type": "string"
+          },
+          "nfpo": {
+            "type": "boolean"
+          },
+          "ngo": {
+            "type": "boolean"
+          },
+          "nuts2": {
+            "type": "string"
+          },
+          "programa": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "ref_compromisso_legal": {
+            "type": "string"
+          },
+          "tipo_beneficiario": {
+            "type": "string"
+          },
+          "tipo_contrato": {
+            "type": "string"
+          },
+          "tipo_gestao": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ano"
+        ],
+        "type": "object"
+      },
+      "EuFtsProgramaTotal": {
+        "properties": {
+          "montante_consumido": {
+            "format": "double",
+            "type": "number"
+          },
+          "montante_contratado": {
+            "format": "double",
+            "type": "number"
+          },
+          "num_registos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "programa": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "programa",
+          "num_registos",
+          "montante_contratado",
+          "montante_consumido"
+        ],
+        "type": "object"
+      },
+      "EuFtsSummary": {
+        "properties": {
+          "anos_abrangidos": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "montante_consumido_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "montante_contratado_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "registos": {
+            "items": {
+              "$ref": "#/components/schemas/EuFtsGrantItem"
+            },
+            "type": "array"
+          },
+          "totais_por_programa": {
+            "items": {
+              "$ref": "#/components/schemas/EuFtsProgramaTotal"
+            },
+            "type": "array"
+          },
+          "total_projetos_distintos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_registos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_registos",
+          "total_projetos_distintos",
+          "montante_contratado_total",
+          "montante_consumido_total",
+          "anos_abrangidos",
+          "totais_por_programa",
+          "registos"
+        ],
+        "type": "object"
+      },
+      "ExtraIndicator": {
+        "properties": {
+          "attribution": {
+            "type": "string"
+          },
+          "edition": {
+            "type": "string"
+          },
+          "license_url": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "values": {
+            "type": [
+              "array",
+              "object"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "edition",
+          "url",
+          "values",
+          "origin"
+        ],
+        "type": "object"
+      },
+      "Freguesia": {
+        "properties": {
+          "codigo_ine": {
+            "type": "string"
+          },
+          "municipio": {
+            "type": "string"
+          },
+          "municipio_nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "codigo_ine",
+          "nome",
+          "municipio_nif",
+          "municipio"
+        ],
+        "type": "object"
+      },
+      "GleifGroupInfo": {
+        "properties": {
+          "empresa_mae_direta": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GleifRelationNode"
+            },
+            "type": "array"
+          },
+          "empresa_mae_ultima": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GleifRelationNode"
+            },
+            "type": "array"
+          },
+          "lei": {
+            "type": "string"
+          },
+          "outras_relacoes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GleifRelationNode"
+            },
+            "type": "array"
+          },
+          "subsidiarias": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GleifRelationNode"
+            },
+            "type": "array"
+          },
+          "total_subsidiarias": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lei",
+          "empresa_mae_direta",
+          "empresa_mae_ultima",
+          "total_subsidiarias",
+          "subsidiarias",
+          "outras_relacoes"
+        ],
+        "type": "object"
+      },
+      "GleifInfo": {
+        "properties": {
+          "bic": {
+            "type": "string"
+          },
+          "creation_date": {
+            "type": "string"
+          },
+          "entity_category": {
+            "type": "string"
+          },
+          "entity_status": {
+            "type": "string"
+          },
+          "forma_juridica": {
+            "type": "string"
+          },
+          "hq_address": {
+            "type": "string"
+          },
+          "hq_city": {
+            "type": "string"
+          },
+          "hq_country": {
+            "type": "string"
+          },
+          "hq_postal_code": {
+            "type": "string"
+          },
+          "last_update_date": {
+            "type": "string"
+          },
+          "legal_address": {
+            "type": "string"
+          },
+          "legal_city": {
+            "type": "string"
+          },
+          "legal_form_elf": {
+            "type": "string"
+          },
+          "legal_name": {
+            "type": "string"
+          },
+          "legal_postal_code": {
+            "type": "string"
+          },
+          "legal_region": {
+            "type": "string"
+          },
+          "lei": {
+            "type": "string"
+          },
+          "registration_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lei",
+          "legal_name"
+        ],
+        "type": "object"
+      },
+      "GleifRelationNode": {
+        "properties": {
+          "entity_status": {
+            "type": "string"
+          },
+          "lei": {
+            "type": "string"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "ownership_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "pais": {
+            "type": "string"
+          },
+          "rel_label_pt": {
+            "type": "string"
+          },
+          "rel_type": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lei",
+          "nome",
+          "pais",
+          "rel_type",
+          "rel_label_pt"
+        ],
+        "type": "object"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Hits": {
+        "items": {
+          "$ref": "#/components/schemas/SearchHit"
+        },
+        "type": "array"
+      },
+      "IndicadorFonte": {
+        "description": "Observações de uma fonte pública ou importada localmente.",
+        "properties": {
+          "atribuicao": {
+            "type": "string"
+          },
+          "edicao": {
+            "type": "string"
+          },
+          "fonte": {
+            "type": "string"
+          },
+          "licenca_url": {
+            "type": "string"
+          },
+          "origem": {
+            "enum": [
+              "publica",
+              "local"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "valores": {
+            "description": "Registos próprios de cada fonte.",
+            "type": [
+              "array",
+              "object"
+            ]
+          }
+        },
+        "required": [
+          "fonte",
+          "edicao",
+          "url",
+          "valores",
+          "origem"
+        ],
+        "type": "object"
+      },
+      "Indicadores": {
+        "properties": {
+          "annual": {
+            "deprecated": true,
+            "description": "Usa `anos`.",
+            "items": {
+              "$ref": "#/components/schemas/AnnualContracts"
+            },
+            "type": "array"
+          },
+          "anos": {
+            "items": {
+              "$ref": "#/components/schemas/ContratosAno"
+            },
+            "type": "array"
+          },
+          "anuncios": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "anuncios_excluidos": {
+            "description": "Anúncios sem contrato associado ou com datas inválidas.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "excluded": {
+            "deprecated": true,
+            "description": "Usa `anuncios_excluidos`.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "extra": {
+            "deprecated": true,
+            "description": "Usa `fontes`.",
+            "items": {
+              "$ref": "#/components/schemas/ExtraIndicator"
+            },
+            "type": "array"
+          },
+          "fontes": {
+            "items": {
+              "$ref": "#/components/schemas/IndicadorFonte"
+            },
+            "type": "array"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "notices": {
+            "deprecated": true,
+            "description": "Usa `anuncios`.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prazos_assinatura": {
+            "items": {
+              "$ref": "#/components/schemas/PrazoAssinatura"
+            },
+            "type": "array"
+          },
+          "signing": {
+            "deprecated": true,
+            "description": "Usa `prazos_assinatura`.",
+            "items": {
+              "$ref": "#/components/schemas/SigningTime"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "nif",
+          "anos",
+          "anuncios",
+          "anuncios_excluidos",
+          "prazos_assinatura",
+          "fontes",
+          "annual",
+          "notices",
+          "excluded",
+          "signing",
+          "extra"
+        ],
+        "type": "object"
+      },
+      "IndicatorCoverage": {
+        "properties": {
+          "eligible_entities": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "match_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "matched_entities": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "observations": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "period": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "period",
+          "eligible_entities",
+          "matched_entities",
+          "observations",
+          "match_pct"
+        ],
+        "type": "object"
+      },
+      "Indicators": {
+        "$ref": "#/components/schemas/Indicadores"
+      },
+      "Ine": {
+        "$ref": "#/components/schemas/IneCae"
+      },
+      "IneCae": {
+        "properties": {
+          "cae": {
+            "type": "string"
+          },
+          "designacao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fonte": {
+            "type": "string"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "revisao": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sicae": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "cae",
+          "designacao",
+          "revisao",
+          "fonte",
+          "sicae"
+        ],
+        "type": "object"
+      },
+      "IneFinancasMunicipaisAno": {
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "derrama_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "despesas_capital_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "despesas_correntes_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "despesas_pessoal_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "despesas_pessoal_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "despesas_total_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "imi_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "imt_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "investimento_bens_cap_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "iuc_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "peso_impostos_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "racio_rec_desp_nf_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "receita_nf_por_habitante_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "receitas_capital_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "receitas_correntes_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "receitas_proprias_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "receitas_total_eur": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ano"
+        ],
+        "type": "object"
+      },
+      "IneFinancasMunicipaisSummary": {
+        "properties": {
+          "dico": {
+            "type": "string"
+          },
+          "evolucao_anual": {
+            "items": {
+              "$ref": "#/components/schemas/IneFinancasMunicipaisAno"
+            },
+            "type": "array"
+          },
+          "municipio_nome": {
+            "type": "string"
+          },
+          "ultimo": {
+            "$ref": "#/components/schemas/IneFinancasMunicipaisAno"
+          },
+          "ultimo_ano": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dico",
+          "municipio_nome",
+          "ultimo_ano",
+          "ultimo",
+          "evolucao_anual"
+        ],
+        "type": "object"
+      },
+      "Market": {
+        "$ref": "#/components/schemas/Mercado"
+      },
+      "Mercado": {
+        "properties": {
+          "ano_fim": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ano_inicio": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "comparacao": {
+            "items": {
+              "$ref": "#/components/schemas/Comparacao"
+            },
+            "type": "array"
+          },
+          "concentracao": {
+            "items": {
+              "$ref": "#/components/schemas/ConcentracaoPapel"
+            },
+            "type": "array"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "ano_inicio",
+          "ano_fim",
+          "concentracao",
+          "comparacao"
+        ],
+        "type": "object"
+      },
+      "Metrica": {
+        "properties": {
+          "mediana": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "nome": {
+            "enum": [
+              "contratos",
+              "valor_medio",
+              "contrapartes",
+              "top1_pct",
+              "ajustes_diretos_pct"
+            ],
+            "type": "string"
+          },
+          "q1": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "q3": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "valor": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nome",
+          "valor",
+          "q1",
+          "mediana",
+          "q3"
+        ],
+        "type": "object"
+      },
+      "NotFound": {
+        "description": "Entidade sem registo, na CLI e no MCP. A API devolve 404.",
+        "properties": {
+          "found": {
+            "const": false,
+            "type": "boolean"
+          },
+          "nif": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "found",
+          "nif"
+        ],
+        "type": "object"
+      },
+      "ParceiroPrincipal": {
+        "properties": {
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "quota_valor_pct": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "quota_valor_pct"
+        ],
+        "type": "object"
+      },
+      "PartnerSummary": {
+        "properties": {
+          "contagem": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fontes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "quota_valor_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "valor_total": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "contagem",
+          "valor_total",
+          "fontes"
+        ],
+        "type": "object"
+      },
+      "PortalBaseSummary": {
+        "properties": {
+          "anuncios": {
+            "$ref": "#/components/schemas/BaseAnunciosSummary",
+            "default": {
+              "preco_base_total": 0.0,
+              "registos": [],
+              "total_anuncios": 0
+            }
+          },
+          "como_adjudicante": {
+            "$ref": "#/components/schemas/BaseRoleContracts"
+          },
+          "como_adjudicatario": {
+            "$ref": "#/components/schemas/BaseRoleContracts"
+          },
+          "modificacoes": {
+            "$ref": "#/components/schemas/BaseModificacoesSummary",
+            "default": {
+              "delta_prazo_dias_total": 0,
+              "delta_preco_total": 0.0,
+              "registos": [],
+              "total_contratos_modificados": 0,
+              "total_modificacoes": 0
+            }
+          },
+          "resumo_historico": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaseHistoricalTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "resumo_historico",
+          "como_adjudicatario",
+          "como_adjudicante",
+          "modificacoes",
+          "anuncios"
+        ],
+        "type": "object"
+      },
+      "PrazoAssinatura": {
+        "description": "Tempo entre a publicação do anúncio e a primeira assinatura.",
+        "properties": {
+          "anuncios": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mediana_dias": {
+            "format": "double",
+            "type": "number"
+          },
+          "procedimento": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "procedimento",
+          "anuncios",
+          "mediana_dias"
+        ],
+        "type": "object"
+      },
+      "ProcurementIndicators": {
+        "description": "Indicadores factuais e objetivos sobre padrões de contratação pública no Portal BASE.\nNão constituem juízo de ilegalidade ou irregularidade.",
+        "properties": {
+          "ajustes_diretos_acima_limiar": {
+            "items": {
+              "$ref": "#/components/schemas/DirectAwardThresholdCluster"
+            },
+            "type": "array"
+          },
+          "concentracoes_elevadas": {
+            "items": {
+              "$ref": "#/components/schemas/ConcentrationAlert"
+            },
+            "type": "array"
+          },
+          "concursos_concorrente_unico_adjudicante": {
+            "$ref": "#/components/schemas/SingleBidderStats"
+          },
+          "concursos_concorrente_unico_adjudicatario": {
+            "$ref": "#/components/schemas/SingleBidderStats"
+          },
+          "derrapagens_relevantes": {
+            "items": {
+              "$ref": "#/components/schemas/SignificantModificationAlert"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "PrrContratualizacaoItem": {
+        "properties": {
+          "cd_contrato": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cd_investimento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ds_contrato": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dt_assinatura": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "estado": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "montante_contratualizado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "valor_pago": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "valor_transferido": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "cd_contrato",
+          "ds_contrato",
+          "cd_investimento",
+          "dt_assinatura",
+          "montante_contratualizado",
+          "valor_transferido",
+          "valor_pago",
+          "estado"
+        ],
+        "type": "object"
+      },
+      "PrrProjectItem": {
+        "properties": {
+          "cd_investimento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cd_projeto": {
+            "type": "string"
+          },
+          "ds_projeto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dt_efetiva_conclusao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dt_inicio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entidade_valor_contratado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "entidade_valor_pago": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "nota_final_candidatura": {
+            "format": "double",
+            "type": "number"
+          },
+          "papel_entidade": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "projeto_valor_aprovado_total": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "projeto_valor_pago_total": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "cd_projeto",
+          "ds_projeto",
+          "cd_investimento",
+          "papel_entidade",
+          "entidade_valor_contratado",
+          "entidade_valor_pago",
+          "projeto_valor_aprovado_total",
+          "projeto_valor_pago_total",
+          "dt_inicio",
+          "dt_efetiva_conclusao"
+        ],
+        "type": "object"
+      },
+      "PrrRoleTotal": {
+        "properties": {
+          "num_projetos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "papel": {
+            "type": "string"
+          },
+          "valor_contratado": {
+            "format": "double",
+            "type": "number"
+          },
+          "valor_pago": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "papel",
+          "num_projetos",
+          "valor_contratado",
+          "valor_pago"
+        ],
+        "type": "object"
+      },
+      "PrrSummary": {
+        "properties": {
+          "contratualizacao": {
+            "items": {
+              "$ref": "#/components/schemas/PrrContratualizacaoItem"
+            },
+            "type": "array"
+          },
+          "projetos": {
+            "items": {
+              "$ref": "#/components/schemas/PrrProjectItem"
+            },
+            "type": "array"
+          },
+          "totais_por_papel": {
+            "items": {
+              "$ref": "#/components/schemas/PrrRoleTotal"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "totais_por_papel",
+          "projetos",
+          "contratualizacao"
+        ],
+        "type": "object"
+      },
+      "Pt2020Operation": {
+        "properties": {
+          "codigo_operacao": {
+            "type": "string"
+          },
+          "concelho": {
+            "type": "string"
+          },
+          "data_conclusao_efetiva": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "designacao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "distrito": {
+            "type": "string"
+          },
+          "estado": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fundo_sigla": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "natureza_investimento": {
+            "type": "string"
+          },
+          "nuts2": {
+            "type": "string"
+          },
+          "operacao_apoio_aprovado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "operacao_apoio_executado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "percentagem": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "principal": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "programa_fonte": {
+            "type": "string"
+          },
+          "programa_operacional": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "codigo_operacao",
+          "programa_fonte",
+          "designacao",
+          "programa_operacional",
+          "fundo_sigla",
+          "estado",
+          "percentagem",
+          "principal",
+          "operacao_apoio_aprovado",
+          "operacao_apoio_executado",
+          "data_conclusao_efetiva"
+        ],
+        "type": "object"
+      },
+      "Pt2020Summary": {
+        "properties": {
+          "apoio_aprovado_proporcional_estimado": {
+            "format": "double",
+            "type": "number"
+          },
+          "apoio_executado_proporcional_estimado": {
+            "format": "double",
+            "type": "number"
+          },
+          "operacoes": {
+            "items": {
+              "$ref": "#/components/schemas/Pt2020Operation"
+            },
+            "type": "array"
+          },
+          "total_operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_operacoes",
+          "apoio_aprovado_proporcional_estimado",
+          "apoio_executado_proporcional_estimado",
+          "operacoes"
+        ],
+        "type": "object"
+      },
+      "Pt2030Operation": {
+        "properties": {
+          "aviso_designacao": {
+            "type": "string"
+          },
+          "codigo_operacao": {
+            "type": "string"
+          },
+          "cofinanciamento_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "custo_elegivel_executado": {
+            "format": "double",
+            "type": "number"
+          },
+          "data_conclusao_prevista": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data_inicio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data_inicio_prevista": {
+            "type": "string"
+          },
+          "entidade_fundo_aprovado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "entidade_fundo_executado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "entidade_fundo_pago": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "entidade_valor_contratualizado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "estado": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fundo_sigla": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nota_candidatura": {
+            "format": "double",
+            "type": "number"
+          },
+          "objetivo_especifico": {
+            "type": "string"
+          },
+          "objetivo_estrategico": {
+            "type": "string"
+          },
+          "operacao_fundo_aprovado_total": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "papel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "percentagem": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "programa": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "codigo_operacao",
+          "nome",
+          "programa",
+          "fundo_sigla",
+          "estado",
+          "papel",
+          "percentagem",
+          "entidade_valor_contratualizado",
+          "entidade_fundo_aprovado",
+          "entidade_fundo_executado",
+          "entidade_fundo_pago",
+          "operacao_fundo_aprovado_total",
+          "data_inicio",
+          "data_conclusao_prevista"
+        ],
+        "type": "object"
+      },
+      "Pt2030Summary": {
+        "properties": {
+          "entidade_fundo_aprovado_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "entidade_fundo_executado_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "entidade_fundo_pago_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "entidade_valor_contratualizado_total": {
+            "format": "double",
+            "type": "number"
+          },
+          "operacoes": {
+            "items": {
+              "$ref": "#/components/schemas/Pt2030Operation"
+            },
+            "type": "array"
+          },
+          "total_operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_operacoes",
+          "entidade_valor_contratualizado_total",
+          "entidade_fundo_aprovado_total",
+          "entidade_fundo_executado_total",
+          "entidade_fundo_pago_total",
+          "operacoes"
+        ],
+        "type": "object"
+      },
+      "RankingEntry": {
+        "properties": {
+          "cae": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_startup": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome_principal": {
+            "type": "string"
+          },
+          "pme": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "rank": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "registos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sede": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valor_principal": {
+            "format": "double",
+            "type": "number"
+          },
+          "valor_secundario": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "rank",
+          "nif",
+          "kind",
+          "nome_principal",
+          "sede",
+          "cae",
+          "pme",
+          "is_startup",
+          "registos",
+          "valor_principal",
+          "valor_secundario"
+        ],
+        "type": "object"
+      },
+      "RankingResult": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/RankingEntry"
+            },
+            "type": "array"
+          },
+          "fonte": {
+            "type": "string"
+          },
+          "metrica": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fonte",
+          "metrica",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "Rankings": {
+        "$ref": "#/components/schemas/RankingResult"
+      },
+      "Region": {
+        "$ref": "#/components/schemas/RegionSummary"
+      },
+      "RegionRankEntry": {
+        "properties": {
+          "base_adjudicatario_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "entidades_pme": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sede": {
+            "type": "string"
+          },
+          "total_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sede",
+          "total_entidades",
+          "entidades_pme",
+          "base_adjudicatario_eur"
+        ],
+        "type": "object"
+      },
+      "RegionSummary": {
+        "properties": {
+          "built_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "correspondencia": {
+            "type": "string"
+          },
+          "financas_municipais": {
+            "$ref": "#/components/schemas/IneFinancasMunicipaisSummary"
+          },
+          "sede_canonica": {
+            "type": "string"
+          },
+          "sede_pesquisada": {
+            "type": "string"
+          },
+          "top_caes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BucketCount"
+            },
+            "type": "array"
+          },
+          "top_entidades": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EntityCompactSummary"
+            },
+            "type": "array"
+          },
+          "totais": {
+            "$ref": "#/components/schemas/CohortTotals"
+          }
+        },
+        "required": [
+          "sede_pesquisada",
+          "sede_canonica",
+          "correspondencia",
+          "totais",
+          "top_caes",
+          "top_entidades",
+          "built_at"
+        ],
+        "type": "object"
+      },
+      "Regions": {
+        "items": {
+          "$ref": "#/components/schemas/RegionRankEntry"
+        },
+        "type": "array"
+      },
+      "SearchHit": {
+        "properties": {
+          "cae": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_consignacao_irs": {
+            "default": false,
+            "type": "boolean"
+          },
+          "is_startup": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome_principal": {
+            "type": "string"
+          },
+          "sede": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nif",
+          "kind",
+          "nome_principal",
+          "sede",
+          "cae",
+          "is_startup",
+          "is_consignacao_irs"
+        ],
+        "type": "object"
+      },
+      "Sector": {
+        "$ref": "#/components/schemas/SectorSummary"
+      },
+      "SectorRankEntry": {
+        "properties": {
+          "base_adjudicatario_eur": {
+            "format": "double",
+            "type": "number"
+          },
+          "cae_divisao": {
+            "type": "string"
+          },
+          "designacao": {
+            "type": "string"
+          },
+          "entidades_pme": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cae_divisao",
+          "designacao",
+          "total_entidades",
+          "entidades_pme",
+          "base_adjudicatario_eur"
+        ],
+        "type": "object"
+      },
+      "SectorSummary": {
+        "properties": {
+          "benchmark_setor": {
+            "$ref": "#/components/schemas/BpstatBenchmarkInfo"
+          },
+          "built_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cae_prefixo": {
+            "type": "string"
+          },
+          "designacao_divisao": {
+            "type": "string"
+          },
+          "ine_portugal": {
+            "items": {
+              "$ref": "#/components/schemas/SetorIne"
+            },
+            "type": "array"
+          },
+          "top_entidades": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EntityCompactSummary"
+            },
+            "type": "array"
+          },
+          "top_sedes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BucketCount"
+            },
+            "type": "array"
+          },
+          "totais": {
+            "$ref": "#/components/schemas/CohortTotals"
+          }
+        },
+        "required": [
+          "cae_prefixo",
+          "designacao_divisao",
+          "totais",
+          "top_sedes",
+          "top_entidades",
+          "built_at"
+        ],
+        "type": "object"
+      },
+      "Sectors": {
+        "items": {
+          "$ref": "#/components/schemas/SectorRankEntry"
+        },
+        "type": "array"
+      },
+      "SetorIne": {
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cae": {
+            "type": "string"
+          },
+          "designacao": {
+            "type": "string"
+          },
+          "empresas": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "notas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pessoal_ao_servico": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "revisao": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "vab_eur": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "volume_negocios_eur": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ano",
+          "cae",
+          "revisao",
+          "designacao",
+          "empresas",
+          "pessoal_ao_servico",
+          "volume_negocios_eur",
+          "vab_eur",
+          "notas"
+        ],
+        "type": "object"
+      },
+      "SignificantModificationAlert": {
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "delta_prazo_dias": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "delta_preco": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "delta_preco_pct": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id_contrato": {
+            "type": "string"
+          },
+          "num_modificacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "objeto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "papel_entidade": {
+            "type": "string"
+          },
+          "prazo_alterado": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "prazo_inicial": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "preco_alterado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "preco_inicial": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id_contrato",
+          "papel_entidade",
+          "ano",
+          "objeto",
+          "preco_inicial",
+          "preco_alterado",
+          "delta_preco",
+          "delta_preco_pct",
+          "prazo_inicial",
+          "prazo_alterado",
+          "delta_prazo_dias",
+          "num_modificacoes"
+        ],
+        "type": "object"
+      },
+      "SigningTime": {
+        "properties": {
+          "median_days": {
+            "format": "double",
+            "type": "number"
+          },
+          "notices": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "procedure": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "procedure",
+          "notices",
+          "median_days"
+        ],
+        "type": "object"
+      },
+      "SingleBidderStats": {
+        "properties": {
+          "concursos_1_concorrente": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pct_1_concorrente": {
+            "format": "double",
+            "type": "number"
+          },
+          "total_concursos_com_dados": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valor_1_concorrente": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_concursos_com_dados",
+          "concursos_1_concorrente",
+          "pct_1_concorrente",
+          "valor_1_concorrente"
+        ],
+        "type": "object"
+      },
+      "SourceSyncInfo": {
+        "properties": {
+          "dataset_slug": {
+            "type": "string"
+          },
+          "entidade_oficial": {
+            "type": "string"
+          },
+          "fonte": {
+            "type": "string"
+          },
+          "last_modified": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license": {
+            "type": "string"
+          },
+          "orphans": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "resource_title": {
+            "type": "string"
+          },
+          "resource_url": {
+            "type": "string"
+          },
+          "rows_filtered_rgpd": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_kept": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_total": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "synced_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fonte",
+          "entidade_oficial",
+          "dataset_slug",
+          "resource_title",
+          "resource_url",
+          "license",
+          "last_modified",
+          "sha256",
+          "rows_total",
+          "rows_kept",
+          "rows_filtered_rgpd",
+          "orphans",
+          "synced_at"
+        ],
+        "type": "object"
+      },
+      "Specification": {
+        "properties": {
+          "info": {
+            "type": "object"
+          },
+          "openapi": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "openapi",
+          "info",
+          "paths"
+        ],
+        "type": "object",
+        "additionalProperties": true
+      },
+      "StartupInfo": {
+        "properties": {
+          "estatuto": {
+            "type": "string"
+          },
+          "file_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "firma": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "firma",
+          "estatuto",
+          "file_date"
+        ],
+        "type": "object"
+      },
+      "Status": {
+        "$ref": "#/components/schemas/StatusReport"
+      },
+      "StatusReport": {
+        "properties": {
+          "built_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "db_path": {
+            "type": "string"
+          },
+          "db_size_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "indicator_coverage": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorCoverage"
+            },
+            "type": "array"
+          },
+          "schema_version": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "snapshot_age_days": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_age_days": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "object"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSyncInfo"
+            },
+            "type": "array"
+          },
+          "total_entities": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "variant": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "db_path",
+          "db_size_bytes",
+          "built_at",
+          "total_entities",
+          "sources",
+          "schema_version",
+          "variant",
+          "snapshot_age_days",
+          "source_age_days",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "SubvencaoItem": {
+        "properties": {
+          "ano": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "contraparte_nif": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contraparte_nome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data_decisao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finalidade": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tipo": {
+            "type": "string"
+          },
+          "valor": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ano",
+          "tipo",
+          "contraparte_nif",
+          "contraparte_nome",
+          "valor",
+          "data_decisao",
+          "finalidade"
+        ],
+        "type": "object"
+      },
+      "SubvencoesSummary": {
+        "properties": {
+          "recebidas": {
+            "items": {
+              "$ref": "#/components/schemas/SubvencaoItem"
+            },
+            "type": "array"
+          },
+          "total_concedidas": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_recebidas": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valor_total_concedido": {
+            "format": "double",
+            "type": "number"
+          },
+          "valor_total_recebido": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_recebidas",
+          "valor_total_recebido",
+          "total_concedidas",
+          "valor_total_concedido",
+          "recebidas"
+        ],
+        "type": "object"
+      },
+      "Update": {
+        "$ref": "#/components/schemas/UpdateResult"
+      },
+      "UpdateResult": {
+        "properties": {
+          "built_at": {
+            "type": "string"
+          },
+          "db_path": {
+            "type": "string"
+          },
+          "sqlite_size_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_entities": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "updated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "updated",
+          "db_path",
+          "built_at",
+          "total_entities",
+          "sqlite_size_bytes"
+        ],
+        "type": "object"
+      },
+      "Vies": {
+        "$ref": "#/components/schemas/ViesCheckResult"
+      },
+      "ViesCheckResult": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "checked_at": {
+            "type": "string"
+          },
+          "country_code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "request_date": {
+            "type": "string"
+          },
+          "request_identifier": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ViesStatus"
+          },
+          "user_error": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "vat_number": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nif",
+          "country_code",
+          "vat_number",
+          "status",
+          "checked_at"
+        ],
+        "type": "object"
+      },
+      "ViesStatus": {
+        "oneOf": [
+          {
+            "const": "valid",
+            "description": "NIF registado e válido para operações intracomunitárias de IVA na UE.",
+            "type": "string"
+          },
+          {
+            "const": "invalid",
+            "description": "NIF não registado / inativo no sistema VIES (pode ser entidade pública ou sem IVA UE).",
+            "type": "string"
+          },
+          {
+            "const": "unavailable",
+            "description": "Serviço VIES ou portal da AT temporariamente indisponível/saturado (não concluir inválido).",
+            "type": "string"
+          }
+        ]
+      },
+      "WatchList": {
+        "items": {
+          "$ref": "#/components/schemas/Watched"
+        },
+        "type": "array"
+      },
+      "WatchSummary": {
+        "properties": {
+          "days": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeGroup"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "total",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "Watched": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "snapshot": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nif",
+          "name",
+          "since",
+          "snapshot"
+        ],
+        "type": "object"
+      }
+    }
   },
+  "info": {
+    "description": "Consulta de dados públicos de entidades coletivas portuguesas. Os objetos podem ganhar campos e as enumerações podem ganhar valores. `x-cli` e `x-mcp` associam cada comando com --json e cada ferramenta MCP ao respetivo esquema.",
+    "title": "nifrs",
+    "version": "1.0"
+  },
+  "openapi": "3.1.0",
   "paths": {
-    "/health": {
+    "/api/v1/compare": {
       "get": {
-        "operationId": "health",
-        "summary": "Estado do processo",
-        "parameters": [],
-        "responses": {
-          "200": {"description": "Estado do processo", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Health"}}}},
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/openapi.json": {
-      "get": {
-        "operationId": "openapi",
-        "summary": "Descrição da API",
-        "parameters": [],
-        "responses": {
-          "200": {"description": "Descrição da API", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Specification"}}}},
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/status": {
-      "get": {
-        "operationId": "status",
-        "summary": "Base instalada, cobertura e idade das fontes",
-        "parameters": [],
+        "operationId": "compare",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/nifs"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Base instalada, cobertura e idade das fontes",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Status"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comparison"
+                }
+              }
+            },
+            "description": "Comparação de 2 a 10 NIFs distintos separados por vírgula"
           },
-          "default": {"$ref": "#/components/responses/Error"}
-        }
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Comparação de 2 a 10 NIFs distintos separados por vírgula"
       }
     },
     "/api/v1/entities/{nif}": {
       "get": {
         "operationId": "entity",
-        "summary": "Ficha de entidade coletiva",
-        "parameters": [{"$ref": "#/components/parameters/nifPath"}, {"$ref": "#/components/parameters/limit"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/nifPath"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
         "responses": {
-          "200": {"description": "Ficha de entidade coletiva", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Entity"}}}},
-          "default": {"$ref": "#/components/responses/Error"}
-        }
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Entity"
+                }
+              }
+            },
+            "description": "Ficha de entidade coletiva"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Ficha de entidade coletiva"
       }
     },
     "/api/v1/entities/{nif}/analytics": {
       "get": {
         "operationId": "analytics",
-        "summary": "Análise de contratação, parceiros e setor",
-        "parameters": [{"$ref": "#/components/parameters/nifPath"}, {"$ref": "#/components/parameters/top"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/nifPath"
+          },
+          {
+            "$ref": "#/components/parameters/top"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Análise de contratação, parceiros e setor",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Analytics"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Analytics"
+                }
+              }
+            },
+            "description": "Análise de contratação, parceiros e setor"
           },
-          "default": {"$ref": "#/components/responses/Error"}
-        }
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Análise de contratação, parceiros e setor"
       }
     },
     "/api/v1/entities/{nif}/indicators": {
       "get": {
         "operationId": "indicators",
-        "summary": "Contratos anuais, prazos de assinatura e dados opcionais",
-        "parameters": [{"$ref": "#/components/parameters/nifPath"}],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/nifPath"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Contratos anuais, prazos de assinatura e dados opcionais",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Indicators"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Indicators"
+                }
+              }
+            },
+            "description": "Contratos anuais, prazos de assinatura e dados opcionais"
           },
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/entities/{nif}/market": {
-      "get": {
-        "operationId": "market",
-        "summary": "Concentração anual e comparação com entidades semelhantes",
-        "parameters": [{"$ref": "#/components/parameters/nifPath"}, {"$ref": "#/components/parameters/cpv"}],
-        "responses": {
-          "200": {
-            "description": "Concentração anual e comparação com entidades semelhantes",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Market"}}}
-          },
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/entities/{nif}/report": {
-      "get": {
-        "operationId": "report",
-        "summary": "Dossiê para impressão ou edição",
-        "parameters": [{"$ref": "#/components/parameters/nifPath"}, {"$ref": "#/components/parameters/format"}, {"$ref": "#/components/parameters/limit"}],
-        "responses": {
-          "200": {
-            "description": "Dossiê para impressão ou edição",
-            "content": {"text/html": {"schema": {"type": "string"}}, "text/markdown": {"schema": {"type": "string"}}}
-          },
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/entities/{nif}/vies": {
-      "get": {
-        "operationId": "vies",
-        "summary": "Validação de IVA no VIES pela rede",
-        "parameters": [{"$ref": "#/components/parameters/nifPath"}],
-        "responses": {
-          "200": {
-            "description": "Validação de IVA no VIES pela rede",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Vies"}}}
-          },
-          "default": {"$ref": "#/components/responses/Error"}
-        }
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Contratos anuais, prazos de assinatura e dados opcionais"
       }
     },
     "/api/v1/entities/{nif}/ine-cae": {
       "get": {
         "operationId": "ineCae",
-        "summary": "Consulta de CAE no INE pela rede",
-        "parameters": [{"$ref": "#/components/parameters/nifPath"}],
-        "responses": {
-          "200": {"description": "Consulta de CAE no INE pela rede", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ine"}}}},
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/sectors/{cae}/ine/{revisao}": {
-      "get": {
-        "operationId": "convertCae",
-        "summary": "Conversão de CAE no INE pela rede",
-        "parameters": [{"$ref": "#/components/parameters/cae5"}, {"$ref": "#/components/parameters/revisaoPath"}],
-        "responses": {
-          "200": {
-            "description": "Conversão de CAE no INE pela rede",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Conversion"}}}
-          },
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/sectors": {
-      "get": {
-        "operationId": "sectors",
-        "summary": "Setores com mais entidades",
-        "parameters": [{"$ref": "#/components/parameters/limit"}, {"$ref": "#/components/parameters/top"}],
-        "responses": {
-          "200": {"description": "Setores com mais entidades", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Sectors"}}}},
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/regions": {
-      "get": {
-        "operationId": "regions",
-        "summary": "Concelhos com mais entidades",
-        "parameters": [{"$ref": "#/components/parameters/limit"}, {"$ref": "#/components/parameters/top"}],
-        "responses": {
-          "200": {"description": "Concelhos com mais entidades", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Regions"}}}},
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/sectors/{cae}": {
-      "get": {
-        "operationId": "sector",
-        "summary": "Resumo por prefixo CAE",
-        "parameters": [{"$ref": "#/components/parameters/caePath"}, {"$ref": "#/components/parameters/top"}, {"$ref": "#/components/parameters/limit"}],
-        "responses": {
-          "200": {"description": "Resumo por prefixo CAE", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Sector"}}}},
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/regions/{sede}": {
-      "get": {
-        "operationId": "region",
-        "summary": "Resumo por concelho",
-        "parameters": [{"$ref": "#/components/parameters/sedePath"}, {"$ref": "#/components/parameters/top"}, {"$ref": "#/components/parameters/limit"}],
-        "responses": {
-          "200": {"description": "Resumo por concelho", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Region"}}}},
-          "default": {"$ref": "#/components/responses/Error"}
-        }
-      }
-    },
-    "/api/v1/search": {
-      "get": {
-        "operationId": "search",
-        "summary": "Pesquisa por nome ou por pelo menos um filtro",
         "parameters": [
-          {"$ref": "#/components/parameters/q"},
-          {"$ref": "#/components/parameters/sede"},
-          {"$ref": "#/components/parameters/cae"},
-          {"$ref": "#/components/parameters/cpv"},
-          {"$ref": "#/components/parameters/pme"},
-          {"$ref": "#/components/parameters/startup"},
-          {"$ref": "#/components/parameters/fonte"},
-          {"$ref": "#/components/parameters/limit"}
+          {
+            "$ref": "#/components/parameters/nifPath"
+          }
         ],
         "responses": {
           "200": {
-            "description": "Pesquisa por nome ou por pelo menos um filtro",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Hits"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ine"
+                }
+              }
+            },
+            "description": "Consulta de CAE no INE pela rede"
           },
-          "default": {"$ref": "#/components/responses/Error"}
-        }
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Consulta de CAE no INE pela rede"
       }
     },
-    "/api/v1/compare": {
+    "/api/v1/entities/{nif}/market": {
       "get": {
-        "operationId": "compare",
-        "summary": "Comparação de 2 a 10 NIFs distintos separados por vírgula",
-        "parameters": [{"$ref": "#/components/parameters/nifs"}],
+        "operationId": "market",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/nifPath"
+          },
+          {
+            "$ref": "#/components/parameters/cpv"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Comparação de 2 a 10 NIFs distintos separados por vírgula",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Comparison"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Market"
+                }
+              }
+            },
+            "description": "Concentração anual e comparação com entidades semelhantes"
           },
-          "default": {"$ref": "#/components/responses/Error"}
-        }
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Concentração anual e comparação com entidades semelhantes"
+      }
+    },
+    "/api/v1/entities/{nif}/report": {
+      "get": {
+        "operationId": "report",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/nifPath"
+          },
+          {
+            "$ref": "#/components/parameters/format"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Dossiê para impressão ou edição"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Dossiê para impressão ou edição"
+      }
+    },
+    "/api/v1/entities/{nif}/vies": {
+      "get": {
+        "operationId": "vies",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/nifPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vies"
+                }
+              }
+            },
+            "description": "Validação de IVA no VIES pela rede"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Validação de IVA no VIES pela rede"
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "openapi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Specification"
+                }
+              }
+            },
+            "description": "Descrição da API"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Descrição da API"
       }
     },
     "/api/v1/rankings": {
       "get": {
         "operationId": "rankings",
-        "summary": "Rankings por fonte e filtros",
         "parameters": [
-          {"$ref": "#/components/parameters/rankingSource"},
-          {"$ref": "#/components/parameters/ano"},
-          {"$ref": "#/components/parameters/imposto"},
-          {"$ref": "#/components/parameters/papel"},
-          {"$ref": "#/components/parameters/sede"},
-          {"$ref": "#/components/parameters/cae"},
-          {"$ref": "#/components/parameters/pme"},
-          {"$ref": "#/components/parameters/startup"},
-          {"$ref": "#/components/parameters/limit"}
+          {
+            "$ref": "#/components/parameters/rankingSource"
+          },
+          {
+            "$ref": "#/components/parameters/ano"
+          },
+          {
+            "$ref": "#/components/parameters/imposto"
+          },
+          {
+            "$ref": "#/components/parameters/papel"
+          },
+          {
+            "$ref": "#/components/parameters/sede"
+          },
+          {
+            "$ref": "#/components/parameters/cae"
+          },
+          {
+            "$ref": "#/components/parameters/pme"
+          },
+          {
+            "$ref": "#/components/parameters/startup"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
         ],
         "responses": {
-          "200": {"description": "Rankings por fonte e filtros", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Rankings"}}}},
-          "default": {"$ref": "#/components/responses/Error"}
-        }
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rankings"
+                }
+              }
+            },
+            "description": "Rankings por fonte e filtros"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Rankings por fonte e filtros"
+      }
+    },
+    "/api/v1/regions": {
+      "get": {
+        "operationId": "regions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/top"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Regions"
+                }
+              }
+            },
+            "description": "Concelhos com mais entidades"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Concelhos com mais entidades"
+      }
+    },
+    "/api/v1/regions/{sede}": {
+      "get": {
+        "operationId": "region",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/sedePath"
+          },
+          {
+            "$ref": "#/components/parameters/top"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Region"
+                }
+              }
+            },
+            "description": "Resumo por concelho"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Resumo por concelho"
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "operationId": "search",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/q"
+          },
+          {
+            "$ref": "#/components/parameters/sede"
+          },
+          {
+            "$ref": "#/components/parameters/cae"
+          },
+          {
+            "$ref": "#/components/parameters/cpv"
+          },
+          {
+            "$ref": "#/components/parameters/pme"
+          },
+          {
+            "$ref": "#/components/parameters/startup"
+          },
+          {
+            "$ref": "#/components/parameters/fonte"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hits"
+                }
+              }
+            },
+            "description": "Pesquisa por nome ou por pelo menos um filtro"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Pesquisa por nome ou por pelo menos um filtro"
+      }
+    },
+    "/api/v1/sectors": {
+      "get": {
+        "operationId": "sectors",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/top"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sectors"
+                }
+              }
+            },
+            "description": "Setores com mais entidades"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Setores com mais entidades"
+      }
+    },
+    "/api/v1/sectors/{cae}": {
+      "get": {
+        "operationId": "sector",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/caePath"
+          },
+          {
+            "$ref": "#/components/parameters/top"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sector"
+                }
+              }
+            },
+            "description": "Resumo por prefixo CAE"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Resumo por prefixo CAE"
+      }
+    },
+    "/api/v1/sectors/{cae}/ine/{revisao}": {
+      "get": {
+        "operationId": "convertCae",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/cae5"
+          },
+          {
+            "$ref": "#/components/parameters/revisaoPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversion"
+                }
+              }
+            },
+            "description": "Conversão de CAE no INE pela rede"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Conversão de CAE no INE pela rede"
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "operationId": "status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Base instalada, cobertura e idade das fontes"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Base instalada, cobertura e idade das fontes"
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Estado do processo"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Estado do processo"
       }
     }
   },
-  "components": {
-    "parameters": {
-      "nifPath": {"name": "nif", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9]{9}$"}},
-      "limit": {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200}},
-      "top": {"name": "top", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 50}},
-      "cpv": {"name": "cpv", "in": "query", "required": false, "description": "Categoria CPV. Por omissão, o grupo com mais valor e pelo menos três contratos em cada papel.", "schema": {"type": "string", "pattern": "^([0-9]{2,8}|[0-9]{8}-[0-9])$"}},
-      "format": {"name": "format", "in": "query", "required": false, "schema": {"type": "string", "enum": ["html", "md"], "default": "md"}},
-      "cae5": {"name": "cae", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9]{5}$"}},
-      "revisaoPath": {"name": "revisao", "in": "path", "required": true, "schema": {"type": "integer", "enum": [3, 4]}},
-      "caePath": {"name": "cae", "in": "path", "required": true, "schema": {"type": "string"}},
-      "sedePath": {"name": "sede", "in": "path", "required": true, "schema": {"type": "string"}},
-      "q": {"name": "q", "in": "query", "required": false, "schema": {"type": "string"}},
-      "sede": {"name": "sede", "in": "query", "required": false, "schema": {"type": "string"}},
-      "cae": {"name": "cae", "in": "query", "required": false, "schema": {"type": "string"}},
-      "cpv": {"name": "cpv", "in": "query", "required": false, "schema": {"type": "string"}},
-      "pme": {"name": "pme", "in": "query", "required": false, "schema": {"type": "boolean"}},
-      "startup": {"name": "startup", "in": "query", "required": false, "schema": {"type": "boolean"}},
-      "fonte": {"name": "fonte", "in": "query", "required": false, "schema": {"type": "string"}},
-      "nifs": {"name": "nifs", "in": "query", "required": true, "schema": {"type": "string"}},
-      "rankingSource": {
-        "name": "fonte",
-        "in": "query",
-        "required": false,
-        "schema": {"type": "string", "default": "bf", "enum": ["bf", "base", "base-mod", "base-anuncios", "prr", "pt2030", "pt2020", "eu-fts", "igf"]}
-      },
-      "ano": {"name": "ano", "in": "query", "required": false, "schema": {"type": "integer"}},
-      "imposto": {"name": "imposto", "in": "query", "required": false, "schema": {"type": "string"}},
-      "papel": {"name": "papel", "in": "query", "required": false, "schema": {"type": "string"}}
-    },
-    "schemas": {
-      "Health": {"type": "object", "required": ["status", "version"], "properties": {"status": {"type": "string"}, "version": {"type": "string"}}},
-      "Error": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string"}}},
-      "Status": {
-        "type": "object",
-        "required": [
-          "db_path",
-          "db_size_bytes",
-          "total_entities",
-          "built_at",
-          "variant",
-          "schema_version",
-          "snapshot_age_days",
-          "source_age_days",
-          "warnings",
-          "sources"
-        ],
-        "properties": {
-          "db_path": {"type": "string"},
-          "db_size_bytes": {"type": "integer"},
-          "total_entities": {"type": "integer"},
-          "built_at": {"type": ["string", "null"]},
-          "variant": {"type": "string"},
-          "schema_version": {"type": ["integer", "null"]},
-          "snapshot_age_days": {"type": ["integer", "null"]},
-          "source_age_days": {"type": "object", "additionalProperties": {"type": ["integer", "null"]}},
-          "warnings": {"type": "array", "items": {"type": "string"}},
-          "indicator_coverage": {
-            "type": "array",
-            "description": "Correspondência dos NIF coletivos elegíveis em cada extrato público com as entidades da base.",
-            "items": {
-              "type": "object",
-              "required": ["source", "period", "eligible_entities", "matched_entities", "observations", "match_pct"],
-              "properties": {
-                "source": {"type": "string"},
-                "period": {"type": "string"},
-                "eligible_entities": {"type": "integer", "minimum": 1},
-                "matched_entities": {"type": "integer", "minimum": 1},
-                "observations": {"type": "integer", "minimum": 1},
-                "match_pct": {"type": "number", "minimum": 0, "maximum": 100}
-              }
-            }
-          },
-          "sources": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["fonte", "entidade_oficial", "sha256", "resource_url", "rows_kept"],
-              "properties": {
-                "fonte": {"type": "string"},
-                "entidade_oficial": {"type": "string"},
-                "sha256": {"type": "string"},
-                "resource_url": {"type": "string"},
-                "rows_kept": {"type": "integer"}
-              }
-            }
-          }
-        }
-      },
-      "Entity": {
-        "type": "object",
-        "required": ["nif", "nome_principal", "kind", "sede", "cae", "nomes_alternativos", "pme", "pais"],
-        "properties": {
-          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
-          "nome_principal": {"type": "string"},
-          "kind": {"type": "string"},
-          "sede": {"type": ["string", "null"]},
-          "cae": {"type": ["string", "null"]},
-          "nomes_alternativos": {"type": "array", "items": {"type": "string"}},
-          "pme": {"type": ["boolean", "null"]},
-          "pais": {"type": ["string", "null"]}
-        }
-      },
-      "Analytics": {
-        "type": "object",
-        "required": ["nif", "nome_principal", "kind", "sede", "cae", "analise"],
-        "properties": {
-          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
-          "nome_principal": {"type": "string"},
-          "kind": {"type": "string"},
-          "sede": {"type": ["string", "null"]},
-          "cae": {"type": ["string", "null"]},
-          "analise": {"type": "object"}
-        }
-      },
-      "Market": {
-        "type": "object",
-        "required": ["nif", "nome", "ano_inicio", "ano_fim", "concentracao", "comparacao"],
-        "properties": {
-          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
-          "nome": {"type": "string"},
-          "ano_inicio": {"type": ["integer", "null"]},
-          "ano_fim": {"type": ["integer", "null"]},
-          "concentracao": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["papel", "periodo", "anos"],
-              "properties": {
-                "papel": {"type": "string", "enum": ["adjudicatario", "adjudicante"]},
-                "periodo": {"$ref": "#/components/schemas/Concentration"},
-                "anos": {"type": "array", "items": {"$ref": "#/components/schemas/Concentration"}}
-              }
-            }
-          },
-          "comparacao": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["papel", "cpv", "descricao", "contratos", "valor_total", "quota_valor_pct", "posicao", "entidades", "contratos_sem_contraparte", "metricas", "semelhantes", "categorias"],
-              "properties": {
-                "papel": {"type": "string", "enum": ["adjudicatario", "adjudicante"]},
-                "cpv": {"type": "string"},
-                "descricao": {"type": "string"},
-                "contratos": {"type": "integer"},
-                "valor_total": {"type": "number"},
-                "quota_valor_pct": {"type": ["number", "null"]},
-                "posicao": {"type": "integer"},
-                "entidades": {"type": "integer"},
-                "contratos_sem_contraparte": {"type": "integer"},
-                "metricas": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": ["nome", "valor", "q1", "mediana", "q3"],
-                    "properties": {
-                      "nome": {"type": "string", "enum": ["contratos", "valor_medio", "contrapartes", "top1_pct", "ajustes_diretos_pct"]},
-                      "valor": {"type": ["number", "null"]},
-                      "q1": {"type": ["number", "null"]},
-                      "mediana": {"type": ["number", "null"]},
-                      "q3": {"type": ["number", "null"]}
-                    }
-                  }
-                },
-                "semelhantes": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": ["nif", "nome", "contratos", "valor_total", "valor_medio", "contrapartes", "contratos_sem_contraparte", "top1_pct", "ajustes_diretos_pct"],
-                    "properties": {
-                      "nif": {"type": "string"},
-                      "nome": {"type": "string"},
-                      "contratos": {"type": "integer"},
-                      "valor_total": {"type": "number"},
-                      "valor_medio": {"type": "number"},
-                      "contrapartes": {"type": "integer"},
-                      "contratos_sem_contraparte": {"type": "integer"},
-                      "top1_pct": {"type": ["number", "null"]},
-                      "ajustes_diretos_pct": {"type": "number"}
-                    }
-                  }
-                },
-                "categorias": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": ["cpv", "descricao", "contratos", "valor_total"],
-                    "properties": {
-                      "cpv": {"type": "string"},
-                      "descricao": {"type": "string"},
-                      "contratos": {"type": "integer"},
-                      "valor_total": {"type": "number"}
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "Concentration": {
-        "type": "object",
-        "required": ["ano", "parcial", "contratos", "valor_total", "contrapartes", "contratos_sem_contraparte", "top1_pct", "top3_pct", "principal"],
-        "properties": {
-          "ano": {"type": ["integer", "null"]},
-          "parcial": {"type": "boolean"},
-          "contratos": {"type": "integer"},
-          "valor_total": {"type": "number"},
-          "contrapartes": {"type": "integer"},
-          "contratos_sem_contraparte": {"type": "integer"},
-          "top1_pct": {"type": ["number", "null"]},
-          "top3_pct": {"type": ["number", "null"]},
-          "principal": {
-            "type": ["object", "null"],
-            "required": ["nif", "nome", "quota_valor_pct"],
-            "properties": {
-              "nif": {"type": "string"},
-              "nome": {"type": "string"},
-              "quota_valor_pct": {"type": "number"}
-            }
-          }
-        }
-      },
-      "Indicators": {
-        "type": "object",
-        "required": ["nif", "annual", "notices", "excluded", "signing", "extra"],
-        "properties": {
-          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
-          "annual": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["year", "role", "contracts", "amount"],
-              "properties": {"year": {"type": "integer"}, "role": {"type": "string"}, "contracts": {"type": "integer"}, "amount": {"type": "number"}}
-            }
-          },
-          "notices": {"type": "integer"},
-          "excluded": {"type": "integer"},
-          "signing": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["procedure", "notices", "median_days"],
-              "properties": {"procedure": {"type": "string"}, "notices": {"type": "integer"}, "median_days": {"type": "number"}}
-            }
-          },
-          "extra": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["source", "edition", "url", "values"],
-              "properties": {
-                "source": {"type": "string"},
-                "edition": {"type": "string"},
-                "url": {"type": "string"},
-                "origin": {"type": "string", "enum": ["public", "local"]},
-                "attribution": {"type": "string"},
-                "license_url": {"type": "string", "format": "uri"},
-                "values": {"type": ["object", "array"]}
-              }
-            }
-          }
-        }
-      },
-      "Vies": {
-        "type": "object",
-        "required": ["nif", "country_code", "vat_number", "status"],
-        "properties": {
-          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
-          "country_code": {"type": "string"},
-          "vat_number": {"type": "string"},
-          "status": {"type": "string"},
-          "valid": {"type": "boolean"}
-        }
-      },
-      "Ine": {
-        "type": "object",
-        "required": ["nif", "nome", "cae", "revisao", "fonte"],
-        "properties": {
-          "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
-          "nome": {"type": "string"},
-          "cae": {"type": "string"},
-          "revisao": {"type": "integer"},
-          "fonte": {"type": "string"}
-        }
-      },
-      "Conversion": {
-        "type": "object",
-        "required": ["origem", "revisao", "revisao_destino", "correspondencias", "fonte"],
-        "properties": {
-          "origem": {"type": "object"},
-          "revisao": {"type": "integer"},
-          "revisao_destino": {"type": "integer"},
-          "correspondencias": {"type": "array", "items": {"type": "object"}},
-          "fonte": {"type": "string"}
-        }
-      },
-      "Sectors": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "required": ["total_entidades", "entidades_pme", "base_adjudicatario_eur", "cae_divisao", "designacao"],
-          "properties": {
-            "total_entidades": {"type": "integer"},
-            "entidades_pme": {"type": "integer"},
-            "base_adjudicatario_eur": {"type": "number"},
-            "cae_divisao": {"type": "string"},
-            "designacao": {"type": "string"}
-          }
-        }
-      },
-      "Regions": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "required": ["total_entidades", "entidades_pme", "base_adjudicatario_eur", "sede"],
-          "properties": {
-            "total_entidades": {"type": "integer"},
-            "entidades_pme": {"type": "integer"},
-            "base_adjudicatario_eur": {"type": "number"},
-            "sede": {"type": "string"}
-          }
-        }
-      },
-      "Sector": {
-        "type": "object",
-        "required": ["cae_prefixo", "designacao_divisao", "totais", "top_sedes", "top_entidades"],
-        "properties": {
-          "cae_prefixo": {"type": "string"},
-          "designacao_divisao": {"type": "string"},
-          "totais": {"type": "object"},
-          "top_sedes": {"type": "array", "items": {"type": "object"}},
-          "top_entidades": {"type": "array", "items": {"type": "object"}}
-        }
-      },
-      "Region": {
-        "type": "object",
-        "required": ["sede_pesquisada", "sede_canonica", "correspondencia", "totais", "top_caes", "top_entidades"],
-        "properties": {
-          "sede_pesquisada": {"type": "string"},
-          "sede_canonica": {"type": "string"},
-          "correspondencia": {"type": "string"},
-          "totais": {"type": "object"},
-          "top_caes": {"type": "array", "items": {"type": "object"}},
-          "top_entidades": {"type": "array", "items": {"type": "object"}}
-        }
-      },
-      "Hits": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "required": ["nif", "nome_principal", "kind", "sede", "cae", "is_startup", "is_consignacao_irs"],
-          "properties": {
-            "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
-            "nome_principal": {"type": "string"},
-            "kind": {"type": "string"},
-            "sede": {"type": ["string", "null"]},
-            "cae": {"type": ["string", "null"]},
-            "is_startup": {"type": "boolean"},
-            "is_consignacao_irs": {"type": "boolean"}
-          }
-        }
-      },
-      "Rankings": {
-        "type": "object",
-        "required": ["fonte", "metrica", "entries"],
-        "properties": {
-          "fonte": {"type": "string"},
-          "metrica": {"type": "string"},
-          "entries": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["nif", "nome_principal", "kind", "sede", "cae", "rank"],
-              "properties": {
-                "nif": {"type": "string", "pattern": "^[0-9]{9}$"},
-                "nome_principal": {"type": "string"},
-                "kind": {"type": "string"},
-                "sede": {"type": ["string", "null"]},
-                "cae": {"type": ["string", "null"]},
-                "rank": {"type": "integer"}
-              }
-            }
-          }
-        }
-      },
-      "Comparison": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "required": ["nif", "found"],
-          "properties": {"nif": {"type": "string", "pattern": "^[0-9]{9}$"}, "found": {"type": "boolean"}, "summary": {"type": "object"}}
-        }
-      },
-      "Specification": {
-        "type": "object",
-        "required": ["openapi", "info", "paths"],
-        "properties": {"openapi": {"type": "string"}, "info": {"type": "object"}, "paths": {"type": "object"}}
-      }
-    },
-    "responses": {
-      "Error": {
-        "description": "Falha de validação, consulta ou serviço externo",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}, "text/plain": {"schema": {"type": "string"}}}
-      }
-    }
+  "x-cli": {
+    "<NIF>": "Entity",
+    "analyze": "Analytics",
+    "batch": "Batch",
+    "build": "Build",
+    "changes": "Changes",
+    "compare": "Comparison",
+    "doctor": "Doctor",
+    "indicators": "Indicators",
+    "lookup": "Entity",
+    "market": "Market",
+    "region": "Regions",
+    "region <SEDE>": "Region",
+    "search": "Hits",
+    "sector": "Sectors",
+    "sector <CAE>": "Sector",
+    "status": "Status",
+    "top": "Rankings",
+    "update": "Update",
+    "watch list": "WatchList",
+    "watch summary": "WatchSummary"
+  },
+  "x-mcp": {
+    "analyze_entity": [
+      "Analytics",
+      "NotFound"
+    ],
+    "compare_entities": [
+      "Comparison"
+    ],
+    "convert_ine_cae": [
+      "Conversion"
+    ],
+    "data_sources_status": [
+      "Status"
+    ],
+    "database_diagnostics": [
+      "Doctor"
+    ],
+    "entity_indicators": [
+      "Indicators",
+      "NotFound"
+    ],
+    "entity_market": [
+      "Market",
+      "NotFound"
+    ],
+    "lookup_ine_cae": [
+      "Ine"
+    ],
+    "lookup_nif": [
+      "Entity",
+      "NotFound"
+    ],
+    "region_summary": [
+      "Region",
+      "Regions"
+    ],
+    "search_entities": [
+      "Hits"
+    ],
+    "sector_summary": [
+      "Sector",
+      "Sectors"
+    ],
+    "top_entities": [
+      "Rankings"
+    ],
+    "validate_vat_vies": [
+      "Vies"
+    ]
   }
 }

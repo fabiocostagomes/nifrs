@@ -17,6 +17,7 @@ use crate::nif::{NifParseOutcome, parse_collective_nif, redact_personal_nifs_in_
 pub const VIES_PT_BASE_URL: &str = "https://ec.europa.eu/taxation_customs/vies/rest-api/ms/PT/vat";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ViesStatus {
     /// NIF registado e válido para operações intracomunitárias de IVA na UE.
@@ -38,6 +39,7 @@ impl ViesStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ViesCheckResult {
     pub nif: String,
     pub country_code: String,

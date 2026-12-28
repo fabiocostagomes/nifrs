@@ -12,8 +12,9 @@ import urllib.request
 from contextlib import closing
 from pathlib import Path
 
-from check_interfaces import serve
+from check_interfaces import SPEC, serve
 from check_update import build
+from contract import check as check_contract
 
 NIF = "516010085"
 
@@ -152,7 +153,11 @@ def check(binary, root, previous, web):
     env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"], NOTICES=str(notices))
 
     def cli(*args):
-        return json.loads(subprocess.check_output([*cmd, "--json", *args], env=env, timeout=15))
+        report = json.loads(subprocess.check_output([*cmd, "--json", *args], env=env, timeout=15))
+        name = next((n for n in (args[0], " ".join(args[:2])) if n in SPEC["x-cli"]), None)
+        if name:
+            check_contract(SPEC, SPEC["x-cli"][name], report, name)
+        return report
 
     check_migration(binary, root)
     if simulate:

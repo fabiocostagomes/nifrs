@@ -2998,36 +2998,47 @@
     function marketView(m) {
       return concentrationView(m) + m.comparacao.map(c => `<section data-market="${esc(c.papel)}">${comparisonView(c, m)}</section>`).join("");
     }
-    function indicatorView(report) {
-      const annual = report.annual || [];
-      const max = Math.max(0, ...annual.map(x => x.amount));
+    // A página pública também se liga a servidores anteriores à v0.17.
+    function modernIndicators(r) {
+      if (r.anos) return r;
+      return {
+        anos: (r.annual || []).map(x => ({ ano: x.year, papel: x.role, contratos: x.contracts, valor_total: x.amount })),
+        anuncios: r.notices || 0, anuncios_excluidos: r.excluded || 0,
+        prazos_assinatura: (r.signing || []).map(x => ({ procedimento: x.procedure, anuncios: x.notices, mediana_dias: x.median_days })),
+        fontes: (r.extra || []).map(x => ({ fonte: x.source, edicao: x.edition, url: x.url, valores: x.values,
+          origem: x.origin === "public" ? "publica" : "local", atribuicao: x.attribution, licenca_url: x.license_url }))
+      };
+    }
+    function indicatorView(response) {
+      const report = modernIndicators(response), annual = report.anos;
+      const max = Math.max(0, ...annual.map(x => x.valor_total));
       let html = "";
       if (annual.length) html += '<h3>Contratos por ano · Portal BASE</h3>' +
         table(["Ano", "Papel", "Contratos", "Valor contratual"], annual.map(x =>
-          [esc(x.year), x.role === "adjudicante" ? "Comprador" : "Fornecedor",
-           intNum(x.contracts), barCell(eur(x.amount), x.amount, max)]), [2,3]);
-      if (report.notices) {
+          [esc(x.ano), x.papel === "adjudicante" ? "Comprador" : "Fornecedor",
+           intNum(x.contratos), barCell(eur(x.valor_total), x.valor_total, max)]), [2,3]);
+      if (report.anuncios) {
         html += '<h3>Tempo até à primeira assinatura</h3>' +
-          `<p class="note">${intNum(report.notices - report.excluded)} de ${intNum(report.notices)} anúncios com ligação e datas válidas.</p>`;
-        if (report.signing.length) html += table(["Procedimento", "Anúncios", "Mediana"], report.signing.map(x =>
-          [esc(x.procedure), intNum(x.notices), Number(x.median_days).toLocaleString("pt-PT") + " dias"]), [1,2]);
+          `<p class="note">${intNum(report.anuncios - report.anuncios_excluidos)} de ${intNum(report.anuncios)} anúncios com ligação e datas válidas.</p>`;
+        if (report.prazos_assinatura.length) html += table(["Procedimento", "Anúncios", "Mediana"], report.prazos_assinatura.map(x =>
+          [esc(x.procedimento), intNum(x.anuncios), Number(x.mediana_dias).toLocaleString("pt-PT") + " dias"]), [1,2]);
       }
-      for (const source of report.extra || []) {
-        const v = source.values;
-        html += `<h3>${esc(source.source.toUpperCase())} · ${esc(source.edition)}</h3>`;
-        if (source.origin === "public") {
+      for (const source of report.fontes) {
+        const v = source.valores;
+        html += `<h3>${esc(source.fonte.toUpperCase())} · ${esc(source.edicao)}</h3>`;
+        if (source.origem === "publica") {
           const link = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
           const pages = {acss:"https://transparencia.sns.gov.pt/explore/dataset/exames-convencionados-e-area-mcdt/",
             cordis:"https://cordis.europa.eu/projects", ted:"https://data.ted.europa.eu/"};
-          html += `<p class="note">${esc(source.attribution)} ${link(pages[source.source], "Fonte")} · ${link(source.license_url, "Condições de reutilização")}</p>`;
-          if (source.source === "acss") {
+          html += `<p class="note">${esc(source.atribuicao)} ${link(pages[source.fonte], "Fonte")} · ${link(source.licenca_url, "Condições de reutilização")}</p>`;
+          if (source.fonte === "acss") {
             html += table(["Ano", "Área MCDT", "Atos", "Requisições"],
               v.map(x => [esc(x.ano), esc(x.area), intNum(x.atos), intNum(x.requisicoes)]), [2,3]);
-          } else if (source.source === "cordis") {
+          } else if (source.fonte === "cordis") {
             const roles = {coordinator:"Coordenação", participant:"Participante", thirdParty:"Terceiro", associatedPartner:"Parceiro associado"};
             html += table(["Projeto", "Participação"], v.map(x =>
               [link("https://cordis.europa.eu/project/id/" + encodeURIComponent(x.projeto), x.projeto), esc(roles[x.papel] || x.papel)]));
-          } else if (source.source === "ted") {
+          } else if (source.fonte === "ted") {
             html += table(["Anúncio", "Publicação", "País do comprador", "Referência"], v.map(x => [
               link("https://ted.europa.eu/pt/notice/-/detail/" + encodeURIComponent(x.anuncio.replace(/^0+/, "")), x.anuncio),
               esc(date(x.data)), esc(x.pais_comprador), esc(x.contrato)]));
@@ -3035,8 +3046,8 @@
           continue;
         }
         html += '<p class="note">Importação local</p>';
-        if (source.source === "dgal") html += `<p>Prazo médio de pagamentos em ${esc(date(v.data))} · <strong>${v.prazo_medio_dias == null ? "Sem valor validado" : intNum(v.prazo_medio_dias) + " dias"}</strong></p>`;
-        else if (source.source === "apa") html += `<p>Registos identificados · ${esc(v.registos.join(", "))}</p>`;
+        if (source.fonte === "dgal") html += `<p>Prazo médio de pagamentos em ${esc(date(v.data))} · <strong>${v.prazo_medio_dias == null ? "Sem valor validado" : intNum(v.prazo_medio_dias) + " dias"}</strong></p>`;
+        else if (source.fonte === "apa") html += `<p>Registos identificados · ${esc(v.registos.join(", "))}</p>`;
         else if (Array.isArray(v) && v.length) {
           const keys = Object.keys(v[0]);
           html += table(keys.map(k => esc(k.replaceAll("_", " "))), v.map(row => keys.map(k => esc(row[k]))), []);

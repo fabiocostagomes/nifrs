@@ -13,6 +13,7 @@ pub const WEBINQ: &str = "https://webinq.ine.pt/caeConsulta";
 pub const SICAE: &str = "https://www.sicae.pt/consulta.aspx";
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct IneCae {
     pub nif: String,
     pub nome: String,
@@ -119,12 +120,14 @@ fn parse(nif: &str, html: &str) -> Result<IneCae> {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CodigoCae {
     pub codigo: String,
     pub designacao: String,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ConversaoCae {
     pub origem: CodigoCae,
     pub revisao: u8,

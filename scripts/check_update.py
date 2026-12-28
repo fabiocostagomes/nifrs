@@ -10,7 +10,8 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from check_interfaces import mcp
+from check_interfaces import SPEC, mcp
+from contract import check as check_contract
 from snapshot_release import BUNDLE, MANIFEST, sha256
 
 
@@ -84,6 +85,7 @@ def check(binary, dest, bundle, server, test_retries):
         server.failures = {MANIFEST: [503], BUNDLE: ["cut"]}
     for updated in (True, False):
         report = json.loads(subprocess.check_output(cmd, timeout=30))
+        check_contract(SPEC, "Update", report, "update")
         if report["updated"] != updated or sha256(dest) != manifest["sqlite_sha256"]:
             raise RuntimeError("Falha na recuperação ou na segunda atualização")
     if test_retries and (server.calls[MANIFEST] != 3 or server.calls[BUNDLE] != 2
@@ -91,7 +93,7 @@ def check(binary, dest, bundle, server, test_retries):
         raise RuntimeError("Falha na recuperação após um erro HTTP ou uma ligação interrompida")
     subprocess.run([binary, "--db", dest, "doctor", "--deep"], check=True, stdout=subprocess.DEVNULL)
     sample = json.loads(subprocess.check_output([binary, "--db", dest, "--json", "indicators", "516010085"]))
-    if {s["source"] for s in sample["extra"] if s["origin"] == "public"} != {"acss", "cordis", "ted"}:
+    if {s["fonte"] for s in sample["fontes"] if s["origem"] == "publica"} != {"acss", "cordis", "ted"}:
         raise RuntimeError("Atualização sem os indicadores esperados")
     indicators, diagnosis, status = mcp([binary, "--db", dest], "516010085")
     if indicators != sample or any(report.get("indicator_coverage") != manifest["indicator_coverage"]

@@ -26,6 +26,7 @@ const PAPEIS: [(&str, &str); 2] = [
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ParceiroPrincipal {
     pub nif: String,
     pub nome: String,
@@ -33,6 +34,7 @@ pub struct ParceiroPrincipal {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Concentracao {
     /// `None` no resumo de todo o período.
     pub ano: Option<i64>,
@@ -49,13 +51,16 @@ pub struct Concentracao {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ConcentracaoPapel {
+    #[cfg_attr(test, schemars(extend("enum" = ["adjudicatario", "adjudicante"])))]
     pub papel: &'static str,
     pub periodo: Concentracao,
     pub anos: Vec<Concentracao>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CategoriaMercado {
     pub cpv: String,
     pub descricao: String,
@@ -64,7 +69,9 @@ pub struct CategoriaMercado {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Metrica {
+    #[cfg_attr(test, schemars(extend("enum" = ["contratos", "valor_medio", "contrapartes", "top1_pct", "ajustes_diretos_pct"])))]
     pub nome: &'static str,
     pub valor: Option<f64>,
     pub q1: Option<f64>,
@@ -73,6 +80,7 @@ pub struct Metrica {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EntidadeSemelhante {
     pub nif: String,
     pub nome: String,
@@ -86,7 +94,9 @@ pub struct EntidadeSemelhante {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Comparacao {
+    #[cfg_attr(test, schemars(extend("enum" = ["adjudicatario", "adjudicante"])))]
     pub papel: &'static str,
     pub cpv: String,
     pub descricao: String,
@@ -105,6 +115,7 @@ pub struct Comparacao {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Mercado {
     pub nif: String,
     pub nome: String,
@@ -559,7 +570,7 @@ impl Database {
         let cpv = cpv.map(normalizar_cpv).transpose()?;
         let _read = self.read_snapshot()?;
         let Some(nome) = self.nome_mercado(&nif)? else {
-            return Err(NifrsError::Other("Entidade ausente da base atual".into()));
+            return Err(NifrsError::EntityNotFound);
         };
         let (ano_inicio, ano_fim) = self.conn.query_row(
             "SELECT (SELECT MIN(ano) FROM base_contratos WHERE ano>0),

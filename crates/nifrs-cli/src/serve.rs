@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use axum::body::Bytes;
-use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{StatusCode, header};
+use axum::extract::{FromRequestParts, State};
+use axum::http::{StatusCode, header, request::Parts};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -28,6 +28,7 @@ use nifrs_core::query::{
 };
 use nifrs_core::report::{ReportFormat, render_database_report};
 use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::{Semaphore, watch};
@@ -437,6 +438,7 @@ impl From<NifrsError> for ApiError {
             NifrsError::InvalidOrFilteredNif(_) => {
                 Self::new(StatusCode::BAD_REQUEST, err.to_string())
             }
+            NifrsError::EntityNotFound => Self::new(StatusCode::NOT_FOUND, err.to_string()),
             NifrsError::DatabaseNotFound(_) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, err.to_string())
             }
@@ -449,6 +451,54 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (self.status, Json(json!({ "error": self.message }))).into_response()
     }
+}
+
+/// Extratores do axum com os erros no mesmo formato JSON que o resto da API.
+struct Query<T>(T);
+struct AxumPath<T>(T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Query<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        axum::extract::Query::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Query(value)| Self(value))
+            .map_err(|e| invalid_parameter(e.status(), &e.body_text()))
+    }
+}
+
+impl<T: DeserializeOwned + Send, S: Send + Sync> FromRequestParts<S> for AxumPath<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        axum::extract::Path::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Path(value)| Self(value))
+            .map_err(|e| invalid_parameter(e.status(), &e.body_text()))
+    }
+}
+
+fn invalid_parameter(status: StatusCode, detail: &str) -> ApiError {
+    let detail = detail
+        .strip_prefix("Failed to deserialize query string: ")
+        .or_else(|| detail.strip_prefix("Invalid URL: "))
+        .unwrap_or(detail);
+    ApiError::new(status, format!("Parâmetro inválido ({detail})"))
+}
+
+async fn unknown_route() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "Rota inexistente. Consulta /api/v1/openapi.json.",
+    )
+}
+
+async fn unsupported_method() -> ApiError {
+    ApiError::new(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "Método não suportado. Usa GET.",
+    )
 }
 
 pub fn build_router(db_path: PathBuf) -> Router {
@@ -487,6 +537,8 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/search", get(search_entities))
         .route("/api/v1/rankings", get(rankings))
         .route("/api/v1/compare", get(compare_entities))
+        .fallback(unknown_route)
+        .method_not_allowed_fallback(unsupported_method)
         .layer(CompressionLayer::new())
         .layer(CorsLayer::permissive())
         .with_state(state)
