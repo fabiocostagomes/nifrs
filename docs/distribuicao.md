@@ -10,14 +10,34 @@ As [versões no GitHub](https://github.com/fabiocostagomes/nifrs/releases) inclu
 cargo publish --locked --workspace --dry-run
 ```
 
-Os pacotes [`nifrs-core`](https://crates.io/crates/nifrs-core) e [`nifrs-cli`](https://crates.io/crates/nifrs-cli) estão no crates.io desde a v0.19.0. Publica-os a partir da tag, depois de os binários estarem disponíveis no GitHub. O Cargo envia primeiro o núcleo, de que a CLI depende.
+Os pacotes [`nifrs-core`](https://crates.io/crates/nifrs-core) e [`nifrs-cli`](https://crates.io/crates/nifrs-cli) estão no crates.io desde a v0.19.0. Ao enviar uma tag, o [workflow da versão](../.github/workflows/release.yml) publica os binários no GitHub e, se todos compilarem, os dois pacotes. Confirma depois a instalação numa pasta temporária.
 
 ```bash
-CARGO_REGISTRY_TOKEN="$(cat <ficheiro-do-token>)" cargo publish --locked --workspace
 cargo install nifrs-cli --locked --root <pasta-temporária>
 ```
 
-A [publicação](https://doc.rust-lang.org/cargo/reference/publishing.html) é definitiva. Uma versão pode ser retirada das novas instalações com `cargo yank`, mas não pode ser apagada nem substituída. O token deve permitir apenas a atualização destes dois pacotes e ficar fora do repositório. O comando acima não o grava na configuração do Cargo.
+A [publicação](https://doc.rust-lang.org/cargo/reference/publishing.html) é definitiva. Uma versão pode ser retirada das novas instalações com `cargo yank`, mas não pode ser apagada nem substituída.
+
+### Autorização
+
+O workflow usa a [publicação de confiança](https://crates.io/docs/trusted-publishing) do crates.io. O GitHub comprova a origem do pedido e recebe um token que dura 30 minutos, por isso não há tokens guardados no repositório. Cada pacote tem de autorizar a mesma origem em **Settings → Trusted Publishing**.
+
+| Campo | Valor |
+|---|---|
+| Repository owner | `fabiocostagomes` |
+| Repository name | `nifrs` |
+| Workflow filename | `release.yml` |
+| Environment name | `crates-io` |
+
+O ambiente `crates-io` do repositório só aceita a branch `main` e as tags começadas por `v`.
+
+### Repetir após uma falha
+
+Se só a publicação no crates.io falhar, repete esse passo na execução original, com **Re-run failed jobs**. Também o podes iniciar à parte. Os pacotes já publicados mantêm-se e os binários não são gerados de novo.
+
+```bash
+gh workflow run release.yml -f tag=v0.19.0 -f apenas_crates=true
+```
 
 ## Atualização após a publicação dos binários
 
