@@ -22,6 +22,28 @@
         }
       ]
     },
+    "aviso": {
+      "commands": {},
+      "options": [
+        {
+          "default": [
+            "10"
+          ],
+          "long": [
+            "limit"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
     "batch": {
       "commands": {},
       "options": [

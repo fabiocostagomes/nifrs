@@ -148,7 +148,7 @@ struct Resumo {
     ajustes_diretos: u64,
 }
 
-fn cents(v: f64) -> f64 {
+pub(super) fn cents(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
@@ -184,7 +184,7 @@ fn after(prefix: &str) -> String {
     format!("{prefix}:")
 }
 
-fn quantile(sorted: &[f64], q: f64) -> Option<f64> {
+pub(super) fn quantile(sorted: &[f64], q: f64) -> Option<f64> {
     let last = sorted.len().checked_sub(1)?;
     let pos = q * last as f64;
     let (low, high) = (pos.floor() as usize, pos.ceil() as usize);

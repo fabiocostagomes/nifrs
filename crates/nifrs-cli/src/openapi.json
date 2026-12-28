@@ -232,6 +232,275 @@
         ],
         "type": "object"
       },
+      "AtividadeAviso": {
+        "properties": {
+          "cae_divisao": {
+            "type": "string"
+          },
+          "designacao": {
+            "type": "string"
+          },
+          "operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "operacoes_pct": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cae_divisao",
+          "designacao",
+          "operacoes",
+          "operacoes_pct"
+        ],
+        "type": "object"
+      },
+      "Aviso": {
+        "properties": {
+          "atividades": {
+            "description": "CAE das operações, que pode diferir do das entidades. No PRR é o das entidades.",
+            "items": {
+              "$ref": "#/components/schemas/AtividadeAviso"
+            },
+            "type": "array"
+          },
+          "avisos_relacionados": {
+            "description": "Avisos do mesmo programa com a mesma designação ou do mesmo investimento do PRR.",
+            "items": {
+              "$ref": "#/components/schemas/AvisoRelacionado"
+            },
+            "type": "array"
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "cofinanciamento_pct": {
+            "description": "Fundo aprovado em relação ao custo elegível.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "custo_elegivel_aprovado": {
+            "description": "O PRR não publica este valor.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "designacao": {
+            "description": "Designação do aviso. No PRR é a do investimento, a única publicada.",
+            "type": "string"
+          },
+          "edicao": {
+            "description": "Data em que a edição dos dados foi publicada.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entidades": {
+            "items": {
+              "$ref": "#/components/schemas/EntidadeAviso"
+            },
+            "type": "array"
+          },
+          "entidades_pt2020": {
+            "description": "Entidades que também constam do Portugal 2020 ou do MAR 2020.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "estados": {
+            "description": "Vazio no PRR, que não publica o estado dos projetos.",
+            "items": {
+              "$ref": "#/components/schemas/EstadoAviso"
+            },
+            "type": "array"
+          },
+          "execucao_pct": {
+            "description": "Parte do fundo aprovado já executada.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fonte": {
+            "$ref": "#/components/schemas/FonteAviso"
+          },
+          "fundo_aprovado": {
+            "format": "double",
+            "type": "number"
+          },
+          "fundo_executado": {
+            "description": "O PRR não publica este valor.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fundo_pago": {
+            "format": "double",
+            "type": "number"
+          },
+          "fundo_por_operacao": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DistribuicaoAviso"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DistribuicaoAviso"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Notas das candidaturas aprovadas, na escala de cada aviso. Nem todos as publicam."
+          },
+          "operacoes_sem_entidade": {
+            "description": "Operações sem nenhum beneficiário identificado como entidade.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pago_pct": {
+            "description": "Parte do fundo aprovado já paga.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "programas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "total_entidades": {
+            "description": "Beneficiários com NIF. No PRR contam apenas os beneficiários finais.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fonte",
+          "codigo",
+          "designacao",
+          "edicao",
+          "programas",
+          "total_operacoes",
+          "operacoes_sem_entidade",
+          "total_entidades",
+          "entidades_pt2020",
+          "custo_elegivel_aprovado",
+          "fundo_aprovado",
+          "fundo_executado",
+          "fundo_pago",
+          "cofinanciamento_pct",
+          "execucao_pct",
+          "pago_pct",
+          "fundo_por_operacao",
+          "nota",
+          "atividades",
+          "estados",
+          "entidades",
+          "avisos_relacionados"
+        ],
+        "type": "object"
+      },
+      "AvisoRelacionado": {
+        "properties": {
+          "aviso": {
+            "$ref": "#/components/schemas/AvisoResumo"
+          },
+          "entidades_comuns": {
+            "description": "Entidades aprovadas nos dois avisos.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "aviso",
+          "entidades_comuns"
+        ],
+        "type": "object"
+      },
+      "AvisoResumo": {
+        "properties": {
+          "codigo": {
+            "type": "string"
+          },
+          "designacao": {
+            "description": "Designação do aviso. No PRR é a do investimento, a única publicada.",
+            "type": "string"
+          },
+          "fonte": {
+            "$ref": "#/components/schemas/FonteAviso"
+          },
+          "fundo_aprovado": {
+            "format": "double",
+            "type": "number"
+          },
+          "fundo_mediano": {
+            "description": "Mediana do fundo aprovado por operação.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fundo_pago": {
+            "format": "double",
+            "type": "number"
+          },
+          "pago_pct": {
+            "description": "Parte do fundo aprovado já paga.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total_operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fonte",
+          "codigo",
+          "designacao",
+          "total_operacoes",
+          "fundo_aprovado",
+          "fundo_mediano",
+          "fundo_pago",
+          "pago_pct"
+        ],
+        "type": "object"
+      },
       "BaseAnuncioItem": {
         "properties": {
           "acordo_quadro": {
@@ -2126,8 +2395,96 @@
         ],
         "type": "object"
       },
+      "DistribuicaoAviso": {
+        "properties": {
+          "maximo": {
+            "format": "double",
+            "type": "number"
+          },
+          "mediana": {
+            "format": "double",
+            "type": "number"
+          },
+          "minimo": {
+            "format": "double",
+            "type": "number"
+          },
+          "operacoes": {
+            "description": "Operações com este valor na fonte.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "q1": {
+            "format": "double",
+            "type": "number"
+          },
+          "q3": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "operacoes",
+          "minimo",
+          "q1",
+          "mediana",
+          "q3",
+          "maximo"
+        ],
+        "type": "object"
+      },
       "Doctor": {
         "$ref": "#/components/schemas/Diagnosis"
+      },
+      "EdicoesAvisos": {
+        "description": "Data em que cada edição dos dados foi publicada.",
+        "properties": {
+          "prr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pt2030": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pt2030",
+          "prr"
+        ],
+        "type": "object"
+      },
+      "EntidadeAviso": {
+        "properties": {
+          "fundo_aprovado": {
+            "description": "Parte da entidade, também nos projetos com vários beneficiários.",
+            "format": "double",
+            "type": "number"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "operacoes",
+          "fundo_aprovado"
+        ],
+        "type": "object"
       },
       "EntidadeSemelhante": {
         "properties": {
@@ -2633,6 +2990,23 @@
         ],
         "type": "object"
       },
+      "EstadoAviso": {
+        "properties": {
+          "estado": {
+            "type": "string"
+          },
+          "operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "estado",
+          "operacoes"
+        ],
+        "type": "object"
+      },
       "EuFtsGrantItem": {
         "properties": {
           "acronimo": {
@@ -2832,6 +3206,13 @@
         ],
         "type": "object"
       },
+      "FonteAviso": {
+        "enum": [
+          "pt2030",
+          "prr"
+        ],
+        "type": "string"
+      },
       "Freguesia": {
         "properties": {
           "codigo_ine": {
@@ -2854,6 +3235,12 @@
           "municipio"
         ],
         "type": "object"
+      },
+      "FundingCall": {
+        "$ref": "#/components/schemas/Aviso"
+      },
+      "FundingCalls": {
+        "$ref": "#/components/schemas/PesquisaAvisos"
       },
       "GleifGroupInfo": {
         "properties": {
@@ -3524,6 +3911,31 @@
           "contagem",
           "valor_total",
           "fontes"
+        ],
+        "type": "object"
+      },
+      "PesquisaAvisos": {
+        "properties": {
+          "avisos": {
+            "items": {
+              "$ref": "#/components/schemas/AvisoResumo"
+            },
+            "type": "array"
+          },
+          "edicoes": {
+            "$ref": "#/components/schemas/EdicoesAvisos"
+          },
+          "total": {
+            "description": "Avisos encontrados, incluindo os que o limite deixou de fora.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "edicoes",
+          "total",
+          "avisos"
         ],
         "type": "object"
       },
@@ -4718,6 +5130,7 @@
         "type": "object"
       },
       "Specification": {
+        "additionalProperties": true,
         "properties": {
           "info": {
             "type": "object"
@@ -4734,8 +5147,7 @@
           "info",
           "paths"
         ],
-        "type": "object",
-        "additionalProperties": true
+        "type": "object"
       },
       "StartupInfo": {
         "properties": {
@@ -5649,6 +6061,8 @@
   "x-cli": {
     "<NIF>": "Entity",
     "analyze": "Analytics",
+    "aviso <CÓDIGO>": "FundingCall",
+    "aviso <TEXTO>": "FundingCalls",
     "batch": "Batch",
     "build": "Build",
     "changes": "Changes",

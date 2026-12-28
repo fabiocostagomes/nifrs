@@ -1,3 +1,8 @@
+mod avisos;
+pub use avisos::{
+    AtividadeAviso, Aviso, AvisoRelacionado, AvisoResumo, DistribuicaoAviso, EdicoesAvisos,
+    EntidadeAviso, EstadoAviso, FonteAviso, PesquisaAvisos, normalizar_aviso,
+};
 mod indicators;
 pub use indicators::{
     ContratosAno, IndicadorFonte, Indicadores, IndicatorCoverage, PrazoAssinatura,

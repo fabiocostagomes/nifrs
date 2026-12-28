@@ -158,7 +158,8 @@ fn cp1252_continuation_byte(ch: char) -> Option<u8> {
     }
 }
 
-fn words(s: &str) -> String {
+/// Palavras sem acentos, maiúsculas nem pontuação, separadas por um espaço.
+pub(crate) fn words(s: &str) -> String {
     fold_pt_text(s)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
