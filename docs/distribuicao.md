@@ -27,7 +27,7 @@ makepkg
 pkg/nifrs-bin/usr/bin/nifrs --version
 ```
 
-Para [publicar no AUR](https://wiki.archlinux.org/title/AUR_submission_guidelines), associa a chave pública SSH ao perfil do mantenedor e confirma a [impressão digital do servidor](https://aur.archlinux.org/). O repositório `ssh://aur@aur.archlinux.org/nifrs-bin.git` deve receber apenas `PKGBUILD` e `.SRCINFO` na branch `master`. Mantém os binários, os arquivos descarregados e as credenciais fora do Git.
+Para [publicar no AUR](https://wiki.archlinux.org/title/AUR_submission_guidelines), associa a chave pública SSH ao perfil do mantenedor e confirma a [impressão digital do servidor](https://aur.archlinux.org/). Depois de atualizar os hashes, `./scripts/publish-aur.sh` envia a nova versão com a chave `~/.ssh/nifrs_aur_ed25519`, ou com a indicada em `AUR_KEY`. O repositório `ssh://aur@aur.archlinux.org/nifrs-bin.git` deve receber apenas `PKGBUILD` e `.SRCINFO` na branch `master`. Mantém os binários, os arquivos descarregados e as credenciais fora do Git.
 
 ## Windows x64
 

@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="./assets/banner.svg" alt="nifrs — terminal open data Portugal" width="880" />
+  <img src="https://raw.githubusercontent.com/fabiocostagomes/nifrs/main/assets/banner.svg" alt="nifrs — terminal open data Portugal" width="880" />
 </p>
 
 <p align="center">
   <a href="https://github.com/fabiocostagomes/nifrs/actions/workflows/ci.yml"><img src="https://github.com/fabiocostagomes/nifrs/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/fabiocostagomes/nifrs/releases/latest"><img src="https://img.shields.io/github/v/release/fabiocostagomes/nifrs?color=87e5c4&labelColor=121517" alt="Release" /></a>
   <a href="https://fabiocostagomes.github.io/nifrs/"><img src="https://img.shields.io/badge/demo-GitHub%20Pages-87e5c4?labelColor=121517" alt="Demo Web" /></a>
-  <a href="./LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-87e5c4?labelColor=121517" alt="License" /></a>
+  <a href="https://github.com/fabiocostagomes/nifrs/blob/main/LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-87e5c4?labelColor=121517" alt="License" /></a>
 </p>
 
 <p align="center">
@@ -73,7 +73,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.17.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 instalada continua a servir. Se ainda não a atualizaste desde a v0.16.1, corre `nifrs update` ou `nifrs update --full` para acelerar as comparações. Se lês o JSON de `indicators`, consulta os [nomes em transição](docs/compatibilidade.md#nomes-em-transição).
+**Atualização para a v0.17.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 instalada continua a servir. Se ainda não a atualizaste desde a v0.16.1, corre `nifrs update` ou `nifrs update --full` para acelerar as comparações. Se lês o JSON de `indicators`, consulta os [nomes em transição](https://github.com/fabiocostagomes/nifrs/blob/main/docs/compatibilidade.md#nomes-em-transição).
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash
@@ -94,7 +94,7 @@ nifrs update --full
 
 Consulta os tamanhos e as fontes de cada publicação em [data-latest](https://github.com/fabiocostagomes/nifrs/releases/tag/data-latest) e [data-full](https://github.com/fabiocostagomes/nifrs/releases/tag/data-full).
 
-Em Windows x64, podes usar os [manifestos locais do WinGet ou do Scoop](docs/distribuicao.md#windows-x64). O mesmo guia inclui a [construção do pacote para Arch Linux](docs/distribuicao.md#arch-linux).
+Em Windows x64, podes usar os [manifestos locais do WinGet ou do Scoop](https://github.com/fabiocostagomes/nifrs/blob/main/docs/distribuicao.md#windows-x64). O mesmo guia inclui a [construção do pacote para Arch Linux](https://github.com/fabiocostagomes/nifrs/blob/main/docs/distribuicao.md#arch-linux).
 
 ### Opção 3 — Compilar a partir do código-fonte (Rust)
 ```bash
@@ -110,11 +110,11 @@ nifrs build --from-source
 
 O comando inclui os anos disponíveis até ao ano corrente. Por omissão, o detalhe do Portal BASE começa em 2024. Usa `nifrs build --from-source --full` para incluir o histórico desde 2012. Para escolher anos específicos, usa, por exemplo, `--base-years 2024,2025`.
 
-Para evitar reconstruções quando as fontes estão iguais, usa `--if-changed-from` com um manifesto anterior. O [guia de automação](docs/automacao.md) descreve a publicação, os alertas e a comparação de desempenho. Quem já mantém as duas publicações com systemd deve reinstalar os temporizadores com `./scripts/install-systemd-timer.sh --with-full` para que a atualização mensal também respeite a variante selecionada.
+Para evitar reconstruções quando as fontes estão iguais, usa `--if-changed-from` com um manifesto anterior. O [guia de automação](https://github.com/fabiocostagomes/nifrs/blob/main/docs/automacao.md) descreve a publicação, os alertas e a comparação de desempenho. Quem já mantém as duas publicações com systemd deve reinstalar os temporizadores com `./scripts/install-systemd-timer.sh --with-full` para que a atualização mensal também respeite a variante selecionada.
 
 ## Indicadores por entidade
 
-Usa `nifrs indicators 506811913` para consultar a evolução anual dos contratos e os prazos entre o anúncio e a primeira assinatura. Experimenta `nifrs indicators 508085888` para consultar também os exames convencionados por área, as participações no Horizonte Europa e as referências do TED com compradores estrangeiros. O [guia de indicadores](docs/indicadores.md) explica a cobertura, as limitações e a prioridade das importações locais.
+Usa `nifrs indicators 506811913` para consultar a evolução anual dos contratos e os prazos entre o anúncio e a primeira assinatura. Experimenta `nifrs indicators 508085888` para consultar também os exames convencionados por área, as participações no Horizonte Europa e as referências do TED com compradores estrangeiros. O [guia de indicadores](https://github.com/fabiocostagomes/nifrs/blob/main/docs/indicadores.md) explica a cobertura, as limitações e a prioridade das importações locais.
 
 ## Relações, concentração e comparação
 
@@ -123,7 +123,7 @@ nifrs market 500051070
 nifrs market 500051070 --cpv 452
 ```
 
-O comando mostra a concentração por ano e compara a entidade com outras de valor próximo na mesma categoria de contratos. Na interface Web, a ficha inclui também uma rede interativa de relações. O [guia de relações e comparação](docs/mercado.md) explica os critérios e as limitações.
+O comando mostra a concentração por ano e compara a entidade com outras de valor próximo na mesma categoria de contratos. Na interface Web, a ficha inclui também uma rede interativa de relações. O [guia de relações e comparação](https://github.com/fabiocostagomes/nifrs/blob/main/docs/mercado.md) explica os critérios e as limitações.
 
 ## Acompanhar entidades
 
@@ -134,9 +134,9 @@ nifrs watch summary
 nifrs changes --nif 506811913 --days 30 --limit 10 --json
 ```
 
-A primeira leitura guarda uma referência local. Depois, o nifrs compara as edições e distingue adjudicações como fornecedor, compras, alterações de contratos e adendas do BASE. Também acompanha os indicadores públicos da ACSS, do CORDIS e do TED e as restantes fontes descritas no [guia de acompanhamento](docs/acompanhamento.md). A data indica quando o nifrs detetou a novidade. Uma ampliação da cobertura pode trazer registos antigos.
+A primeira leitura guarda uma referência local. Depois, o nifrs compara as edições e distingue adjudicações como fornecedor, compras, alterações de contratos e adendas do BASE. Também acompanha os indicadores públicos da ACSS, do CORDIS e do TED e as restantes fontes descritas no [guia de acompanhamento](https://github.com/fabiocostagomes/nifrs/blob/main/docs/acompanhamento.md). A data indica quando o nifrs detetou a novidade. Uma ampliação da cobertura pode trazer registos antigos.
 
-`nifrs watch summary` resume os últimos sete dias. Para receber avisos locais opcionais usa `nifrs watch notify weekly` ou `nifrs watch notify on`. Os avisos começam desligados. Experimenta `nifrs watch notify test` e consulta a [entrega automática](docs/acompanhamento.md#entregar-avisos-sem-atualizar-a-base) para receber o resumo semanal mesmo quando a próxima atualização ainda demora.
+`nifrs watch summary` resume os últimos sete dias. Para receber avisos locais opcionais usa `nifrs watch notify weekly` ou `nifrs watch notify on`. Os avisos começam desligados. Experimenta `nifrs watch notify test` e consulta a [entrega automática](https://github.com/fabiocostagomes/nifrs/blob/main/docs/acompanhamento.md#entregar-avisos-sem-atualizar-a-base) para receber o resumo semanal mesmo quando a próxima atualização ainda demora.
 
 Com `nifrs serve --watch`, podes filtrar as alterações por entidade, período, fonte, tipo e montante, explorar os gráficos e exportar um resumo em CSV ou HTML. Para gerir a lista no navegador e definir um mínimo por entidade para novos avisos, usa `nifrs serve --watch-edit`. Ambos os modos exigem a ligação privada do terminal e só funcionam na própria máquina.
 
@@ -217,7 +217,7 @@ O mesmo binário expõe as 15 ferramentas `database_diagnostics`, `entity_indica
 nifrs serve --host 127.0.0.1 --port 8080
 ```
 
-Por omissão, o serviço escuta em `127.0.0.1`. O [guia de compatibilidade](docs/compatibilidade.md) descreve as respostas, o acesso à rede e as opções de privacidade.
+Por omissão, o serviço escuta em `127.0.0.1`. O [guia de compatibilidade](https://github.com/fabiocostagomes/nifrs/blob/main/docs/compatibilidade.md) descreve as respostas, o acesso à rede e as opções de privacidade.
 
 Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas no navegador. Podes limpar as consultas recentes e remover cada favorito. A demonstração usa uma lista independente. O resumo mostra a evolução da cobertura entre edições. Abre «Relações, concentração e comparação» numa ficha para explorar a rede de parceiros, os contratos anuais e os prazos de assinatura. Os relatórios HTML e Markdown incluem as séries, os prazos, a concentração e a comparação do Portal BASE.
 
@@ -246,13 +246,13 @@ Por desenho, o `nifrs` destina-se exclusivamente a **pessoas coletivas e entidad
 
 ## Documentação e Roadmap
 
-- [CHANGELOG.md](./CHANGELOG.md) — histórico de alterações por versão
-- [ROADMAP.md](./ROADMAP.md) — estado das versões e checklist do produto
-- [docs/phase0-fontes.md](./docs/phase0-fontes.md) — catálogo técnico, licenças e peculiaridades reais dos datasets
-- [docs/novas-fontes.md](./docs/novas-fontes.md) — avaliação de fontes futuras no `dados.gov.pt`
-- [contrib/aur/PKGBUILD](./contrib/aur/PKGBUILD) & [contrib/homebrew/nifrs.rb](./contrib/homebrew/nifrs.rb) — receitas de empacotamento Arch/AUR e Homebrew
+- [CHANGELOG.md](https://github.com/fabiocostagomes/nifrs/blob/main/CHANGELOG.md) — histórico de alterações por versão
+- [ROADMAP.md](https://github.com/fabiocostagomes/nifrs/blob/main/ROADMAP.md) — estado das versões e checklist do produto
+- [docs/phase0-fontes.md](https://github.com/fabiocostagomes/nifrs/blob/main/docs/phase0-fontes.md) — catálogo técnico, licenças e peculiaridades reais dos datasets
+- [docs/novas-fontes.md](https://github.com/fabiocostagomes/nifrs/blob/main/docs/novas-fontes.md) — avaliação de fontes futuras no `dados.gov.pt`
+- [contrib/aur/PKGBUILD](https://github.com/fabiocostagomes/nifrs/blob/main/contrib/aur/PKGBUILD) & [contrib/homebrew/nifrs.rb](https://github.com/fabiocostagomes/nifrs/blob/main/contrib/homebrew/nifrs.rb) — receitas de empacotamento Arch/AUR e Homebrew
 
 ## Licenças
 
-- **Código:** licença dupla à tua escolha entre [MIT](./LICENSE-MIT) e [Apache-2.0](./LICENSE-APACHE).
+- **Código:** licença dupla à tua escolha entre [MIT](https://github.com/fabiocostagomes/nifrs/blob/main/LICENSE-MIT) e [Apache-2.0](https://github.com/fabiocostagomes/nifrs/blob/main/LICENSE-APACHE).
 - **Dados abertos:** mantêm integralmente as licenças originais das respetivas entidades públicas no `dados.gov.pt` e Portal das Finanças (AD&C, Recuperar Portugal, IMPIC, IGF, Autoridade Tributária e Aduaneira e Startup Portugal / ARTE), com atribuição e proveniência preservadas em `manifest.json` e `nifrs status`.
