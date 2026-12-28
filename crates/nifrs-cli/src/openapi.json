@@ -232,6 +232,233 @@
         ],
         "type": "object"
       },
+      "AtividadeAviso": {
+        "properties": {
+          "cae_divisao": {
+            "type": "string"
+          },
+          "designacao": {
+            "type": "string"
+          },
+          "operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "operacoes_pct": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cae_divisao",
+          "designacao",
+          "operacoes",
+          "operacoes_pct"
+        ],
+        "type": "object"
+      },
+      "Aviso": {
+        "properties": {
+          "atividades": {
+            "description": "CAE das operações, que pode diferir da atividade das entidades.",
+            "items": {
+              "$ref": "#/components/schemas/AtividadeAviso"
+            },
+            "type": "array"
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "cofinanciamento_pct": {
+            "description": "Fundo aprovado em relação ao custo elegível.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "custo_elegivel_aprovado": {
+            "format": "double",
+            "type": "number"
+          },
+          "designacao": {
+            "type": "string"
+          },
+          "edicao": {
+            "description": "Data em que a edição dos dados foi publicada.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entidades": {
+            "items": {
+              "$ref": "#/components/schemas/EntidadeAviso"
+            },
+            "type": "array"
+          },
+          "entidades_pt2020": {
+            "description": "Entidades que também constam do Portugal 2020 ou do MAR 2020.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "estados": {
+            "items": {
+              "$ref": "#/components/schemas/EstadoAviso"
+            },
+            "type": "array"
+          },
+          "execucao_pct": {
+            "description": "Parte do fundo aprovado já executada.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fundo_aprovado": {
+            "format": "double",
+            "type": "number"
+          },
+          "fundo_executado": {
+            "format": "double",
+            "type": "number"
+          },
+          "fundo_pago": {
+            "format": "double",
+            "type": "number"
+          },
+          "fundo_por_operacao": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DistribuicaoAviso"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DistribuicaoAviso"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Notas das candidaturas aprovadas. Nem todos os programas as publicam."
+          },
+          "operacoes_sem_entidade": {
+            "description": "Operações em que a fonte não indica o NIF de nenhum beneficiário.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "outras_edicoes": {
+            "description": "Avisos do mesmo programa com a mesma designação.",
+            "items": {
+              "$ref": "#/components/schemas/OutraEdicao"
+            },
+            "type": "array"
+          },
+          "programas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "total_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "codigo",
+          "designacao",
+          "edicao",
+          "programas",
+          "total_operacoes",
+          "operacoes_sem_entidade",
+          "total_entidades",
+          "entidades_pt2020",
+          "custo_elegivel_aprovado",
+          "fundo_aprovado",
+          "fundo_executado",
+          "fundo_pago",
+          "cofinanciamento_pct",
+          "execucao_pct",
+          "fundo_por_operacao",
+          "nota",
+          "atividades",
+          "estados",
+          "entidades",
+          "outras_edicoes"
+        ],
+        "type": "object"
+      },
+      "AvisoResumo": {
+        "properties": {
+          "codigo": {
+            "type": "string"
+          },
+          "custo_elegivel_aprovado": {
+            "format": "double",
+            "type": "number"
+          },
+          "designacao": {
+            "type": "string"
+          },
+          "execucao_pct": {
+            "description": "Parte do fundo aprovado já executada.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fundo_aprovado": {
+            "format": "double",
+            "type": "number"
+          },
+          "fundo_executado": {
+            "format": "double",
+            "type": "number"
+          },
+          "fundo_mediano": {
+            "description": "Mediana do fundo aprovado por operação.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total_operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "codigo",
+          "designacao",
+          "total_operacoes",
+          "custo_elegivel_aprovado",
+          "fundo_aprovado",
+          "fundo_mediano",
+          "fundo_executado",
+          "execucao_pct"
+        ],
+        "type": "object"
+      },
       "BaseAnuncioItem": {
         "properties": {
           "acordo_quadro": {
@@ -2126,8 +2353,74 @@
         ],
         "type": "object"
       },
+      "DistribuicaoAviso": {
+        "properties": {
+          "maximo": {
+            "format": "double",
+            "type": "number"
+          },
+          "mediana": {
+            "format": "double",
+            "type": "number"
+          },
+          "minimo": {
+            "format": "double",
+            "type": "number"
+          },
+          "operacoes": {
+            "description": "Operações com este valor na fonte.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "q1": {
+            "format": "double",
+            "type": "number"
+          },
+          "q3": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "operacoes",
+          "minimo",
+          "q1",
+          "mediana",
+          "q3",
+          "maximo"
+        ],
+        "type": "object"
+      },
       "Doctor": {
         "$ref": "#/components/schemas/Diagnosis"
+      },
+      "EntidadeAviso": {
+        "properties": {
+          "fundo_aprovado": {
+            "description": "Parte da entidade, também nos projetos com vários beneficiários.",
+            "format": "double",
+            "type": "number"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "operacoes",
+          "fundo_aprovado"
+        ],
+        "type": "object"
       },
       "EntidadeSemelhante": {
         "properties": {
@@ -2633,6 +2926,23 @@
         ],
         "type": "object"
       },
+      "EstadoAviso": {
+        "properties": {
+          "estado": {
+            "type": "string"
+          },
+          "operacoes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "estado",
+          "operacoes"
+        ],
+        "type": "object"
+      },
       "EuFtsGrantItem": {
         "properties": {
           "acronimo": {
@@ -2854,6 +3164,12 @@
           "municipio"
         ],
         "type": "object"
+      },
+      "FundingCall": {
+        "$ref": "#/components/schemas/Aviso"
+      },
+      "FundingCalls": {
+        "$ref": "#/components/schemas/PesquisaAvisos"
       },
       "GleifGroupInfo": {
         "properties": {
@@ -3469,6 +3785,24 @@
         ],
         "type": "object"
       },
+      "OutraEdicao": {
+        "properties": {
+          "aviso": {
+            "$ref": "#/components/schemas/AvisoResumo"
+          },
+          "entidades_comuns": {
+            "description": "Entidades aprovadas nos dois avisos.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "aviso",
+          "entidades_comuns"
+        ],
+        "type": "object"
+      },
       "ParceiroPrincipal": {
         "properties": {
           "nif": {
@@ -3524,6 +3858,35 @@
           "contagem",
           "valor_total",
           "fontes"
+        ],
+        "type": "object"
+      },
+      "PesquisaAvisos": {
+        "properties": {
+          "avisos": {
+            "items": {
+              "$ref": "#/components/schemas/AvisoResumo"
+            },
+            "type": "array"
+          },
+          "edicao": {
+            "description": "Data em que a edição dos dados foi publicada.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "description": "Avisos encontrados, incluindo os que o limite deixou de fora.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "edicao",
+          "total",
+          "avisos"
         ],
         "type": "object"
       },
@@ -4718,6 +5081,7 @@
         "type": "object"
       },
       "Specification": {
+        "additionalProperties": true,
         "properties": {
           "info": {
             "type": "object"
@@ -4734,8 +5098,7 @@
           "info",
           "paths"
         ],
-        "type": "object",
-        "additionalProperties": true
+        "type": "object"
       },
       "StartupInfo": {
         "properties": {
@@ -5649,6 +6012,8 @@
   "x-cli": {
     "<NIF>": "Entity",
     "analyze": "Analytics",
+    "aviso <CÓDIGO>": "FundingCall",
+    "aviso <TEXTO>": "FundingCalls",
     "batch": "Batch",
     "build": "Build",
     "changes": "Changes",

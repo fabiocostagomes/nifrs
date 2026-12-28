@@ -3,10 +3,11 @@ use std::io::IsTerminal;
 
 use nifrs_core::nif::sanitize_cp1252_control_chars;
 use nifrs_core::query::{
-    BaseProcurementSignals, BatchEntityRow, BpstatBenchmarkInfo, CohortTotals, CompareEntityItem,
-    EntityAnalytics, EntityAnalyticsReport, EntityProfile, GleifGroupInfo, GleifRelationNode,
-    IneFinancasMunicipaisSummary, Mercado, PartnerSummary, ProcurementIndicators, RankingResult,
-    RegionRankEntry, RegionSummary, SearchHit, SectorRankEntry, SectorSummary, StatusReport,
+    Aviso, AvisoResumo, BaseProcurementSignals, BatchEntityRow, BpstatBenchmarkInfo, CohortTotals,
+    CompareEntityItem, EntityAnalytics, EntityAnalyticsReport, EntityProfile, GleifGroupInfo,
+    GleifRelationNode, IneFinancasMunicipaisSummary, Mercado, PartnerSummary, PesquisaAvisos,
+    ProcurementIndicators, RankingResult, RegionRankEntry, RegionSummary, SearchHit,
+    SectorRankEntry, SectorSummary, StatusReport,
 };
 use nifrs_core::vies::{ViesCheckResult, ViesStatus};
 use unicode_segmentation::UnicodeSegmentation;
@@ -1405,6 +1406,216 @@ pub fn print_market(report: &Mercado, chosen: bool) {
             println!("Outras categorias (--cpv): {}", others.join(" · "));
         }
     }
+}
+
+const AVISOS_OFICIAIS: &str = "https://portugal2030.pt/avisos/";
+
+fn plural(n: u64, one: &str, many: &str) -> String {
+    format!("{} {}", fmt_int(n), if n == 1 { one } else { many })
+}
+
+fn aviso_edicao(date: Option<&str>) -> String {
+    date.map_or_else(
+        || "dados do Portugal 2030".into(),
+        |d| format!("dados do Portugal 2030 publicados em {d}"),
+    )
+}
+
+fn aviso_linha(aviso: &AvisoResumo) -> String {
+    format!(
+        "{:<20} {:>6} op. {:>14} {:>14} {:>7}",
+        aviso.codigo,
+        fmt_int(aviso.total_operacoes),
+        fmt_compact_eur(aviso.fundo_aprovado),
+        aviso
+            .fundo_mediano
+            .map_or_else(|| "—".into(), fmt_compact_eur),
+        aviso.execucao_pct.map_or_else(|| "—".into(), fmt_pct),
+    )
+}
+
+fn aviso_colunas() -> String {
+    format!(
+        "{:<20} {:>10} {:>14} {:>14} {:>7}",
+        "Aviso", "Aprovadas", "Fundo", "Mediana", "Exec."
+    )
+}
+
+pub fn print_aviso_ausente(code: &str, date: Option<&str>) {
+    println!(
+        "Sem operações aprovadas no aviso {code} · {}",
+        aviso_edicao(date)
+    );
+    println!(
+        "Pode não haver ainda aprovações ou o código não existir. Confirma em {AVISOS_OFICIAIS}"
+    );
+}
+
+pub fn print_avisos(found: &PesquisaAvisos, text: &str) {
+    if found.total == 0 {
+        println!("Nenhum aviso com operações aprovadas corresponde a «{text}».");
+        println!("Consulta todos os avisos em {AVISOS_OFICIAIS}");
+        return;
+    }
+    let pal = Palette::stdout();
+    println!(
+        "{} com operações aprovadas · {}",
+        plural(found.total, "aviso", "avisos"),
+        aviso_edicao(found.edicao.as_deref())
+    );
+    println!("\n{}  Designação", aviso_colunas());
+    for aviso in &found.avisos {
+        println!("{}  {}", aviso_linha(aviso), pal.dim(&aviso.designacao));
+    }
+    if (found.avisos.len() as u64) < found.total {
+        println!(
+            "\nMostrados os {} mais recentes. Usa --limit para ver mais.",
+            fmt_int(found.avisos.len() as u64)
+        );
+    }
+}
+
+pub fn print_aviso(report: &Aviso) {
+    let pal = Palette::stdout();
+    println!("{} · {}", pal.bold(&report.codigo), report.designacao);
+    let programs = match report.programas.as_slice() {
+        [] => String::new(),
+        [only] => format!("{only} · "),
+        [first, others @ ..] => format!(
+            "{first} e mais {} · ",
+            plural(others.len() as u64, "programa", "programas")
+        ),
+    };
+    println!("{programs}{}\n", aviso_edicao(report.edicao.as_deref()));
+
+    let row = |label: &str, value: String| println!("{label:<22}{value}");
+    row(
+        "Operações aprovadas",
+        match report.operacoes_sem_entidade {
+            0 => fmt_int(report.total_operacoes),
+            n => format!(
+                "{} · {} sem NIF publicado",
+                fmt_int(report.total_operacoes),
+                fmt_int(n)
+            ),
+        },
+    );
+    if report.total_entidades > 0 {
+        row(
+            "Entidades",
+            format!(
+                "{} · {} já com fundos do Portugal 2020",
+                fmt_int(report.total_entidades),
+                fmt_int(report.entidades_pt2020)
+            ),
+        );
+    }
+    row(
+        "Fundo aprovado",
+        format!(
+            "{} para {} de custo elegível{}",
+            fmt_compact_eur(report.fundo_aprovado),
+            fmt_compact_eur(report.custo_elegivel_aprovado),
+            report
+                .cofinanciamento_pct
+                .map_or_else(String::new, |v| format!(" ({})", fmt_pct(v)))
+        ),
+    );
+    if let Some(d) = &report.fundo_por_operacao {
+        let half = if d.operacoes < 4 {
+            format!(
+                "de {} a {}",
+                fmt_compact_eur(d.minimo),
+                fmt_compact_eur(d.maximo)
+            )
+        } else {
+            format!(
+                "metade entre {} e {}",
+                fmt_compact_eur(d.q1),
+                fmt_compact_eur(d.q3)
+            )
+        };
+        row(
+            "Fundo por operação",
+            format!("mediana {} · {half}", fmt_compact_eur(d.mediana)),
+        );
+    }
+    row(
+        "Nota das aprovadas",
+        report.nota.as_ref().map_or_else(
+            || "não publicada".into(),
+            |d| {
+                let dec2 = |v: f64| format!("{v:.2}").replace('.', ",");
+                let partial = if d.operacoes < report.total_operacoes {
+                    format!(" · em {}", plural(d.operacoes, "operação", "operações"))
+                } else {
+                    String::new()
+                };
+                format!(
+                    "de {} a {} · mediana {}{partial}",
+                    dec2(d.minimo),
+                    dec2(d.maximo),
+                    dec2(d.mediana)
+                )
+            },
+        ),
+    );
+    row(
+        "Executado",
+        report
+            .execucao_pct
+            .map_or_else(|| "—".into(), |v| format!("{} do fundo", fmt_pct(v))),
+    );
+
+    if !report.atividades.is_empty() {
+        println!("\n{}", pal.bold("Atividade das operações (CAE)"));
+        for a in report.atividades.iter().take(5) {
+            println!(
+                "{} {:>6} {:>7}  {}",
+                a.cae_divisao,
+                fmt_int(a.operacoes),
+                fmt_pct(a.operacoes_pct),
+                a.designacao
+            );
+        }
+    }
+    if !report.entidades.is_empty() {
+        println!("\n{}", pal.bold("Entidades com mais fundo aprovado"));
+        for e in &report.entidades {
+            println!(
+                "{} {:>18} {:>5} op.  {}",
+                e.nif,
+                fmt_eur(e.fundo_aprovado),
+                fmt_int(e.operacoes),
+                e.nome
+            );
+        }
+        let hidden = report.total_entidades - report.entidades.len() as u64;
+        if hidden > 0 {
+            println!(
+                "{}",
+                pal.dim(&format!(
+                    "e mais {}. Usa --limit para ver mais.",
+                    plural(hidden, "entidade", "entidades")
+                ))
+            );
+        }
+    }
+    if !report.outras_edicoes.is_empty() {
+        println!("\n{}", pal.bold("Outros avisos com a mesma designação"));
+        println!("{}  Entidades em comum", aviso_colunas());
+        for other in &report.outras_edicoes {
+            println!(
+                "{}  {}",
+                aviso_linha(&other.aviso),
+                fmt_int(other.entidades_comuns)
+            );
+        }
+    }
+    println!(
+        "\n{}",
+        pal.dim("A fonte só inclui operações aprovadas. A nota mais baixa não é a nota de corte.")
+    );
 }
 
 fn fmt_quota(v: f64) -> String {

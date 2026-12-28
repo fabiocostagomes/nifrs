@@ -145,6 +145,35 @@ def check_market(command, get, nif, reports, cpv="452"):
     print("OK · Concentração e comparação concordam com a análise")
 
 
+def check_calls(command, db):
+    """O retrato de um aviso coincide com as operações da base e não revela nomes de projetos."""
+    run = lambda *args: json.loads(subprocess.check_output([*command, "aviso", *args, "--json"]))
+    with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        code, count, fund = conn.execute(
+            "SELECT aviso_codigo,COUNT(*),SUM(fundo_aprovado) FROM pt2030_operacoes "
+            "GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 1").fetchone()
+        names = [n for n, in conn.execute(
+            "SELECT nome FROM pt2030_operacoes WHERE aviso_codigo=? AND length(nome)>20", [code])]
+        entities = conn.execute(
+            "SELECT COUNT(DISTINCT e.nif) FROM pt2030_entidades e JOIN pt2030_operacoes o "
+            "USING(codigo_operacao) WHERE o.aviso_codigo=?", [code]).fetchone()[0]
+    call = run(code.lower(), "--limit", "3")
+    check_contract(SPEC, SPEC["x-cli"]["aviso <CÓDIGO>"], call, "aviso")
+    assert (call["codigo"], call["total_operacoes"], call["total_entidades"]) == (code, count, entities)
+    assert abs(call["fundo_aprovado"] - fund) < 0.01 and len(call["entidades"]) == min(3, entities)
+    assert sum(a["operacoes"] for a in call["estados"]) == count
+    text = json.dumps(call, ensure_ascii=False)
+    assert not any(name in text for name in names), "O retrato revela o nome de um projeto"
+    found = run(code.rsplit("-", 1)[0], "--limit", "1000")
+    check_contract(SPEC, SPEC["x-cli"]["aviso <TEXTO>"], found, "aviso")
+    assert found["total"] == len(found["avisos"])
+    same = next(a for a in found["avisos"] if a["codigo"] == code)
+    assert all(call[key] == value for key, value in same.items() if key != "fundo_mediano")
+    assert same["fundo_mediano"] == call["fundo_por_operacao"]["mediana"]
+    assert run("XPTO-2000-1") == {"found": False, "aviso": "XPTO-2000-1"}
+    print(f"OK · Aviso {code} com {count} operações")
+
+
 def check(binary, db, previous=None, web=False):
     command = [binary, "--db", db]
     nif = "506811913"
@@ -160,6 +189,7 @@ def check(binary, db, previous=None, web=False):
     assert diagnosis["ok"] and diagnosis["total_entities"] == status["total_entities"]
     assert diagnosis.get("indicator_coverage", []) == status.get("indicator_coverage", [])
 
+    check_calls(command, db)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with serve(command) as base:
         def get(path):

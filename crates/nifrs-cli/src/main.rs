@@ -27,7 +27,9 @@ use nifrs_core::bundle::{
 };
 use nifrs_core::ingest::{BuildOptions, build_database, build_if_changed};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
-use nifrs_core::query::{Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter};
+use nifrs_core::query::{
+    Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter, normalizar_aviso,
+};
 use nifrs_core::report::{ReportFormat, render_database_report};
 
 #[derive(Debug, Parser)]
@@ -197,6 +199,14 @@ enum Commands {
         /// Categoria CPV com 2 a 8 algarismos (predefinido: a de maior valor com pelo menos três contratos)
         #[arg(long)]
         cpv: Option<String>,
+    },
+    /// Mostra o que foi aprovado num aviso do Portugal 2030 ou pesquisa avisos pela designação
+    Aviso {
+        /// Código (ex.: MPr-2024-2) ou parte da designação (ex.: "inovação produtiva")
+        aviso: String,
+        /// Número máximo de entidades do aviso ou de avisos encontrados
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
     },
     /// Acompanha entidades entre atualizações, com histórico privado e local
     Watch {
@@ -374,6 +384,7 @@ fn main() -> ExitCode {
         ),
         Some(Commands::Indicators { nif }) => cmd_indicators(&db_path, &nif, cli.json),
         Some(Commands::Market { nif, cpv }) => cmd_market(&db_path, &nif, cpv.as_deref(), cli.json),
+        Some(Commands::Aviso { aviso, limit }) => cmd_aviso(&db_path, &aviso, limit, cli.json),
         Some(Commands::Watch { action }) => watch::run(&db_path, action, cli.json),
         Some(Commands::Changes { nif, days, limit }) => {
             watch::changes(&db_path, nif.as_deref(), days, limit as usize, cli.json)
@@ -977,6 +988,34 @@ fn cmd_market(
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         format::print_market(&report, cpv.is_some());
+    }
+    Ok(())
+}
+
+fn cmd_aviso(
+    path: &Path,
+    text: &str,
+    limit: usize,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(path)?;
+    if normalizar_aviso(text).is_none() {
+        let found = db.pesquisar_avisos(text, limit)?;
+        if as_json {
+            println!("{}", serde_json::to_string_pretty(&found)?);
+        } else {
+            format::print_avisos(&found, text);
+        }
+        return Ok(());
+    }
+    match (db.aviso(text, limit)?, as_json) {
+        (Some(report), true) => println!("{}", serde_json::to_string_pretty(&report)?),
+        (Some(report), false) => format::print_aviso(&report),
+        (None, true) => println!(
+            "{}",
+            serde_json::json!({ "found": false, "aviso": text.trim() })
+        ),
+        (None, false) => format::print_aviso_ausente(text.trim(), db.edicao_pt2030()?.as_deref()),
     }
     Ok(())
 }
