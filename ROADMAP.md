@@ -272,6 +272,6 @@
 ## Distribuição e automação
 
 - [x] **Homebrew Tap (`fabiocostagomes/homebrew-tap`):** repositório criado com `Formula/nifrs.rb` (`brew install fabiocostagomes/tap/nifrs`) e suporte `--push-tap` em [scripts/update-packaging-sums.sh](./scripts/update-packaging-sums.sh)
-- [ ] Publicar `nifrs-core` e `nifrs-cli` no crates.io com acesso de publicação.
+- [x] Publicar [`nifrs-core`](https://crates.io/crates/nifrs-core) e [`nifrs-cli`](https://crates.io/crates/nifrs-cli) no crates.io. Ver [guia de distribuição](docs/distribuicao.md#pacotes-rust).
 - [ ] Publicar `nifrs-bin` no AUR com a chave SSH do mantenedor. Ver [guia de distribuição](docs/distribuicao.md).
 - [x] **Automação de snapshots (`systemd --user`):** timer semanal `nifrs-sync.timer` (`data-latest`) + timer mensal `nifrs-sync-full.timer` (`data-full`) em [contrib/systemd/](./contrib/systemd/) via `./scripts/install-systemd-timer.sh --with-full`

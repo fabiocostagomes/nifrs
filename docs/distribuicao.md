@@ -10,7 +10,14 @@ As [versões no GitHub](https://github.com/fabiocostagomes/nifrs/releases) inclu
 cargo publish --locked --workspace --dry-run
 ```
 
-A [publicação no crates.io](https://doc.rust-lang.org/cargo/reference/publishing.html) exige conta autorizada e endereço de correio confirmado. Na primeira publicação, o token tem de permitir a criação de novas crates. Publica `nifrs-core` antes de `nifrs-cli`. A CLI depende da versão correspondente do núcleo. Verifica a disponibilidade da versão no registo antes de anunciar a instalação.
+Os pacotes [`nifrs-core`](https://crates.io/crates/nifrs-core) e [`nifrs-cli`](https://crates.io/crates/nifrs-cli) estão no crates.io desde a v0.19.0. Publica-os a partir da tag, depois de os binários estarem disponíveis no GitHub. O Cargo envia primeiro o núcleo, de que a CLI depende.
+
+```bash
+CARGO_REGISTRY_TOKEN="$(cat <ficheiro-do-token>)" cargo publish --locked --workspace
+cargo install nifrs-cli --locked --root <pasta-temporária>
+```
+
+A [publicação](https://doc.rust-lang.org/cargo/reference/publishing.html) é definitiva. Uma versão pode ser retirada das novas instalações com `cargo yank`, mas não pode ser apagada nem substituída. O token deve permitir apenas a atualização destes dois pacotes e ficar fora do repositório. O comando acima não o grava na configuração do Cargo.
 
 ## Atualização após a publicação dos binários
 
