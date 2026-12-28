@@ -28,6 +28,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
 
       - name: Confirmar que a tag corresponde à versão dos pacotes
         env:
@@ -70,6 +71,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.origem.outputs.commit }}
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -128,6 +130,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.origem.outputs.commit }}
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -160,6 +163,7 @@ jobs:
           else
             gh release create "$TAG" *.tar.gz *.zip SHA256SUMS.txt \
               -R "$GITHUB_REPOSITORY" \
+              --verify-tag \
               --title "nifrs $TAG" \
               --generate-notes
           fi
