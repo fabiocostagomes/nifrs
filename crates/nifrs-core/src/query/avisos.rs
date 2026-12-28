@@ -212,7 +212,7 @@ fn normalizar_prr(raw: &str) -> Option<String> {
     let code = &raw[raw.find(|c: char| c.is_ascii_digit())?..];
     let mut parts = code.split('/').map(str::trim);
     let (number, investment, year) = (parts.next()?, parts.next()?, parts.next()?);
-    let investment = investment.to_ascii_uppercase().replace('.', "-");
+    let investment = chave_investimento(investment);
     let component = investment
         .strip_prefix('C')?
         .split_once("-I")
@@ -240,9 +240,14 @@ fn aviso_do_projeto(project: &str) -> Option<&str> {
     e_ano(year).then(|| &project[..number.len() + investment.len() + year.len() + 2])
 }
 
-/// Investimento de um aviso do PRR, como `C05-i14.01`.
-fn investimento(codigo: &str) -> &str {
-    codigo.split('/').nth(1).unwrap_or_default()
+/// `C05-i14.01` e `c05-i14-01` são o mesmo investimento.
+fn chave_investimento(investment: &str) -> String {
+    investment.trim().to_ascii_uppercase().replace('.', "-")
+}
+
+/// Investimento de um aviso do PRR.
+fn investimento(codigo: &str) -> String {
+    chave_investimento(codigo.split('/').nth(1).unwrap_or_default())
 }
 
 fn pct(part: f64, total: f64) -> Option<f64> {
@@ -279,7 +284,7 @@ fn limpar(text: &str) -> String {
 /// a designação sem pontuação nem palavras de ligação. No PRR, o investimento.
 fn chave_relacao(aviso: &AvisoResumo) -> (String, String) {
     if aviso.fonte == FonteAviso::Prr {
-        return (String::new(), investimento(&aviso.codigo).to_uppercase());
+        return (String::new(), investimento(&aviso.codigo));
     }
     let program = aviso.codigo.split('-').next().unwrap_or_default();
     let text = words(&aviso.designacao);
@@ -321,6 +326,15 @@ struct Soma {
 }
 
 impl Soma {
+    fn juntar(&mut self, other: Self) {
+        if self.designacao.is_empty() {
+            self.designacao = other.designacao;
+        }
+        self.operacoes += other.operacoes;
+        self.fundos.extend(other.fundos);
+        self.pago += other.pago;
+    }
+
     fn resumo(mut self, fonte: FonteAviso, codigo: String) -> AvisoResumo {
         self.fundos.sort_by(f64::total_cmp);
         let approved: f64 = self.fundos.iter().sum();
@@ -335,6 +349,16 @@ impl Soma {
             pago_pct: pct(self.pago, approved),
         }
     }
+}
+
+/// Um aviso e todas as formas em que a fonte escreve o seu código. Se
+/// `PACS-2025-04` e `PACS-2025-4` existirem na base, contam como um só.
+struct AvisoBase {
+    /// Código normalizado, que identifica o aviso.
+    chave: String,
+    resumo: AvisoResumo,
+    /// Códigos publicados, em JSON, para as consultas de detalhe.
+    codigos: String,
 }
 
 /// Valores das operações de um só aviso.
@@ -369,7 +393,7 @@ impl Database {
     }
 
     /// Totais de todos os avisos de uma fonte, numa só leitura da tabela.
-    fn resumos_avisos(&self, fonte: FonteAviso) -> Result<Vec<AvisoResumo>> {
+    fn resumos_avisos(&self, fonte: FonteAviso) -> Result<Vec<AvisoBase>> {
         // As bases anteriores ao esquema v4 não têm a designação nem a nota.
         if !self.caps.has_pt2030_cofin || !self.caps.has_prr_nota {
             return Err(NifrsError::Other(
@@ -409,27 +433,50 @@ impl Database {
         }
         if fonte == FonteAviso::Prr {
             let mut stmt = self.conn.prepare_cached(
-                "SELECT upper(cd_contrato),max(ds_contrato) FROM prr_contratualizacao
-                 WHERE cd_contrato<>'' AND ds_contrato<>'' GROUP BY 1",
+                "SELECT cd_contrato,ds_contrato FROM prr_contratualizacao
+                 WHERE cd_contrato<>'' AND ds_contrato<>'' ORDER BY ds_contrato",
             )?;
             let names = stmt
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .query_map([], |r| {
+                    Ok((chave_investimento(&r.get::<_, String>(0)?), r.get(1)?))
+                })?
                 .collect::<rusqlite::Result<HashMap<String, String>>>()?;
             for (code, sum) in &mut sums {
-                if let Some(name) = names.get(&investimento(code).to_uppercase()) {
+                if let Some(name) = names.get(&investimento(code)) {
                     sum.designacao = limpar(name);
                 }
             }
         }
-        Ok(sums
+
+        // A forma com mais operações representa o aviso.
+        let mut published: Vec<_> = sums.into_iter().collect();
+        published.sort_by(|a, b| {
+            b.1.operacoes
+                .cmp(&a.1.operacoes)
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        let mut calls = HashMap::<String, (Vec<String>, Soma)>::new();
+        for (code, sum) in published {
+            let key = normalizar_aviso(&code).unwrap_or_else(|| code.clone());
+            let (codes, total) = calls.entry(key).or_default();
+            codes.push(code);
+            total.juntar(sum);
+        }
+        calls
             .into_iter()
-            .map(|(code, sum)| sum.resumo(fonte, code))
-            .collect())
+            .map(|(chave, (codes, sum))| {
+                Ok(AvisoBase {
+                    chave,
+                    codigos: serde_json::to_string(&codes)?,
+                    resumo: sum.resumo(fonte, codes.into_iter().next().unwrap_or_default()),
+                })
+            })
+            .collect()
     }
 
     /// Entidades por fundo aprovado e se já constavam do Portugal 2020.
-    fn entidades_aviso(&self, aviso: &AvisoResumo) -> Result<Vec<(EntidadeAviso, bool)>> {
-        let mut stmt = self.conn.prepare_cached(match aviso.fonte {
+    fn entidades_aviso(&self, aviso: &AvisoBase) -> Result<Vec<(EntidadeAviso, bool)>> {
+        let mut stmt = self.conn.prepare_cached(match aviso.resumo.fonte {
             // CROSS JOIN fixa a ordem dos ciclos, para usar o índice por operação.
             FonteAviso::Pt2030 => {
                 "SELECT e.nif,coalesce(n.nome_principal,max(e.designacao),''),
@@ -438,23 +485,27 @@ impl Database {
                  FROM pt2030_operacoes o
                  CROSS JOIN pt2030_entidades e ON e.codigo_operacao=o.codigo_operacao
                  LEFT JOIN entidades n ON n.nif=e.nif
-                 WHERE o.aviso_codigo=?1 GROUP BY e.nif ORDER BY 4 DESC,e.nif"
+                 WHERE o.aviso_codigo IN (SELECT value FROM json_each(?1))
+                 GROUP BY e.nif ORDER BY 4 DESC,e.nif"
             }
             // O intermediário gere o aviso e consta de todos os projetos. O
-            // intervalo abrange os códigos que começam pelo aviso e um ponto. Os
-            // sinais + mantêm a leitura no índice por projeto.
+            // intervalo abrange os códigos que começam pelo aviso e um ponto. A
+            // importação aceita entidades sem projeto, que não contam aqui. O
+            // sinal + mantém a leitura no índice por projeto.
             FonteAviso::Prr => {
                 "SELECT e.nif,coalesce(n.nome_principal,max(e.ds_entidade),''),
                         count(DISTINCT e.cd_projeto),sum(coalesce(e.valor_contratado,0)),
                         EXISTS(SELECT 1 FROM pt2020_beneficiarios b WHERE b.nif=e.nif)
-                 FROM prr_entidades e
+                 FROM json_each(?1) c
+                 CROSS JOIN prr_projetos p
+                    ON p.cd_projeto>=c.value||'.' AND p.cd_projeto<c.value||'/'
+                 CROSS JOIN prr_entidades e
+                    ON e.cd_projeto=p.cd_projeto AND +e.papel_entidade='Beneficiário Final'
                  LEFT JOIN entidades n ON n.nif=e.nif
-                 WHERE e.cd_projeto>=?1||'.' AND e.cd_projeto<?1||'/'
-                   AND +e.papel_entidade='Beneficiário Final'
-                 GROUP BY +e.nif ORDER BY 4 DESC,e.nif"
+                 GROUP BY e.nif ORDER BY 4 DESC,e.nif"
             }
         })?;
-        let rows = stmt.query_map([&aviso.codigo], |r| {
+        let rows = stmt.query_map([&aviso.codigos], |r| {
             Ok((
                 EntidadeAviso {
                     nif: r.get(0)?,
@@ -468,15 +519,16 @@ impl Database {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    fn operacoes_pt2030(&self, codigo: &str) -> Result<Operacoes> {
+    fn operacoes_pt2030(&self, codigos: &str) -> Result<Operacoes> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT fundo_aprovado,nota_candidatura,coalesce(custo_elegivel_aprovado,0),
                     coalesce(fundo_executado,0),coalesce(programa,''),coalesce(cae_codigo,''),
                     coalesce(estado,''),
                     EXISTS(SELECT 1 FROM pt2030_entidades e WHERE e.codigo_operacao=o.codigo_operacao)
-             FROM pt2030_operacoes o WHERE aviso_codigo=?1",
+             FROM pt2030_operacoes o
+             WHERE aviso_codigo IN (SELECT value FROM json_each(?1))",
         )?;
-        let mut rows = stmt.query([codigo])?;
+        let mut rows = stmt.query([codigos])?;
         let mut out = Operacoes::default();
         let (mut cost, mut executed) = (0.0, 0.0);
         while let Some(r) = rows.next()? {
@@ -500,13 +552,14 @@ impl Database {
         Ok(out)
     }
 
-    fn operacoes_prr(&self, codigo: &str) -> Result<Operacoes> {
+    fn operacoes_prr(&self, codigos: &str) -> Result<Operacoes> {
         let mut out = Operacoes::default();
         let mut stmt = self.conn.prepare_cached(
-            "SELECT valor_aprovado,nota_final_candidatura FROM prr_projetos
-             WHERE cd_projeto>=?1||'.' AND cd_projeto<?1||'/'",
+            "SELECT p.valor_aprovado,p.nota_final_candidatura FROM json_each(?1) c
+             CROSS JOIN prr_projetos p
+                ON p.cd_projeto>=c.value||'.' AND p.cd_projeto<c.value||'/'",
         )?;
-        let mut rows = stmt.query([codigo])?;
+        let mut rows = stmt.query([codigos])?;
         let mut total = 0;
         while let Some(r) = rows.next()? {
             out.fundos.extend(r.get::<_, Option<f64>>(0)?);
@@ -515,10 +568,13 @@ impl Database {
         }
         // Um projeto com várias entidades conta uma vez em cada atividade.
         let mut stmt = self.conn.prepare_cached(
-            "SELECT cd_projeto,coalesce(cae,'') FROM prr_entidades
-             WHERE cd_projeto>=?1||'.' AND cd_projeto<?1||'/' AND +papel_entidade='Beneficiário Final'",
+            "SELECT p.cd_projeto,coalesce(e.cae,'') FROM json_each(?1) c
+             CROSS JOIN prr_projetos p
+                ON p.cd_projeto>=c.value||'.' AND p.cd_projeto<c.value||'/'
+             CROSS JOIN prr_entidades e
+                ON e.cd_projeto=p.cd_projeto AND +e.papel_entidade='Beneficiário Final'",
         )?;
-        let mut rows = stmt.query([codigo])?;
+        let mut rows = stmt.query([codigos])?;
         let (mut identified, mut seen) = (HashSet::<String>::new(), HashSet::new());
         while let Some(r) = rows.next()? {
             let project: String = r.get(0)?;
@@ -555,33 +611,31 @@ impl Database {
                 fonte.nome()
             )));
         }
-        let Some(index) = all
-            .iter()
-            .position(|a| normalizar_aviso(&a.codigo).as_deref() == Some(&code))
-        else {
+        let Some(index) = all.iter().position(|a| a.chave == code) else {
             return Ok(None);
         };
-        let summary = all.swap_remove(index);
+        let call = all.swap_remove(index);
         let operations = match fonte {
-            FonteAviso::Pt2030 => self.operacoes_pt2030(&summary.codigo)?,
-            FonteAviso::Prr => self.operacoes_prr(&summary.codigo)?,
+            FonteAviso::Pt2030 => self.operacoes_pt2030(&call.codigos)?,
+            FonteAviso::Prr => self.operacoes_prr(&call.codigos)?,
         };
 
-        let entities = self.entidades_aviso(&summary)?;
+        let entities = self.entidades_aviso(&call)?;
+        let summary = call.resumo;
         let nifs: HashSet<_> = entities.iter().map(|(e, _)| e.nif.as_str()).collect();
         let key = chave_relacao(&summary);
-        all.retain(|a| !key.1.is_empty() && chave_relacao(a) == key);
-        all.sort_by_key(|a| Reverse(ordem(&a.codigo)));
+        all.retain(|a| !key.1.is_empty() && chave_relacao(&a.resumo) == key);
+        all.sort_by_key(|a| Reverse(ordem(&a.resumo.codigo)));
         let related = all
             .into_iter()
-            .map(|aviso| {
-                let others = self.entidades_aviso(&aviso)?;
+            .map(|call| {
+                let others = self.entidades_aviso(&call)?;
                 Ok(AvisoRelacionado {
                     entidades_comuns: others
                         .iter()
                         .filter(|(e, _)| nifs.contains(e.nif.as_str()))
                         .count() as u64,
-                    aviso,
+                    aviso: call.resumo,
                 })
             })
             .collect::<Result<_>>()?;
@@ -651,6 +705,7 @@ impl Database {
                 "A base instalada não inclui os avisos do Portugal 2030 nem do PRR.".into(),
             ));
         }
+        let mut found: Vec<_> = found.into_iter().map(|a| a.resumo).collect();
         found.retain(|a| {
             let text = format!("{} {} {}", a.fonte.nome(), a.codigo, a.designacao);
             contem_termos(&text, &terms)
@@ -858,6 +913,78 @@ mod tests {
         assert_eq!(report.operacoes_sem_entidade, 1);
         let text = serde_json::to_string(&report).unwrap();
         assert!(!text.contains("Fulano") && !text.contains("OP-1"), "{text}");
+    }
+
+    #[test]
+    fn equivalent_codes_are_a_single_call() {
+        let c = base();
+        operacao(&c, "1", ("PACS-2025-04", "X"), 1.0, None, "25", &[(A, 1.0)]);
+        operacao(&c, "2", ("PACS-2025-4", "X"), 2.0, None, "25", &[(A, 2.0)]);
+        operacao(&c, "3", ("pacs-2025-4", "X"), 4.0, None, "25", &[(B, 4.0)]);
+        operacao(&c, "4", ("PACS-2025-4", "X"), 8.0, None, "25", &[]);
+        projeto(&c, "01/C05-i14.01/2025.P1", 10.0, None, &[(A, 10.0, "0")]);
+        projeto(&c, "1/c05-I14-01/2025.P2", 20.0, None, &[(A, 20.0, "0")]);
+        projeto(&c, "1/c05-I14-01/2025.P3", 30.0, None, &[(B, 30.0, "0")]);
+        c.execute(
+            "INSERT INTO prr_contratualizacao(cd_contrato,ds_contrato,nif)
+             VALUES('C05-i14.01','Inovação',?1)",
+            [C],
+        )
+        .unwrap();
+        let db = open(c);
+        for raw in ["PACS-2025-4", "pacs-2025-04"] {
+            let report = db.aviso(raw, 9).unwrap().unwrap();
+            // A forma mais comum representa o aviso.
+            assert_eq!(report.codigo, "PACS-2025-4");
+            assert_eq!(
+                (report.total_operacoes, report.operacoes_sem_entidade),
+                (4, 1)
+            );
+            assert_eq!(
+                (report.fundo_aprovado, report.custo_elegivel_aprovado),
+                (15.0, Some(30.0))
+            );
+            let entities: Vec<_> = report
+                .entidades
+                .iter()
+                .map(|e| (e.nif.as_str(), e.operacoes, e.fundo_aprovado))
+                .collect();
+            assert_eq!(entities, [(B, 1, 4.0), (A, 2, 3.0)]);
+            // Uma variante não é um aviso relacionado.
+            assert!(report.avisos_relacionados.is_empty());
+        }
+        let report = db.aviso("01/C05-i14.01/2025", 9).unwrap().unwrap();
+        assert_eq!(
+            (report.codigo.as_str(), report.designacao.as_str()),
+            ("1/c05-I14-01/2025", "Inovação")
+        );
+        assert_eq!((report.total_operacoes, report.fundo_aprovado), (3, 60.0));
+        assert_eq!((report.total_entidades, report.entidades.len()), (2, 2));
+        assert!(report.avisos_relacionados.is_empty());
+        assert_eq!(db.pesquisar_avisos("2025", 9).unwrap().total, 2);
+    }
+
+    #[test]
+    fn prr_entities_without_a_project_are_ignored() {
+        // A importação conserva estas entidades e só regista quantas são.
+        let c = base();
+        projeto(&c, "01/C05-i14/2025.P1", 10.0, None, &[(A, 10.0, "25620")]);
+        for project in ["01/C05-i14/2025.P2", "01/C05-i14/2025.P3"] {
+            c.execute(
+                "INSERT INTO prr_entidades(cd_projeto,nif,papel_entidade,valor_contratado,cae)
+                 VALUES(?1,?2,'Beneficiário Final',99.0,'10110')",
+                [project, B],
+            )
+            .unwrap();
+        }
+        let report = open(c).aviso("01/C05-i14/2025", 9).unwrap().unwrap();
+        assert_eq!(
+            (report.total_operacoes, report.operacoes_sem_entidade),
+            (1, 0)
+        );
+        assert_eq!(report.total_entidades, 1);
+        assert_eq!(report.entidades[0].nif, A);
+        assert_eq!(report.atividades.len(), 1);
     }
 
     #[test]

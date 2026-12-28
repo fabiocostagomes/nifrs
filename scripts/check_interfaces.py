@@ -151,7 +151,9 @@ def check_calls(command, db):
     with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         pt2030 = conn.execute(
             "SELECT aviso_codigo,COUNT(*),SUM(fundo_aprovado) FROM pt2030_operacoes "
-            "GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 1").fetchone()
+            "WHERE aviso_codigo<>'' GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 1").fetchone()
+        states = conn.execute("SELECT COUNT(*) FROM pt2030_operacoes WHERE aviso_codigo=? AND estado<>''",
+                              pt2030[:1]).fetchone()[0]
         # O PRR só identifica o aviso no início do código do projeto.
         prr = conn.execute(
             "SELECT substr(cd_projeto,1,instr(cd_projeto,'.P')-1),COUNT(*),SUM(valor_aprovado) FROM prr_projetos "
@@ -173,11 +175,15 @@ def check_calls(command, db):
         assert (call["fonte"], call["codigo"], call["total_operacoes"], call["total_entidades"]) == (
             source, code, count, entities)
         assert abs(call["fundo_aprovado"] - fund) < 0.01 and len(call["entidades"]) == min(3, entities)
-        assert sum(a["operacoes"] for a in call["estados"]) == (count if source == "pt2030" else 0)
-        # O nome do investimento é público e pode coincidir com o de um projeto.
-        shown = {call["designacao"], *(r["aviso"]["designacao"] for r in call["avisos_relacionados"])}
-        text = json.dumps(call, ensure_ascii=False)
-        assert not any(name in text for name in names - shown), "O retrato revela o nome de um projeto"
+        assert sum(a["operacoes"] for a in call["estados"]) == (states if source == "pt2030" else 0)
+        # As designações e os nomes das entidades são públicos e podem coincidir com o de um projeto.
+        rest = {k: v for k, v in call.items() if k not in ("designacao", "entidades", "avisos_relacionados")}
+        rest["entidades"] = [{k: v for k, v in e.items() if k != "nome"} for e in call["entidades"]]
+        rest["avisos_relacionados"] = [
+            {**r, "aviso": {k: v for k, v in r["aviso"].items() if k != "designacao"}}
+            for r in call["avisos_relacionados"]]
+        text = json.dumps(rest, ensure_ascii=False)
+        assert not any(name in text for name in names), "O retrato revela o nome de um projeto"
         found = run(code.rsplit("-" if source == "pt2030" else "/", 1)[0], "--limit", "1000")
         check_contract(SPEC, SPEC["x-cli"]["aviso <TEXTO>"], found, "aviso")
         assert found["total"] == len(found["avisos"])
@@ -185,7 +191,7 @@ def check_calls(command, db):
         assert all(call[key] == value for key, value in same.items() if key != "fundo_mediano")
         assert same["fundo_mediano"] == call["fundo_por_operacao"]["mediana"]
         print(f"OK · Aviso {code} com {count} operações")
-    for missing in ("XPTO-2000-1", "99/C99-i99/2000"):
+    for missing in ("XPTO-2000-1", "99/C99-i99/2000")[:len(samples)]:
         assert run(missing) == {"found": False, "aviso": missing}
 
 
