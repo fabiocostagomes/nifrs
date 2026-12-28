@@ -2103,7 +2103,7 @@ impl Database {
                    o.data_inicio_prevista, o.data_conclusao_prevista,
                    o.custo_elegivel_executado, o.cofinanciamento_pct,
                    o.objetivo_estrategico, o.objetivo_especifico,
-                   o.aviso_designacao, o.nota_candidatura
+                   o.aviso_designacao, o.nota_candidatura, nullif(o.aviso_codigo, '')
             FROM pt2030_entidades e
             LEFT JOIN pt2030_operacoes o ON o.codigo_operacao = e.codigo_operacao
             WHERE e.nif = ?1
@@ -2116,7 +2116,7 @@ impl Database {
                    e.papel, e.percentagem, e.valor_contratualizado, e.fundo_aprovado,
                    e.fundo_executado, e.fundo_pago, o.fundo_aprovado, o.data_inicio,
                    NULL, o.data_conclusao_prevista,
-                   NULL, NULL, NULL, NULL, NULL, NULL
+                   NULL, NULL, NULL, NULL, NULL, NULL, NULL
             FROM pt2030_entidades e
             LEFT JOIN pt2030_operacoes o ON o.codigo_operacao = e.codigo_operacao
             WHERE e.nif = ?1
@@ -2149,6 +2149,7 @@ impl Database {
                     objetivo_especifico: r.get(18)?,
                     aviso_designacao: r.get(19)?,
                     nota_candidatura: r.get(20)?,
+                    aviso_codigo: r.get(21)?,
                 })
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -2299,8 +2300,10 @@ impl Database {
             let mut stmt_proj = self.conn.prepare_cached(sql_proj)?;
             stmt_proj
                 .query_map(params![nif, limit as i64], |r| {
+                    let project: String = r.get(0)?;
                     Ok(PrrProjectItem {
-                        cd_projeto: r.get(0)?,
+                        aviso_codigo: avisos::aviso_do_projeto(&project).map(str::to_owned),
+                        cd_projeto: project,
                         ds_projeto: sanitize_opt_text(r.get(1)?),
                         cd_investimento: r.get(2)?,
                         papel_entidade: r.get(3)?,
@@ -4774,6 +4777,9 @@ pub struct Pt2030Operation {
     pub objetivo_estrategico: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub objetivo_especifico: Option<String>,
+    /// Aviso em que a operação foi aprovada.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aviso_codigo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aviso_designacao: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4834,6 +4840,9 @@ pub struct PrrRoleTotal {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PrrProjectItem {
     pub cd_projeto: String,
+    /// Aviso em que o projeto foi aprovado. Falta nos contratos diretos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aviso_codigo: Option<String>,
     pub ds_projeto: Option<String>,
     pub cd_investimento: Option<String>,
     pub papel_entidade: Option<String>,

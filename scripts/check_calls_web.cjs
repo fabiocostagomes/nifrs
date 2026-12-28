@@ -1,0 +1,130 @@
+// Teste do histórico dos avisos na Web com Chrome.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+async function main(base) {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(20000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    const body = page.locator("#call-body"), name = page.locator("#call-name"), rows = page.locator("#call-body tbody tr");
+    const clean = async () => assert.ok(!/undefined|NaN|null/.test(await body.innerText()));
+    const search = async text => {
+      await page.fill("#call-query", text);
+      await page.press("#call-query", "Enter");
+    };
+    const get = async query => (await page.request.get(`${base}/api/v1/funding-calls${query}`)).json();
+    const recent = await get("?limit=20");
+    const samples = [];
+    for (const source of ["Portugal 2030", "PRR"]) {
+      const [first] = (await get(`?q=${encodeURIComponent(source)}&limit=1`)).avisos;
+      if (first) samples.push(first);
+    }
+    assert.ok(samples.length);
+
+    await page.goto(base + "/ui");
+    await page.locator("#mode.live").waitFor();
+    await page.click("#mode-calls");
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), recent.avisos.length);
+    await clean();
+
+    for (const { codigo } of samples) {
+      // Os códigos do PRR têm barras e podem vir copiados de um documento.
+      await search(codigo.includes("/") ? "Aviso N.º " + codigo : codigo.toLowerCase());
+      await name.waitFor();
+      const call = await get(`/${encodeURIComponent(codigo)}?limit=20`);
+      assert.equal(await page.locator("#call-body .meta code").textContent(), codigo);
+      assert.equal((await name.textContent()).trim(), call.designacao);
+      assert.equal(await page.locator("#call-body .link-btn.mono[data-open-nif]").count(), call.entidades.length);
+      assert.equal(await page.locator("[data-call-list]").count(), 0);
+      await clean();
+      assert.ok(await fits());
+    }
+
+    // Da lista para o aviso, de volta à lista e daí para uma entidade.
+    await page.click("#call-recent");
+    await page.locator("[data-open-call]").first().click();
+    await name.waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "call-name");
+    await page.click("[data-call-list]");
+    await rows.first().waitFor();
+    await search(samples[0].codigo);
+    await name.waitFor();
+
+    // Um texto sem resultados indica onde confirmar.
+    await search("xpto inexistente");
+    await page.getByText("Nenhum aviso com operações aprovadas").waitFor();
+    assert.equal(await body.locator("a").count(), 2);
+    await search("---");
+    await page.locator("#call-error:not([hidden])").waitFor();
+    assert.equal(await body.innerHTML(), "");
+
+    // A ficha de uma entidade abre o aviso de um projeto.
+    const beneficiary = (await get(`/${encodeURIComponent(samples.at(-1).codigo)}?limit=1`)).entidades[0];
+    if (beneficiary) {
+      await search(samples.at(-1).codigo);
+      await body.locator(`[data-open-nif="${beneficiary.nif}"]`).first().click();
+      await page.locator("#meta", { hasText: beneficiary.nif }).waitFor();
+      await page.locator("#tabs [role=tab]", { hasText: /^(PRR|PT2030)/ }).locator("visible=true").first().click();
+      const link = page.locator("#content [data-open-call]").first();
+      const code = await link.getAttribute("data-open-call");
+      await link.click();
+      await name.waitFor();
+      assert.equal(await page.locator("#call-body .meta code").textContent(), code);
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await fits());
+    await page.click("#call-recent");
+    await rows.first().waitFor();
+    const whole = () => page.evaluate(() => [...document.querySelectorAll("#call-body .table-wrap")]
+      .every(box => box.scrollWidth <= box.clientWidth));
+    assert.ok(await fits() && await whole());
+    await page.locator("#call-body [data-open-call]").first().click();
+    await name.waitFor();
+    assert.ok(await fits() && await whole());
+
+    // Um servidor anterior a esta vista não tem a rota.
+    await page.route("**/api/v1/funding-calls**", route =>
+      route.fulfill({ status: 404, json: { error: "Rota inexistente." } }));
+    await page.click("#call-recent");
+    await page.getByText("é anterior a esta vista").waitFor();
+
+    // A página pública usa apenas os avisos incluídos.
+    await page.route("http://127.0.0.1:8080/**", route => route.abort());
+    await page.goto(pathToFileURL(path.join(__dirname, "../site/index.html")).href);
+    await page.click("#mode-calls");
+    await rows.first().waitFor();
+    const total = await page.evaluate(() => Object.keys(window.NIFRS_DEMO.avisos).length);
+    assert.equal(await rows.count(), total);
+    for (let i = 0; i < total; i++) {
+      await page.locator("#call-body tbody tr").nth(i).locator("[data-open-call]").click();
+      await name.waitFor();
+      await clean();
+      assert.ok(await fits());
+      await page.click("[data-call-list]");
+      await rows.first().waitFor();
+    }
+    await search("xpto");
+    await page.getByText("A demonstração contém apenas alguns avisos").waitFor();
+    await page.click("#mode-entities");
+    await page.locator("#tabs [role=tab]", { hasText: "PT2030" }).click();
+    await page.locator("#content [data-open-call]").first().click();
+    await name.waitFor();
+    assert.deepEqual(errors, []);
+    console.log("OK · Histórico dos avisos na Web");
+  } finally {
+    await browser.close();
+  }
+}
+
+main(process.argv[2]).catch(error => {
+  console.error(error);
+  process.exit(1);
+});

@@ -114,7 +114,13 @@ fn openapi_matches_serialized_types() {
     let current = spec["components"]["schemas"].as_object_mut().unwrap();
     let mut next = schemas();
     // Respostas próprias do servidor HTTP e do MCP, mantidas à mão.
-    for name in ["Error", "Health", "NotFound", "Specification"] {
+    for name in [
+        "Error",
+        "FundingCallNotFound",
+        "Health",
+        "NotFound",
+        "Specification",
+    ] {
         next.insert(name.into(), current[name].clone());
     }
     if *current == next {

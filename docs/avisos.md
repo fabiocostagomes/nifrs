@@ -8,12 +8,17 @@ nifrs aviso 01/C05-i14.01/2025
 nifrs aviso MPr-2024-2 --limit 50
 nifrs aviso "inovação produtiva"
 nifrs aviso "prr habitação"
+nifrs aviso
 nifrs aviso MPr-2024-2 --json
 ```
 
 Com um código, o comando mostra o retrato do aviso. As maiúsculas e os zeros à esquerda do número são indiferentes. `PACS-2025-04` e `pacs-2025-4` são o mesmo aviso. No PRR podes colar o código como aparece nos documentos, por exemplo `"Aviso N.º 01/C05-i14.01/2025"`.
 
-Com outro texto, procura na fonte, no código e na designação os avisos que contêm todos os termos, do ano mais recente para o mais antigo. `--limit` define o número de entidades ou de avisos apresentados.
+Com outro texto, procura na fonte, no código e na designação os avisos que contêm todos os termos, do ano mais recente para o mais antigo. Sem código nem texto, lista os avisos mais recentes. `--limit` define o número de entidades ou de avisos apresentados.
+
+## Na interface Web
+
+Corre `nifrs serve` e abre **Avisos** em [`/ui`](http://127.0.0.1:8080/ui). O campo de pesquisa aceita os mesmos códigos e textos. Seleciona um aviso para abrir o retrato e uma entidade para abrir a sua ficha. Na ficha, cada projeto do Portugal 2030 e do PRR tem uma ligação para o aviso em que foi aprovado. A [demonstração pública](https://fabiocostagomes.github.io/nifrs/) inclui apenas os avisos das entidades de exemplo.
 
 ## Conteúdo do retrato
 
@@ -47,4 +52,20 @@ A data indicada é a da publicação dos dados, que chegam com algum atraso. Cor
 
 ## Integrações
 
-Com `--json`, um código devolve o objeto `FundingCall` e uma pesquisa devolve `FundingCalls`, descritos na [especificação](../crates/nifrs-cli/src/openapi.json). O campo `fonte` vale `pt2030` ou `prr`. Um aviso sem operações devolve `{"found": false, "aviso": "…"}`, com código de saída 0. Estes dados ainda não estão na API HTTP, no MCP nem na interface Web.
+| Interface | Um aviso | Pesquisa |
+|---|---|---|
+| CLI com `--json` | `nifrs aviso MPr-2024-2` | `nifrs aviso "inovação produtiva"` |
+| API HTTP | `/api/v1/funding-calls/MPr-2024-2` | `/api/v1/funding-calls?q=inovação` |
+| MCP | `funding_call` com `aviso` | `funding_call` com `aviso` |
+
+As três devolvem o mesmo. Um código devolve o objeto `FundingCall` e uma pesquisa devolve `FundingCalls`, descritos na [especificação](../crates/nifrs-cli/src/openapi.json). O campo `fonte` vale `pt2030` ou `prr`. Sem texto, a resposta traz os avisos mais recentes. `limit` vale 10 por omissão e vai até 200 na API e no MCP.
+
+No endereço da API, codifica como `%2F` as barras dos códigos do PRR.
+
+```bash
+curl "http://127.0.0.1:8080/api/v1/funding-calls/01%2FC05-i14.01%2F2025?limit=5"
+```
+
+Um aviso sem operações devolve 404 na API. Na CLI e no MCP devolve `{"found": false, "aviso": "…"}`, com código de saída 0 na CLI.
+
+Na ficha de uma entidade, `aviso_codigo` identifica o aviso de cada operação do Portugal 2030 e de cada projeto do PRR. O campo falta nos contratos diretos do PRR.

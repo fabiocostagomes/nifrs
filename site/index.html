@@ -426,7 +426,7 @@
       font-variant-numeric: tabular-nums;
     }
 
-    #content, #rk-table, #cmp-table, #agg-body { container-type: inline-size }
+    #content, #rk-table, #cmp-table, #agg-body, #call-body { container-type: inline-size }
     #content { padding-top: 26px; min-height: 260px }
 
     /* Architectural Metric Strip — zero colored borders, zero gradients */
@@ -785,8 +785,7 @@
       .header-left { display: contents }
       h1 { order: 1 }
       .tools { order: 2; margin-left: auto }
-      .nav-modes { order: 3; width: 100%; gap: 18px; margin-top: 4px; border-top: 1px solid var(--line) }
-      .nav-modes:has(#mode-watch:not([hidden])) { gap:12px }
+      .nav-modes { order: 3; width: 100%; gap: 12px; margin-top: 4px; border-top: 1px solid var(--line) }
       .nav-modes button { padding: 11px 0 }
       .connection { position: static }
       #popover { top: 54px; right: var(--gutter) }
@@ -925,6 +924,7 @@
           <button id="mode-rankings" role="tab" aria-selected="false" data-app-mode="rankings">Rankings</button>
           <button id="mode-compare" role="tab" aria-selected="false" data-app-mode="compare">Comparação <span id="compare-badge"></span></button>
           <button id="mode-aggregates" role="tab" aria-selected="false" data-app-mode="aggregates">Setores</button>
+          <button id="mode-calls" role="tab" aria-selected="false" data-app-mode="calls">Avisos</button>
         </nav>
       </div>
       <div class="flex tools">
@@ -1223,6 +1223,24 @@
       <p id="agg-error" role="alert" style="color:var(--danger);margin-bottom:12px" hidden></p>
       <div id="agg-body"></div>
     </section>
+
+    <section id="view-calls" class="panel-box" hidden aria-label="Histórico dos avisos do Portugal 2030 e do PRR">
+      <div class="filters-grid">
+        <div class="field" style="flex:1;min-width:220px">
+          <label for="call-query">Código ou tema do aviso</label>
+          <input id="call-query" type="text" placeholder="ex.: MPr-2024-2 ou inovação produtiva (vazio lista os mais recentes)">
+        </div>
+        <div class="field" style="width:84px;min-width:74px">
+          <label for="call-limit">Limite</label>
+          <input id="call-limit" type="number" min="1" max="200" value="20">
+        </div>
+        <button id="call-run" class="btn-primary" type="button">Pesquisar</button>
+        <button id="call-recent" class="btn-ghost" type="button">Recentes</button>
+      </div>
+      <p id="call-meta" class="note" role="status" style="margin-bottom:14px"></p>
+      <p id="call-error" role="alert" style="color:var(--danger);margin-bottom:12px" hidden></p>
+      <div id="call-body"></div>
+    </section>
   </main>
 
   <footer class="wrap">
@@ -1254,7 +1272,7 @@
     };
     const state = {
       live: false, status: null, profile: null, tab: 0, buyer: false,
-      request: null, rkReq: null, cmpReq: null, aggReq: null, viesReq: null, ineReq: null,
+      request: null, rkReq: null, cmpReq: null, aggReq: null, callReq: null, viesReq: null, ineReq: null,
       loading: false, appMode: "entities",
       compareNifs: ["500391670", "504615947"]
     };
@@ -1853,6 +1871,10 @@
           <ul>${aliases.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>` : "");
     }
 
+    // A demonstração só abre os avisos incluídos nos exemplos.
+    const callLink = code => code && (state.live || demo?.avisos?.[code])
+      ? `<button type="button" class="link-btn" data-open-call="${esc(code)}">Aviso ${esc(code)}</button>` : "";
+
     function prrView({ prr }) {
       const roles = prr.totais_por_papel;
       if (!roles.length && !prr.contratualizacao.length && !prr.projetos.length) return empty("Sem registos no PRR.");
@@ -1901,7 +1923,7 @@
         return record(x.cd_projeto, x.ds_projeto, [x.papel_entidade, x.nota_final_candidatura != null && "Nota " + num(x.nota_final_candidatura)], [
           ["Entidade · contratado", eur(x.entidade_valor_contratado)], ["Entidade · pago", eur(x.entidade_valor_pago)],
           ["Projeto · aprovado", eur(x.projeto_valor_aprovado_total)], ["Projeto · pago", eur(x.projeto_valor_pago_total)]
-        ], dated(x.dt_inicio, "Início") + dated(x.dt_efetiva_conclusao, "Conclusão") + (partial ? tag("Consórcio · valor parcial") : ""));
+        ], dated(x.dt_inicio, "Início") + dated(x.dt_efetiva_conclusao, "Conclusão") + (partial ? tag("Consórcio · valor parcial") : "") + callLink(x.aviso_codigo));
       });
     }
 
@@ -1928,7 +1950,7 @@
           ["Entidade · aprovado", eur(op.entidade_fundo_aprovado)],
           ["Entidade · pago", eur(op.entidade_fundo_pago)],
           ["Operação · aprovado", eur(op.operacao_fundo_aprovado_total)]
-        ], share(op)), p.total_operacoes);
+        ], share(op) + callLink(op.aviso_codigo)), p.total_operacoes);
     }
 
     function pt2020View({ pt2020: p }) {
@@ -2474,6 +2496,10 @@
       }
       if (button.dataset.openNif) {
         openEntityFromAnalytics(button.dataset.openNif);
+        return;
+      }
+      if (button.dataset.openCall) {
+        setAppMode("calls", button.dataset.openCall);
         return;
       }
       if (button.dataset.tab) showTab(Number(button.dataset.tab), true);
@@ -3307,6 +3333,8 @@
       $("query").value = "";
       updateTabBadges();
       syncRankingFilters();
+      // As outras vistas mostravam os dados da ligação anterior.
+      if (!["entities", "watch"].includes(state.appMode)) setAppMode(state.appMode);
     }
 
     function loadDemo() {
@@ -3320,7 +3348,9 @@
     async function get(path, signal) {
       const response = await fetch(apiBase + "/api/v1/" + path, { signal, redirect: "error", credentials: "omit" });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Erro da API local (HTTP " + response.status + ").");
+      if (!response.ok) {
+        throw Object.assign(new Error(data.error || "Erro da API local (HTTP " + response.status + ")."), { status: response.status });
+      }
       return data;
     }
 
@@ -3598,7 +3628,7 @@
     };
 
     // === Modos globais (Entidades | Rankings | Comparação | Setores & Concelhos) ===
-    function setAppMode(mode) {
+    function setAppMode(mode, call) {
       state.appMode = mode;
       for (const btn of document.querySelectorAll("[data-app-mode]")) {
         btn.setAttribute("aria-selected", btn.dataset.appMode === mode);
@@ -3608,6 +3638,7 @@
       $("view-rankings").hidden = mode !== "rankings";
       $("view-compare").hidden = mode !== "compare";
       $("view-aggregates").hidden = mode !== "aggregates";
+      $("view-calls").hidden = mode !== "calls";
       if (mode === "rankings") {
         syncRankingFilters();
         loadRankings();
@@ -3617,6 +3648,7 @@
         loadCompare();
       }
       if (mode === "aggregates") loadAggregates();
+      if (mode === "calls") loadCalls(call);
     }
     for (const btn of document.querySelectorAll("[data-app-mode]")) {
       btn.onclick = () => setAppMode(btn.dataset.appMode);
@@ -4232,6 +4264,201 @@
         $("agg-query").value = drill.dataset.aggDrill.slice(idx + 1);
         loadAggregates(false);
       }
+    };
+
+    // === Avisos do Portugal 2030 e do PRR ===
+    const callSources = {
+      pt2030: { nome: "Portugal 2030", lista: "https://portugal2030.pt/avisos/" },
+      prr: { nome: "PRR", lista: "https://recuperarportugal.gov.pt/candidaturas-prr/" }
+    };
+    const officialCalls = source => `<a class="link-btn" href="${callSources[source].lista}" target="_blank" rel="noopener noreferrer">lista oficial do ${callSources[source].nome}</a>`;
+    const callEdition = (source, day) => callSources[source].nome + (day ? " com dados de " + date(day) : "");
+    const plural = (n, one, many) => `${intNum(n)} ${n === 1 ? one : many}`;
+    const prrName = "Nos avisos do PRR, a designação é a do investimento. A fonte não publica o nome do aviso.";
+
+    function callsTable(calls, common) {
+      return table(
+        ["Aviso", "Designação", "Operações", "Fundo aprovado", "Mediana", "Pago", ...(common ? ["Entidades em comum"] : [])],
+        calls.map((c, i) => [
+          state.live || demo?.avisos?.[c.codigo]
+            ? `<button type="button" class="link-btn mono" data-open-call="${esc(c.codigo)}">${esc(c.codigo)}</button>`
+            : `<code>${esc(c.codigo)}</code>`,
+          esc(c.designacao || "—"),
+          intNum(c.total_operacoes),
+          `<span title="${esc(eur(c.fundo_aprovado))}">${compactEur(c.fundo_aprovado)}</span>`,
+          compactEur(c.fundo_mediano),
+          percent(c.pago_pct),
+          ...(common ? [intNum(common[i])] : [])
+        ]),
+        [2, 3, 4, 5, 6], { nowrap: [0], wrap: [1], cardFull: [1] }
+      );
+    }
+
+    function callsView(found, text) {
+      if (!found.total) {
+        return `<p class="empty">Nenhum aviso com operações aprovadas corresponde a «${esc(text)}». ` +
+          (state.live
+            ? `Pode ainda não haver aprovações. Confirma na ${officialCalls("pt2030")} ou na ${officialCalls("prr")}.`
+            : "A demonstração contém apenas alguns avisos. Liga a API local para pesquisar todos.") + "</p>";
+      }
+      const hidden = found.total - found.avisos.length;
+      return callsTable(found.avisos) +
+        (hidden ? `<p class="note">E mais ${plural(hidden, "aviso", "avisos")}. Aumenta o limite ou acrescenta termos à pesquisa.</p>` : "") +
+        (found.avisos.some(c => c.fonte === "prr") ? `<p class="omitted-note">${prrName}</p>` : "");
+    }
+
+    function callView(c, back) {
+      const prr = c.fonte === "prr";
+      const fund = c.fundo_por_operacao;
+      const grade = c.nota;
+      const cards = [{
+        label: "Operações aprovadas", value: intNum(c.total_operacoes),
+        sub: c.total_entidades
+          ? `${plural(c.total_entidades, "entidade", "entidades")}, ${intNum(c.entidades_pt2020)} já com fundos do Portugal 2020` : ""
+      }, {
+        label: "Fundo aprovado", value: compactEur(c.fundo_aprovado), title: eur(c.fundo_aprovado),
+        sub: c.custo_elegivel_aprovado == null ? "" : `${percent(c.cofinanciamento_pct)} de ${compactEur(c.custo_elegivel_aprovado)} de custo elegível`
+      }];
+      if (fund) {
+        cards.push({
+          label: "Fundo por operação · mediana", value: compactEur(fund.mediana), title: eur(fund.mediana),
+          sub: fund.operacoes < 4 ? `de ${compactEur(fund.minimo)} a ${compactEur(fund.maximo)}`
+            : `metade entre ${compactEur(fund.q1)} e ${compactEur(fund.q3)}`
+        });
+      }
+      cards.push(grade ? {
+        label: "Nota das aprovadas · mediana", value: decimal2.format(grade.mediana),
+        sub: `de ${decimal2.format(grade.minimo)} a ${decimal2.format(grade.maximo)}` +
+          (grade.operacoes < c.total_operacoes ? ` · em ${plural(grade.operacoes, "operação", "operações")}` : "")
+      } : { label: "Nota das aprovadas", value: "—", sub: "Não publicada" });
+
+      const top = 10;
+      let out = (back ? '<button type="button" class="link-btn note" data-call-list>← Lista de avisos</button>' : "") +
+        `<div class="meta" style="margin-top:12px"><code>${esc(c.codigo)}</code>${tag(callSources[c.fonte].nome)}</div>` +
+        `<h2 id="call-name" tabindex="-1" style="margin:4px 0 20px">${esc(c.designacao || c.codigo)}</h2>` +
+        kpiGrid(cards) +
+        execBar("Executado sobre o fundo aprovado", c.fundo_executado, c.fundo_aprovado) +
+        execBar("Pago sobre o fundo aprovado", c.fundo_pago, c.fundo_aprovado);
+      if (c.operacoes_sem_entidade) {
+        out += `<p class="callout">${c.operacoes_sem_entidade === 1
+          ? "Uma operação não tem entidade identificada na fonte. Conta para os totais, mas fica fora da lista."
+          : `${intNum(c.operacoes_sem_entidade)} operações não têm entidade identificada na fonte. Contam para os totais, mas ficam fora da lista.`}</p>`;
+      }
+      if (c.atividades.length) {
+        const rows = c.atividades.slice(0, top);
+        out += `<h3>${prr ? "Operações por atividade da entidade (CAE)" : "Atividade das operações (CAE)"}</h3>` + table(
+          ["CAE", "Atividade", "Operações", "Parte"],
+          rows.map(a => [`<code>${esc(a.cae_divisao)}</code>`, esc(a.designacao), intNum(a.operacoes),
+            barCell(percent(a.operacoes_pct), a.operacoes_pct, rows[0].operacoes_pct)]),
+          [2, 3], { nowrap: [0], wrap: [1], cardFull: [1] }
+        );
+        if (c.atividades.length > top) out += `<p class="note">E mais ${plural(c.atividades.length - top, "atividade", "atividades")}.</p>`;
+      }
+      if (c.entidades.length) {
+        const hidden = c.total_entidades - c.entidades.length;
+        const open = (e, text, cls = "") => state.live || demo?.profiles?.[e.nif]
+          ? `<button type="button" class="link-btn${cls}" data-open-nif="${esc(e.nif)}">${esc(text)}</button>`
+          : cls ? `<code>${esc(text)}</code>` : esc(text);
+        out += "<h3>Entidades com mais fundo aprovado</h3>" + table(
+          ["NIF", "Entidade", "Operações", "Fundo aprovado"],
+          c.entidades.map(e => [open(e, e.nif, " mono"), open(e, e.nome), intNum(e.operacoes),
+            barCell(eur(e.fundo_aprovado), e.fundo_aprovado, c.entidades[0].fundo_aprovado)]),
+          [2, 3], { nowrap: [0], wrap: [1], cardFull: [1] }
+        );
+        if (hidden > 0) out += `<p class="note">E mais ${plural(hidden, "entidade", "entidades")}.${state.live ? " Aumenta o limite para ver mais." : ""}</p>`;
+      }
+      if (c.avisos_relacionados.length) {
+        const rows = c.avisos_relacionados.slice(0, top);
+        out += `<h3>${prr ? "Outros avisos do mesmo investimento" : "Outros avisos com a mesma designação"}</h3>` +
+          callsTable(rows.map(r => r.aviso), rows.map(r => r.entidades_comuns));
+        if (c.avisos_relacionados.length > top) out += `<p class="note">E mais ${plural(c.avisos_relacionados.length - top, "aviso", "avisos")}.</p>`;
+      }
+      return out + `<p class="omitted-note">A fonte só inclui operações aprovadas. A nota mais baixa não é a nota de corte. ` +
+        `${prr ? prrName + " " : ""}Consulta os avisos abertos e as regras na ${officialCalls(c.fonte)}.</p>`;
+    }
+
+    function demoCalls(text) {
+      const words = normalize(text).split(/\s+/).filter(Boolean);
+      const avisos = Object.values(demo?.avisos || {})
+        .filter(c => {
+          const own = normalize([callSources[c.fonte].nome, c.codigo, c.designacao].join(" "));
+          return words.every(word => own.includes(word));
+        })
+        .map(c => ({ ...c, fundo_mediano: c.fundo_por_operacao?.mediana }));
+      const day = source => avisos.find(c => c.fonte === source)?.edicao;
+      return { edicoes: { pt2030: day("pt2030"), prr: day("prr") }, total: avisos.length, avisos };
+    }
+
+    /** Com um código abre o aviso. Sem ele, pesquisa o texto do formulário. */
+    async function loadCalls(code) {
+      state.callReq?.abort();
+      const controller = new AbortController();
+      state.callReq = controller;
+      const timer = setTimeout(() => controller.abort("timeout"), 15000);
+      const text = $("call-query").value.trim();
+      const limit = Math.max(1, Math.min(200, Number($("call-limit").value) || 20));
+      const back = !!code;
+      const fetchCalls = path => get("funding-calls" + path, controller.signal);
+      $("call-error").hidden = true;
+      $("call-meta").textContent = "";
+      $("call-body").innerHTML = empty("A consultar os avisos…");
+      try {
+        if (!code) {
+          const params = new URLSearchParams({ limit });
+          if (text) params.set("q", text);
+          const found = state.live ? await fetchCalls("?" + params) : demoCalls(text);
+          if (controller !== state.callReq) return;
+          if (text && found.total === 1) {
+            code = found.avisos[0].codigo;
+          } else {
+            const editions = Object.keys(callSources)
+              .filter(source => found.avisos.some(c => c.fonte === source))
+              .map(source => callEdition(source, found.edicoes[source]));
+            $("call-meta").textContent = found.total
+              ? [plural(found.total, "aviso com operações aprovadas", "avisos com operações aprovadas"), ...editions].join(" · ") +
+                (state.live ? "" : " · Modo demonstração")
+              : "";
+            $("call-body").innerHTML = callsView(found, text);
+            return;
+          }
+        }
+        const call = state.live ? await fetchCalls(`/${encodeURIComponent(code)}?limit=${limit}`) : demo.avisos[code];
+        if (controller !== state.callReq) return;
+        const [program, ...others] = call.programas;
+        $("call-meta").textContent = [
+          program && program + (others.length ? ` e mais ${plural(others.length, "programa", "programas")}` : ""),
+          callEdition(call.fonte, call.edicao)
+        ].filter(Boolean).join(" · ");
+        $("call-body").innerHTML = callView(call, back);
+        // Quem abre um aviso a meio da página volta ao início do retrato.
+        if (back) {
+          $("call-name").focus({ preventScroll: true });
+          if ($("view-calls").getBoundingClientRect().top < 0) $("view-calls").scrollIntoView();
+        }
+      } catch (e) {
+        if (controller !== state.callReq) return;
+        const old = !code && e.status === 404;
+        $("call-body").innerHTML = "";
+        $("call-error").textContent = controller.signal.aborted || e instanceof TypeError || e instanceof SyntaxError
+          ? "Não foi possível contactar a API local. Confirma que o comando nifrs serve está em execução."
+          : old ? "O nifrs em execução é anterior a esta vista. Instala a versão mais recente para consultar os avisos." : e.message;
+        $("call-error").hidden = false;
+      } finally {
+        clearTimeout(timer);
+        if (controller === state.callReq) state.callReq = null;
+      }
+    }
+    $("call-run").onclick = () => loadCalls();
+    $("call-recent").onclick = () => { $("call-query").value = ""; loadCalls(); };
+    for (const id of ["call-query", "call-limit"]) {
+      $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); loadCalls(); } });
+    }
+    $("call-body").onclick = event => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      if (button.dataset.openNif) openEntityFromAnalytics(button.dataset.openNif);
+      else if (button.dataset.openCall) loadCalls(button.dataset.openCall);
+      else if (button.hasAttribute("data-call-list")) loadCalls();
     };
 
     // O painel não usa o armazenamento do navegador nem as listas de favoritos.

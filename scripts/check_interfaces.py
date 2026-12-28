@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -64,6 +65,8 @@ def check_errors(command, base, opener):
             (entity + "%FF", 400), ("/api/v1/search", 400), ("/api/v1/search?q=porto&pme=x", 400),
             ("/api/v1/rankings?ano=x", 400), ("/api/v1/sectors/62010/ine/x", 400), ("/api/v1/sectors/x", 400),
             ("/api/v1/compare?nifs=506811913", 400), (entity + "506811913/market?cpv=x", 400),
+            ("/api/v1/funding-calls?q=---", 400), ("/api/v1/funding-calls/xpto", 400),
+            ("/api/v1/funding-calls/XPTO-2000-1", 404),
             *[(entity + MISSING + suffix, 404) for suffix in ("", "/analytics", "/indicators", "/market", "/report")]]:
         try:
             opener.open(base + path, timeout=60)
@@ -104,6 +107,7 @@ def check_outputs(command, get, nif):
         ("sector", ["--top", "20"], "sector_summary", {"top": 20}, "/api/v1/sectors"),
         ("region <SEDE>", ["Lisboa"], "region_summary", {"sede": "Lisboa"}, "/api/v1/regions/Lisboa"),
         ("region", ["--top", "20"], "region_summary", {"top": 20}, "/api/v1/regions"),
+        ("aviso", [], "funding_call", {}, "/api/v1/funding-calls"),
     ]
     tools = call_tools(command, [(tool, args) for _, _, tool, args, _ in cases])
     for (name, args, tool, _, path), answer in zip(cases, tools):
@@ -145,9 +149,18 @@ def check_market(command, get, nif, reports, cpv="452"):
     print("OK · Concentração e comparação concordam com a análise")
 
 
-def check_calls(command, db):
-    """O retrato de um aviso coincide com a base e não revela nomes de projetos."""
-    run = lambda *args: json.loads(subprocess.check_output([*command, "aviso", *args, "--json"]))
+def check_calls(command, db, get):
+    """O retrato de um aviso coincide com a base, é igual nas três interfaces e não revela projetos."""
+    route = "/api/v1/funding-calls"
+
+    def run(text, limit=10, path=None):
+        """Resposta da CLI, depois de confirmar que o MCP e a API devolvem o mesmo."""
+        answer = json.loads(subprocess.check_output([*command, "aviso", text, "--limit", str(limit), "--json"]))
+        assert call_tools(command, [("funding_call", {"aviso": text, "limit": limit})]) == [answer], text
+        if path:
+            assert get(f"{route}{path}{urllib.parse.quote(text, safe='')}{'&' if '?' in path else '?'}limit={limit}") == answer
+        return answer
+
     with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         pt2030 = conn.execute(
             "SELECT aviso_codigo,COUNT(*),SUM(fundo_aprovado) FROM pt2030_operacoes "
@@ -170,7 +183,7 @@ def check_calls(command, db):
         samples = [(*s[:4], {n for n, in conn.execute(s[4], [s[1]]) if n and len(n) > 20},
                     conn.execute(s[5], [s[1]]).fetchone()[0]) for s in samples]
     for source, code, count, fund, names, entities in samples:
-        call = run(code.lower(), "--limit", "3")
+        call = run(code.lower(), 3, "/")
         check_contract(SPEC, SPEC["x-cli"]["aviso <CÓDIGO>"], call, "aviso")
         assert (call["fonte"], call["codigo"], call["total_operacoes"], call["total_entidades"]) == (
             source, code, count, entities)
@@ -184,15 +197,18 @@ def check_calls(command, db):
             for r in call["avisos_relacionados"]]
         text = json.dumps(rest, ensure_ascii=False)
         assert not any(name in text for name in names), "O retrato revela o nome de um projeto"
-        found = run(code.rsplit("-" if source == "pt2030" else "/", 1)[0], "--limit", "1000")
+        found = run(code.rsplit("-" if source == "pt2030" else "/", 1)[0], 200, "?q=")
         check_contract(SPEC, SPEC["x-cli"]["aviso <TEXTO>"], found, "aviso")
-        assert found["total"] == len(found["avisos"])
-        same = next(a for a in found["avisos"] if a["codigo"] == code)
+        assert min(found["total"], 200) == len(found["avisos"])
+        # Um código completo encontra só o seu aviso.
+        [same] = get(f"{route}?q={urllib.parse.quote(code)}")["avisos"]
+        assert same["codigo"] == code and (found["total"] > 200 or same in found["avisos"])
         assert all(call[key] == value for key, value in same.items() if key != "fundo_mediano")
         assert same["fundo_mediano"] == call["fundo_por_operacao"]["mediana"]
         print(f"OK · Aviso {code} com {count} operações")
     for missing in ("XPTO-2000-1", "99/C99-i99/2000")[:len(samples)]:
         assert run(missing) == {"found": False, "aviso": missing}
+    return samples[-1][1]
 
 
 def check(binary, db, previous=None, web=False):
@@ -210,7 +226,6 @@ def check(binary, db, previous=None, web=False):
     assert diagnosis["ok"] and diagnosis["total_entities"] == status["total_entities"]
     assert diagnosis.get("indicator_coverage", []) == status.get("indicator_coverage", [])
 
-    check_calls(command, db)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with serve(command) as base:
         def get(path):
@@ -223,6 +238,7 @@ def check(binary, db, previous=None, web=False):
         assert get(entity + "/indicators") == report
         check_market(command, get, nif, market)
         check_outputs(command, get, nif)
+        call = check_calls(command, db, get)
         check_errors(command, base, opener)
         if status.get("indicator_coverage"):
             with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
@@ -245,6 +261,7 @@ def check(binary, db, previous=None, web=False):
             if path.endswith(("/vies", "/ine-cae", "/ine/{revisao}")):
                 continue
             url = path.replace("{nif}", nif).replace("{cae}", "62").replace("{sede}", "Lisboa")
+            url = url.replace("{codigo}", urllib.parse.quote(call, safe=""))
             url += {"search": "?q=Porto", "compare": f"?nifs={nif},500391670"}.get(
                 meta["get"]["operationId"], "")
             if path.endswith("/report"):
@@ -259,7 +276,8 @@ def check(binary, db, previous=None, web=False):
             assert val, url
             print(f"OK · {path}")
         if web:
-            subprocess.run(["node", Path(__file__).with_name("check_network_web.cjs"), base], check=True, timeout=120)
+            for script in ("check_network_web.cjs", "check_calls_web.cjs"):
+                subprocess.run(["node", Path(__file__).with_name(script), base], check=True, timeout=120)
     print("OK · CLI, HTTP e MCP concordam. Histórico privado isolado.")
 
 

@@ -2,6 +2,16 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## Por publicar
+
+Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir.
+
+- O [histórico dos avisos](docs/avisos.md) do Portugal 2030 e do PRR chega à interface Web, no separador **Avisos**. Podes pesquisar, abrir um aviso e passar às entidades apoiadas. Na ficha de cada entidade, os projetos têm uma ligação para o aviso em que foram aprovados.
+- Os mesmos dados estão na API, em `/api/v1/funding-calls`, e na ferramenta MCP `funding_call`.
+- `nifrs aviso` sem argumentos lista os avisos mais recentes.
+- Nas respostas sobre uma entidade, `aviso_codigo` indica o aviso de cada operação do Portugal 2030 e de cada projeto do PRR.
+- Ao ligar ou desligar a API local, as vistas de rankings, comparação e setores passam a atualizar os dados que mostram.
+
 ## [0.18.0] — 2026-12-28
 
 Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir.

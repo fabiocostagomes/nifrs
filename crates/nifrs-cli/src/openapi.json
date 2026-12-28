@@ -9,6 +9,32 @@
           "type": "integer"
         }
       },
+      "avisoPath": {
+        "description": "Código do aviso. Nos códigos do PRR, codifica cada barra como %2F.",
+        "examples": {
+          "prr": {
+            "value": "01/C05-i14.01/2025"
+          },
+          "pt2030": {
+            "value": "MPr-2024-2"
+          }
+        },
+        "in": "path",
+        "name": "codigo",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "avisoTexto": {
+        "description": "Código de um aviso ou termos a procurar na fonte, no código e na designação. Sem este parâmetro, a resposta traz os avisos mais recentes.",
+        "in": "query",
+        "name": "q",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
       "cae": {
         "in": "query",
         "name": "cae",
@@ -3239,6 +3265,23 @@
       "FundingCall": {
         "$ref": "#/components/schemas/Aviso"
       },
+      "FundingCallNotFound": {
+        "description": "Aviso sem operações aprovadas, na CLI e no MCP. A API devolve 404.",
+        "properties": {
+          "aviso": {
+            "type": "string"
+          },
+          "found": {
+            "const": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "aviso",
+          "found"
+        ],
+        "type": "object"
+      },
       "FundingCalls": {
         "$ref": "#/components/schemas/PesquisaAvisos"
       },
@@ -4106,6 +4149,10 @@
       },
       "PrrProjectItem": {
         "properties": {
+          "aviso_codigo": {
+            "description": "Aviso em que o projeto foi aprovado. Falta nos contratos diretos.",
+            "type": "string"
+          },
           "cd_investimento": {
             "type": [
               "string",
@@ -4366,6 +4413,10 @@
       },
       "Pt2030Operation": {
         "properties": {
+          "aviso_codigo": {
+            "description": "Aviso em que a operação foi aprovada.",
+            "type": "string"
+          },
           "aviso_designacao": {
             "type": "string"
           },
@@ -5743,6 +5794,64 @@
         "summary": "Validação de IVA no VIES pela rede"
       }
     },
+    "/api/v1/funding-calls": {
+      "get": {
+        "operationId": "fundingCalls",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/avisoTexto"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundingCalls"
+                }
+              }
+            },
+            "description": "Avisos do Portugal 2030 e do PRR com operações aprovadas"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Avisos do Portugal 2030 e do PRR com operações aprovadas"
+      }
+    },
+    "/api/v1/funding-calls/{codigo}": {
+      "get": {
+        "operationId": "fundingCall",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/avisoPath"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundingCall"
+                }
+              }
+            },
+            "description": "Operações aprovadas num aviso"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Operações aprovadas num aviso"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "openapi",
@@ -6061,6 +6170,7 @@
   "x-cli": {
     "<NIF>": "Entity",
     "analyze": "Analytics",
+    "aviso": "FundingCalls",
     "aviso <CÓDIGO>": "FundingCall",
     "aviso <TEXTO>": "FundingCalls",
     "batch": "Batch",
@@ -6106,6 +6216,11 @@
     "entity_market": [
       "Market",
       "NotFound"
+    ],
+    "funding_call": [
+      "FundingCall",
+      "FundingCalls",
+      "FundingCallNotFound"
     ],
     "lookup_ine_cae": [
       "Ine"

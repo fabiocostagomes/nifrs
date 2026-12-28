@@ -24,7 +24,8 @@ const WEB_FONT_LATIN_EXT: &[u8] =
 use nifrs_core::error::NifrsError;
 use nifrs_core::nif::{NifParseOutcome, parse_collective_nif};
 use nifrs_core::query::{
-    Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter, normalizar_cpv,
+    Database, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter, normalizar_aviso,
+    normalizar_cpv,
 };
 use nifrs_core::report::{ReportFormat, render_database_report};
 use nifrs_core::vies::{ViesCheckResult, ViesStatus, check_pt_vat};
@@ -188,6 +189,14 @@ enum CacheKey {
         sede: String,
         top: usize,
     },
+    FundingCalls {
+        text: Option<String>,
+        limit: usize,
+    },
+    FundingCall {
+        code: String,
+        limit: usize,
+    },
     Rankings {
         source: &'static str,
         ano: Option<i64>,
@@ -238,7 +247,7 @@ impl Drop for InflightCleanup {
 }
 
 /// Cache em memória para respostas JSON agregadas e perfis (`status`, `entities`, `analytics`,
-/// `sectors`, `regions`, `rankings`), com *singleflight* sem perda de notificações (`watch`),
+/// `sectors`, `regions`, `funding-calls`, `rankings`), com *singleflight* sem perda de notificações (`watch`),
 /// partilha de resultado/erro para pedidos concorrentes idênticos e invalidação automática quando
 /// o ficheiro SQLite muda ou expira o TTL.
 struct ResponseCache {
@@ -401,6 +410,12 @@ struct SearchQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct FundingCallsQuery {
+    q: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
 struct CompareQuery {
     nifs: Option<String>,
 }
@@ -534,6 +549,8 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/sectors/{cae}", get(sector_summary))
         .route("/api/v1/regions", get(list_regions))
         .route("/api/v1/regions/{sede}", get(region_summary))
+        .route("/api/v1/funding-calls", get(funding_calls))
+        .route("/api/v1/funding-calls/{codigo}", get(funding_call))
         .route("/api/v1/search", get(search_entities))
         .route("/api/v1/rankings", get(rankings))
         .route("/api/v1/compare", get(compare_entities))
@@ -698,6 +715,8 @@ async fn index() -> impl IntoResponse {
             "/api/v1/sectors/{cae}?top=15",
             "/api/v1/regions?limit=20",
             "/api/v1/regions/{sede}?top=15",
+            "/api/v1/funding-calls?q={termo}&limit=10",
+            "/api/v1/funding-calls/{codigo}?limit=10",
             "/api/v1/search?q={termo}&limit=20",
             "/api/v1/rankings?fonte=bf&ano=2025&limit=20",
             "/api/v1/compare?nifs={nif1},{nif2}"
@@ -1153,6 +1172,53 @@ async fn entity_vies(
     }
 
     Ok(Json(res))
+}
+
+async fn funding_calls(
+    State(state): State<AppState>,
+    Query(q): Query<FundingCallsQuery>,
+) -> Result<Response, ApiError> {
+    let text = q.q.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+    if let Some(text) = &text
+        && !text.contains(char::is_alphanumeric)
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Indica em 'q' o código de um aviso ou parte da designação.",
+        ));
+    }
+    let limit = q.limit.unwrap_or(10).clamp(1, 200);
+    let key = CacheKey::FundingCalls {
+        text: text.clone(),
+        limit,
+    };
+    cached_json_query(&state, key, false, move |db| {
+        db.pesquisar_avisos(text.as_deref(), limit)
+    })
+    .await
+}
+
+/// As barras dos códigos do PRR chegam codificadas como `%2F`.
+async fn funding_call(
+    State(state): State<AppState>,
+    AxumPath(raw): AxumPath<String>,
+    Query(q): Query<LookupQuery>,
+) -> Result<Response, ApiError> {
+    let Some(code) = normalizar_aviso(&raw) else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "Código de aviso inválido '{raw}'. Exemplos: MPr-2024-2 ou 01%2FC05-i14.01%2F2025"
+            ),
+        ));
+    };
+    let limit = q.limit.unwrap_or(10).clamp(1, 200);
+    let key = CacheKey::FundingCall {
+        code: code.clone(),
+        limit,
+    };
+    let missing = format!("Sem operações aprovadas no aviso {}", raw.trim());
+    cached_optional_json_query(&state, key, missing, move |db| db.aviso(&code, limit)).await
 }
 
 async fn search_entities(
