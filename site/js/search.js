@@ -363,7 +363,7 @@ $("results").onclick = event => {
 };
 
 document.addEventListener("keydown", event => {
-  if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+  if (document.body.inert || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
   if (event.key === "Escape") {
     if (!$("actions-menu").hidden) {
       actionsMenu(false);

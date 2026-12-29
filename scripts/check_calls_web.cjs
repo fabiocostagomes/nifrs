@@ -137,7 +137,24 @@ async function main(base) {
 
     // A página pública usa apenas os avisos incluídos.
     await page.route("http://127.0.0.1:8080/**", route => route.abort());
-    await page.goto(pathToFileURL(path.join(__dirname, "../site/index.html")).href);
+    // Simular uma ligação lenta entre a instalação dos atalhos e a carga das vistas.
+    let resume;
+    const paused = new Promise(resolve => { resume = resolve; });
+    await page.route("**/js/sectors.js", async route => {
+      await paused;
+      await route.continue();
+    });
+    await page.goto(pathToFileURL(path.join(__dirname, "../site/index.html")).href, { waitUntil: "commit" });
+    await page.waitForFunction(() => !!document.getElementById("mode-calls")?.onclick);
+    assert.equal(await page.evaluate(() => typeof loadAggregates), "undefined");
+    await page.keyboard.press("2");
+    assert.equal(await page.evaluate(() => state.tab), 0);
+    for (const id of ["mode-aggregates", "mode-calls"]) {
+      await page.locator("#" + id).click({ force: true, noWaitAfter: true });
+      assert.equal(await page.getAttribute("#mode-entities", "aria-selected"), "true");
+    }
+    resume();
+    await page.waitForLoadState();
     await page.click("#mode-calls");
     await rows.first().waitFor();
     const total = await page.evaluate(() => Object.keys(window.NIFRS_DEMO.avisos).length);

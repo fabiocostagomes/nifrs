@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Os controlos dependem de vários scripts carregados em sequência. -->
+  <script>document.body.inert = true;</script>
   <header>
     <div class="wrap header-inner">
       <div class="header-left">
@@ -373,6 +375,7 @@
       setMode(false, demo?.status);
       connect();
     } else loadDemo();
+    document.body.inert = false;
   </script>
 </body>
 </html>
