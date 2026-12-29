@@ -23,6 +23,10 @@ async function check({ base, token, count, editing }) {
       return text;
     };
     await page.goto(base + "/ui");
+    // A CLI incorpora os estilos e o código da interface. Só os dados de
+    // demonstração têm uma rota JavaScript própria.
+    const assets = requests.filter(r => ["script", "stylesheet"].includes(r.resourceType()));
+    assert.deepEqual(assets.map(r => new URL(r.url()).pathname), ["/demo-data.js"]);
     assert.ok(await panel.isHidden());
     assert.ok(!requests.some(r => r.url().includes("/local/watch")));
     // Cobrir a abertura direta e a navegação no mesmo separador.
