@@ -689,6 +689,84 @@ fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    fn create_test_db(path: &Path) {
+        let conn = rusqlite::Connection::open(path).unwrap();
+        nifrs_core::schema::init_schema(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO entidades (nif, kind, nome_principal)
+                 VALUES ('506811913', 'pessoa_coletiva', 'Teste');
+             INSERT INTO fontes_sync VALUES ('startup','','','','','','2026-01-01',NULL,1,1,0,0,'');
+             INSERT INTO pt2030_operacoes (codigo_operacao, aviso_codigo, fundo_aprovado)
+                 VALUES ('1', 'MPr-2024-2', 100);",
+        )
+        .unwrap();
+        nifrs_core::schema::finalize_canonical_and_fts(&conn).unwrap();
+    }
+
+    #[test]
+    fn listed_tools_match_the_contract_and_handle_calls() {
+        let dir = std::env::temp_dir().join(format!("nifrs-mcp-{}", getrandom::u64().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("test.sqlite");
+        create_test_db(&path);
+        let db = Database::open_readonly(&path).unwrap();
+
+        let spec: Value = serde_json::from_str(include_str!("openapi.json")).unwrap();
+        let mut expected: BTreeSet<_> = spec["x-mcp"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        // O relatório é a única ferramenta que devolve texto em vez de JSON.
+        assert!(expected.insert("generate_entity_report"));
+        let list = handle_request(&db, json!(1), "tools/list", &json!({}));
+        for tool in list["result"]["tools"].as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            assert!(
+                expected.remove(name),
+                "Ferramenta inesperada ou repetida: {name}"
+            );
+            let args = match name {
+                "lookup_nif"
+                | "analyze_entity"
+                | "entity_indicators"
+                | "entity_market"
+                | "generate_entity_report" => json!({"nif": "506811913"}),
+                "compare_entities" => json!({"nifs": ["506811913", "500391670"]}),
+                "search_entities" => json!({"query": "Teste"}),
+                "top_entities" => json!({"fonte": "base"}),
+                _ => json!({}),
+            };
+            let params = json!({"name": name, "arguments": args});
+            let reply = handle_request(&db, json!(2), "tools/call", &params);
+            let result = &reply["result"];
+            let text = result["content"][0]["text"].as_str().unwrap();
+            // Sem argumentos, as ferramentas externas validam o pedido antes de usar a rede.
+            let missing = match name {
+                "convert_ine_cae" => Some("cae"),
+                "lookup_ine_cae" | "validate_vat_vies" => Some("nif"),
+                _ => None,
+            };
+            assert_eq!(result["isError"], missing.is_some(), "{name}: {text}");
+            if let Some(field) = missing {
+                let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+                assert!(
+                    words.any(|word| word.eq_ignore_ascii_case(field)),
+                    "{name}: {text}"
+                );
+            } else if name == "generate_entity_report" {
+                assert!(text.contains("506811913"));
+            } else {
+                serde_json::from_str::<Value>(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
+        }
+        assert!(expected.is_empty(), "Ferramentas em falta: {expected:?}");
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn rejects_invalid_mcp_filter_types() {

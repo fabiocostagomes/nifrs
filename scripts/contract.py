@@ -123,7 +123,8 @@ def breaking(old, new):
                        if p.get("required") and not a.get(key, {}).get("required")]
             for key in a.keys() & b.keys():
                 x, y = a[key]["schema"], b[key]["schema"]
-                if x.get("type") != y.get("type") or set(x.get("enum", [])) - set(y.get("enum", x.get("enum", []))):
+                narrows_enum = "enum" in y and ("enum" not in x or not set(x["enum"]).issubset(y["enum"]))
+                if x.get("type") != y.get("type") or narrows_enum:
                     errors.append(f"{path} restringiu o parâmetro {key[1]}")
             content = after["responses"]["200"]["content"]
             for kind, body in before["responses"]["200"]["content"].items():
