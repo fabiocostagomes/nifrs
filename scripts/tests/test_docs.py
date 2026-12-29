@@ -15,15 +15,24 @@ BLOB = "https://github.com/fabiocostagomes/nifrs/blob/main/"
 def markdown_lines(path, errors):
     """Ignora blocos de código e verifica cada exemplo Bash isoladamente."""
     lines = enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+    list_indents = [0]
     for number, line in lines:
+        if line.strip():
+            spaces = len(line) - len(line.lstrip(" "))
+            while list_indents[-1] > spaces:
+                list_indents.pop()
+            item = re.match(r" *(?:[-+*]|\d+[.)]) +", line)
+            if item:
+                list_indents.append(item.end())
         fence = re.match(r"^( *)(`{3,}|~{3,})\s*(\S*)", line)
-        if not fence:
+        base = list_indents[-1]
+        if not fence or len(fence[1]) > base + 3:
             yield number, line
             continue
 
         indent, marker, language = fence.groups()
         # Uma cerca mais recuada pode ser texto literal dentro de um heredoc.
-        closing = re.compile(rf" {{0,{max(3, len(indent))}}}{marker}+\s*")
+        closing = re.compile(rf"{' ' * base} {{0,3}}{marker}+\s*")
         body = []
         for _, code in lines:
             if closing.fullmatch(code):
@@ -41,6 +50,25 @@ def markdown_lines(path, errors):
                 errors.append(f"{path}:{number}: Bash: {result.stderr.strip()}")
 
 
+def destinations(line):
+    """Separa os destinos Markdown dos títulos opcionais e dos delimitadores."""
+    yield from re.findall(r"""(?:href|src)=["']([^"']+)["']""", line)
+    for start in re.finditer(r"\]\(\s*", line):
+        target = line[start.end():]
+        if target.startswith("<"):
+            yield target[1:].partition(">")[0]
+            continue
+        depth = 0
+        for i, char in enumerate(target):
+            if char.isspace() or (char == ")" and depth == 0):
+                yield target[:i]
+                break
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+
+
 def check_docs(root):
     root = root.resolve()
     errors = []
@@ -51,7 +79,8 @@ def check_docs(root):
         for number, line in markdown_lines(path, errors):
             title = re.match(r"^ {0,3}#{1,6}\s+(.+)", line)
             if title:
-                slug = re.sub(r"[^\w -]", "", title[1].strip().lower()).replace(" ", "-")
+                label = re.sub(r"\s+#+\s*$", "", title[1])
+                slug = re.sub(r"[^\w -]", "", label.strip().lower()).replace(" ", "-")
                 anchor = slug
                 index = 1
                 while anchor in anchors:
@@ -59,7 +88,7 @@ def check_docs(root):
                     index += 1
                 anchors.add(anchor)
             prose = re.sub(r"`[^`]*`", "", line)
-            for url in re.findall(r"""(?:\]\(|(?:href|src)=["'])([^\s)"']+)""", prose):
+            for url in destinations(prose):
                 links.append((path, number, url))
 
     for path, number, url in links:
@@ -80,6 +109,29 @@ class DocumentationTests(unittest.TestCase):
     def test_repository(self):
         errors = check_docs(ROOT)
         self.assertFalse(errors, "\n".join(errors))
+
+    def test_markdown_destinations_and_closing_hashes(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "guia (v1).md").touch()
+            (root / "guia(v2).md").touch()
+            (root / "README.md").write_text(
+                "# Exemplo ##  \n[secção](#exemplo)\n"
+                "[guia](<guia (v1).md>) e [versão](guia(v2).md)\n"
+                "[erro](falta(v3).md)\n", encoding="utf-8",
+            )
+            errors = check_docs(root)
+            self.assertEqual([e.split(": ")[-1] for e in errors], ["falta(v3).md"])
+
+    def test_fence_indent_relative_to_list_item(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "README.md").write_text(
+                "- Exemplo\n\n  ```bash\n  echo ok\n     ```\n"
+                "  1. Outro\n\n     ~~~bash\n     echo ok\n        ~~~\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(check_docs(root), [])
 
     def test_paths_and_headings(self):
         with tempfile.TemporaryDirectory() as work:

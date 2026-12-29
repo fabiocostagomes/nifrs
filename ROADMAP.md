@@ -11,7 +11,7 @@ Antes de cada publicação, [verificar a compatibilidade da CLI, da API e do MCP
 
 ## Próximas validações
 
-- [ ] Confirmar nos [registos dos temporizadores](docs/automacao.md#temporizadores) de **3 de janeiro de 2027** a primeira execução automática com as novas verificações nas duas variantes. Procurar `base verificada` ou, se só restar a [cópia comprimida](docs/automacao.md#espaço-em-disco), `pacote verificado`. Em caso de falha, seguir o [guia de recuperação](docs/automacao.md#validações-e-recuperação).
+- [ ] Confirmar nos [registos dos temporizadores](docs/automacao.md#temporizadores) de **3 de janeiro de 2027** a primeira execução automática com as novas verificações nas duas variantes. Procurar `base verificada` ou, se só restar a [cópia comprimida](docs/automacao.md#espaço-em-disco), `pacote verificado`. Confirmar também que ambos os serviços terminaram com sucesso. Em caso de falha, seguir o [guia de recuperação](docs/automacao.md#validações-e-recuperação).
 - [ ] Confirmar as condições de reutilização e o acesso repetível ao [SIOE da DGAEP](docs/dgaep.md) antes de o integrar.
 - [ ] Manter os indicadores de [pagamentos da DGAL](docs/reutilizacao.md#dgal) e de [produtores da APA](docs/reutilizacao.md#apa) em consulta local até esclarecer as restrições de reutilização.
 

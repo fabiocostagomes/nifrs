@@ -59,6 +59,18 @@ class ContractTests(unittest.TestCase):
         self.next["components"]["parameters"]["fonte"]["schema"]["enum"] = ["prr", "base"]
         self.assertEqual(breaking(self.spec, self.next), ["/api/v1/search restringiu o parâmetro fonte"])
 
+    def test_boolean_http_parameter_domain(self):
+        schema = self.next["components"]["parameters"]["pme"]["schema"]
+        schema["enum"] = [True, False]
+        self.assertEqual(breaking(self.spec, self.next), [])
+        for values in ([True], [False], [0, 1]):
+            with self.subTest(values=values):
+                schema["enum"] = values
+                self.assertEqual(breaking(self.spec, self.next), [
+                    "/api/v1/rankings restringiu o parâmetro pme",
+                    "/api/v1/search restringiu o parâmetro pme",
+                ])
+
     def test_flags_shrinking_http_parameter_enum(self):
         self.next["components"]["parameters"]["format"]["schema"]["enum"].remove("html")
         self.assertEqual(breaking(self.spec, self.next),
