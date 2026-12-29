@@ -13,8 +13,6 @@ use crate::ingest::BuildReport;
 use crate::query::*;
 use crate::vies::ViesCheckResult;
 
-const SPEC: &str = "../nifrs-cli/src/openapi.json";
-
 fn schemas() -> Map<String, Value> {
     fn root<T: JsonSchema>(g: &mut SchemaGenerator) -> Schema {
         g.subschema_for::<T>()
@@ -105,11 +103,14 @@ fn omit_nulls(schema: &mut Value) {
 
 #[test]
 fn openapi_matches_serialized_types() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(SPEC);
-    // O pacote publicado no crates.io não inclui a especificação da CLI.
-    let Ok(text) = fs::read_to_string(&path) else {
+    let cli = Path::new(env!("CARGO_MANIFEST_DIR")).join("../nifrs-cli");
+    // O pacote nifrs-core publicado no crates.io não inclui a CLI.
+    if !cli.try_exists().unwrap() {
         return;
-    };
+    }
+    let path = cli.join("src/openapi.json");
+    let text = fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("Falha ao ler {}: {e}", path.display()));
     let mut spec: Value = serde_json::from_str(&text).unwrap();
     let current = spec["components"]["schemas"].as_object_mut().unwrap();
     let mut next = schemas();

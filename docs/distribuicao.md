@@ -13,7 +13,12 @@ cargo publish --locked --workspace --dry-run
 Os pacotes [`nifrs-core`](https://crates.io/crates/nifrs-core) e [`nifrs-cli`](https://crates.io/crates/nifrs-cli) estão no crates.io desde a v0.19.0. Ao enviar uma tag, o [workflow da versão](../.github/workflows/release.yml) compila os binários e verifica os dois pacotes a partir do mesmo commit. Se tudo passar, publica primeiro no GitHub e depois no crates.io. Confirma depois a instalação numa pasta temporária.
 
 ```bash
-cargo install nifrs-cli --locked --root <pasta-temporária>
+(
+  pasta="$(mktemp -d)" || exit 1
+  trap 'rm -rf -- "$pasta"' EXIT
+  cargo install nifrs-cli --locked --root "$pasta" &&
+    "$pasta/bin/nifrs" --version
+)
 ```
 
 A [publicação](https://doc.rust-lang.org/cargo/reference/publishing.html) é definitiva. Uma versão pode ser retirada das novas instalações com `cargo yank`, mas não pode ser apagada nem substituída.

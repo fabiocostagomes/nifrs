@@ -24,20 +24,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Verificar formatação
-        run: cargo fmt --all -- --check
+      - name: Verificar formatação, contrato público e testes Python
+        run: ./scripts/check-fast.sh
 
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Testes unitários
-        run: cargo test --workspace
-
-      - name: Comparar o contrato público com a versão anterior
-        run: python3 -B scripts/contract.py
-
-      - name: Validar automação dos snapshots e comparação de desempenho
-        run: PYTHONPATH=scripts python3 -B -m unittest discover -s scripts/tests -v
+        run: cargo test --locked --workspace
 
       - name: Simular atualizações e falhas de transferência em loopback
         run: |

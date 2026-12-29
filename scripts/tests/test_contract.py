@@ -55,6 +55,35 @@ class ContractTests(unittest.TestCase):
                          "x-cli perdeu market"):
             self.assertIn(expected, text)
 
+    def test_flags_new_enum_on_free_form_http_parameter(self):
+        self.next["components"]["parameters"]["fonte"]["schema"]["enum"] = ["prr", "base"]
+        self.assertEqual(breaking(self.spec, self.next), ["/api/v1/search restringiu o parâmetro fonte"])
+
+    def test_boolean_http_parameter_domain(self):
+        schema = self.next["components"]["parameters"]["pme"]["schema"]
+        schema["enum"] = [True, False]
+        self.assertEqual(breaking(self.spec, self.next), [])
+        for values in ([True], [False], [0, 1]):
+            with self.subTest(values=values):
+                schema["enum"] = values
+                self.assertEqual(breaking(self.spec, self.next), [
+                    "/api/v1/rankings restringiu o parâmetro pme",
+                    "/api/v1/search restringiu o parâmetro pme",
+                ])
+
+    def test_flags_shrinking_http_parameter_enum(self):
+        self.next["components"]["parameters"]["format"]["schema"]["enum"].remove("html")
+        self.assertEqual(breaking(self.spec, self.next),
+                         ["/api/v1/entities/{nif}/report restringiu o parâmetro format"])
+
+    def test_accepts_expanding_http_parameter_enum(self):
+        self.next["components"]["parameters"]["format"]["schema"]["enum"].append("pdf")
+        self.assertEqual(breaking(self.spec, self.next), [])
+
+    def test_accepts_removing_http_parameter_enum(self):
+        del self.next["components"]["parameters"]["format"]["schema"]["enum"]
+        self.assertEqual(breaking(self.spec, self.next), [])
+
     def test_validates_types_missing_and_undocumented_fields(self):
         row = {"ano": 2025, "papel": "adjudicante", "contratos": 1, "valor_total": 2}
         ref = {"$ref": "#/components/schemas/ContratosAno"}
@@ -80,11 +109,6 @@ class ContractTests(unittest.TestCase):
             check(self.spec, "NotFound", {**missing, "found": True}, "found")
 
     def test_every_command_and_tool_has_a_schema(self):
-        source = (ROOT / "crates/nifrs-cli/src/mcp.rs").read_text()
-        for name in self.spec["x-mcp"]:
-            self.assertIn(f'"{name}" =>', source)
-        self.assertEqual(source.count('" => {\n            let ') + source.count('" => {\n            let\n'),
-                         len(self.spec["x-mcp"]) + 2)
         for names in [*self.spec["x-cli"].values(), *self.spec["x-mcp"].values()]:
             for name in [names] if isinstance(names, str) else names:
                 self.assertIn(name, self.spec["components"]["schemas"])

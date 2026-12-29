@@ -106,6 +106,16 @@ def parameters(spec, operation):
     return {(p["in"], p["name"]): p for p in items}
 
 
+def narrows_enum(before, after):
+    if "enum" not in after:
+        return False
+    if before.get("type") == "boolean":
+        # Em JSON, os números 0 e 1 não substituem false e true.
+        allowed = {v for v in after["enum"] if isinstance(v, bool)}
+        return not allowed.issuperset(before.get("enum", [False, True]))
+    return "enum" not in before or not set(before["enum"]).issubset(after["enum"])
+
+
 def breaking(old, new):
     errors = []
     for path, item in old["paths"].items():
@@ -123,7 +133,7 @@ def breaking(old, new):
                        if p.get("required") and not a.get(key, {}).get("required")]
             for key in a.keys() & b.keys():
                 x, y = a[key]["schema"], b[key]["schema"]
-                if x.get("type") != y.get("type") or set(x.get("enum", [])) - set(y.get("enum", x.get("enum", []))):
+                if x.get("type") != y.get("type") or narrows_enum(x, y):
                     errors.append(f"{path} restringiu o parâmetro {key[1]}")
             content = after["responses"]["200"]["content"]
             for kind, body in before["responses"]["200"]["content"].items():

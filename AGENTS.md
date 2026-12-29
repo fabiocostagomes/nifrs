@@ -1,5 +1,11 @@
 # Instruções para agentes
 
+## Validação local
+
+- Corre `./scripts/check-fast.sh` para verificar a formatação, o contrato público e os testes Python sem compilar Rust. A comparação do contrato precisa das tags Git e do histórico da última versão.
+- Para testar uma área em Rust, mantém o workspace e filtra pelo nome, por exemplo `cargo test --locked --workspace query::tests`. Alternar entre pacotes pode recompilar dependências.
+- Antes de abrir um PR, corre também `cargo clippy --locked --workspace --all-targets -- -D warnings` e `cargo test --locked --workspace`.
+
 ## Revisão de código com CodeRabbit
 
 O repositório [fabiocostagomes/nifrs](https://github.com/fabiocostagomes/nifrs) usa o CodeRabbit para rever pull requests.

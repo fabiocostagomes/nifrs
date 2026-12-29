@@ -9,11 +9,9 @@ if [[ ! -x "$previous" || "$previous" -ef "$next" || ! -s "$db" ]]; then
     echo "Indica PREVIOUS_NIFRS com o binário anterior separado e BENCH_DB com a base de referência." >&2
     exit 1
 fi
-cargo fmt --all -- --check
+./scripts/check-fast.sh
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
-python3 -B scripts/contract.py
-PYTHONPATH=scripts python3 -B -m unittest discover -s scripts/tests
 cargo build --locked --release --bin nifrs
 "$next" --db "$db" doctor --deep
 python3 -B scripts/check_update.py "$next" "$previous" "$@"
