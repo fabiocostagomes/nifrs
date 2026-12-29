@@ -167,8 +167,11 @@ Medianas locais de sete pedidos após um aquecimento, na mesma máquina e com um
 
 Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o executável instalado com o novo binário em sete repetições por consulta. O script simula uma atualização entre versões num servidor local descartável, incluindo erros de tamanho, SHA-256 e contagem de entidades. Valida ainda a formatação, Clippy, os testes, a integridade da base e a [compatibilidade das interfaces](compatibilidade.md). Guarda os dois relatórios em `target/benchmark-*` e termina com erro se houver regressões. Podes indicar `PREVIOUS_NIFRS`, `BENCH_DB` e `BENCH_RUNS`. Mantém as bases reais fora da CI pública.
 
-Podes passar caminhos de versões adicionais ao script. Cada executável cria uma base de teste isolada, atualizada pelo novo binário. O executável indicado por `PREVIOUS_NIFRS` serve de referência para os testes de desempenho. O teste `scripts/check_watch.py` verifica as alterações por NIF, os avisos simulados e a consulta privada em loopback. Aceita como segundo argumento um executável anterior com suporte a `watch` para ensaiar a migração. A CI também executa a opção `--web` com Chrome e Playwright. Para repetir o ensaio localmente, disponibiliza o módulo Node `playwright` e o Chrome e define `NIFRS_CHECK_WEB=1` ao executar `check-release.sh`. A CI usa duas bases sintéticas criadas com a compilação corrente e simula um erro temporário, uma interrupção a meio da transferência, um recurso inexistente e a falha persistente do servidor.
+Usa a última versão publicada em `PREVIOUS_NIFRS` para [comparar o desempenho](#comparar-versões) e verificar as interfaces. Passa os caminhos das versões mais antigas como argumentos de `check-release.sh` apenas para testar a atualização. Cada executável cria uma base de teste isolada que o novo binário atualiza.
 
 ```bash
-PREVIOUS_NIFRS=/caminho/0.13.1/nifrs ./scripts/check-release.sh /caminho/0.12.1/nifrs /caminho/0.11.1/nifrs
+PREVIOUS_NIFRS=/caminho/0.19.0/nifrs ./scripts/check-release.sh \
+  /caminho/0.13.1/nifrs /caminho/0.12.1/nifrs /caminho/0.11.1/nifrs
 ```
+
+O teste `scripts/check_watch.py` verifica as alterações por NIF, os avisos simulados e a consulta privada em loopback. Aceita como segundo argumento um executável anterior com suporte a `watch` para ensaiar a migração. A CI também executa a opção `--web` com Chrome e Playwright. Para repetir o ensaio localmente, disponibiliza o módulo Node `playwright` e o Chrome e define `NIFRS_CHECK_WEB=1` ao executar `check-release.sh`. A CI usa duas bases sintéticas criadas com a compilação corrente e simula um erro temporário, uma interrupção a meio da transferência, um recurso inexistente e a falha persistente do servidor.
