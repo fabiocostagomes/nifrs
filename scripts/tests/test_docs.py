@@ -16,17 +16,19 @@ def markdown_lines(path, errors):
     """Ignora blocos de código e verifica cada exemplo Bash isoladamente."""
     lines = enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
     for number, line in lines:
-        fence = re.match(r"^\s*(`{3,}|~{3,})\s*(\S*)", line)
+        fence = re.match(r"^( *)(`{3,}|~{3,})\s*(\S*)", line)
         if not fence:
             yield number, line
             continue
 
-        marker, language = fence.groups()
+        indent, marker, language = fence.groups()
+        # Uma cerca mais recuada pode ser texto literal dentro de um heredoc.
+        closing = re.compile(rf" {{0,{max(3, len(indent))}}}{marker}+\s*")
         body = []
         for _, code in lines:
-            if re.fullmatch(r"\s*" + marker + r"+\s*", code):
+            if closing.fullmatch(code):
                 break
-            body.append(code)
+            body.append(code.removeprefix(indent))
         else:
             errors.append(f"{path}:{number}: bloco de código por fechar")
 
@@ -106,7 +108,8 @@ class DocumentationTests(unittest.TestCase):
             (root / "README.md").write_text(
                 f'```bash\ntouch "{marker}"\n```\n'
                 "- Instalação\n  - Exemplo\n\n    ```bash\n    # [ignorar](ignorar.md)\n"
-                "    cargo install nifrs-cli --root <pasta-temporária>\n    ```\n",
+                "    cargo install nifrs-cli --root <pasta-temporária>\n    ```\n"
+                "```bash\ncat <<'EOF'\n    ```\n[ignorar](ignorar.md)\nEOF\n```\n",
                 encoding="utf-8",
             )
             errors = check_docs(root)
