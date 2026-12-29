@@ -760,7 +760,14 @@ mod tests {
             } else if name == "generate_entity_report" {
                 assert!(text.contains("506811913"));
             } else {
-                serde_json::from_str::<Value>(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let value: Value =
+                    serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+                match name {
+                    "lookup_nif" => assert_eq!(value["nome_principal"], "Teste"),
+                    "search_entities" => assert_eq!(value[0]["nif"], "506811913"),
+                    "funding_call" => assert_eq!(value["avisos"][0]["codigo"], "MPr-2024-2"),
+                    _ => {}
+                }
             }
         }
         assert!(expected.is_empty(), "Ferramentas em falta: {expected:?}");

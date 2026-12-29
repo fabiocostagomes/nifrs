@@ -16,7 +16,7 @@ def markdown_lines(path, errors):
     """Ignora blocos de código e verifica cada exemplo Bash isoladamente."""
     lines = enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
     for number, line in lines:
-        fence = re.match(r"^ {0,3}(`{3,}|~{3,})\s*(\S*)", line)
+        fence = re.match(r"^\s*(`{3,}|~{3,})\s*(\S*)", line)
         if not fence:
             yield number, line
             continue
@@ -24,7 +24,7 @@ def markdown_lines(path, errors):
         marker, language = fence.groups()
         body = []
         for _, code in lines:
-            if re.fullmatch(r" {0,3}" + marker + r"+\s*", code):
+            if re.fullmatch(r"\s*" + marker + r"+\s*", code):
                 break
             body.append(code)
         else:
@@ -105,10 +105,11 @@ class DocumentationTests(unittest.TestCase):
             marker = root / "executado"
             (root / "README.md").write_text(
                 f'```bash\ntouch "{marker}"\n```\n'
-                "```bash\ncargo install nifrs-cli --root <pasta-temporária>\n```\n",
+                "- Instalação\n  - Exemplo\n\n    ```bash\n    # [ignorar](ignorar.md)\n"
+                "    cargo install nifrs-cli --root <pasta-temporária>\n    ```\n",
                 encoding="utf-8",
             )
             errors = check_docs(root)
             self.assertFalse(marker.exists())
             self.assertEqual(len(errors), 1)
-            self.assertIn("README.md:4: Bash", errors[0])
+            self.assertIn("README.md:7: Bash", errors[0])
