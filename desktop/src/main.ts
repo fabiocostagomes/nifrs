@@ -1,3 +1,4 @@
+import { membersCsv, availableMetrics } from './cohort'
 import { isDeepStrictEqual } from 'node:util'
 import { changesCsv } from './change-history'
 import {
@@ -277,6 +278,18 @@ app.whenReady().then(() => {
   handle('call', (code) => db.call(code))
   handle('search', (...args) => db.search(...args))
   handle('profile', (nif) => db.profile(nif))
+  handle('group', (q) => db.group(q))
+  handle('exportGroup', async (q, filter, expected, edition) => {
+    const current = db
+    const [data, status] = await Promise.all([current.group(q), current.status()])
+    if (db !== current || edition !== data.built_at || edition !== status.built_at)
+      throw new Error('A edição da base mudou. Volta a abrir o grupo.')
+    return save(
+      membersCsv(data, filter, availableMetrics(status), expected),
+      'nifrs-entidades-do-grupo',
+      'csv',
+    )
+  })
   handle('catalog', (kind, text) => db.catalog(kind, text))
   handle('leaders', (source, options) => db.leaders(source, options))
   handle('doctor', () => db.doctor())

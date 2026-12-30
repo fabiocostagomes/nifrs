@@ -1,3 +1,4 @@
+import { groupArgs, type GroupQuery, type Cohort } from './cohort.ts'
 import { historyArgs, type ChangePage, type ChangeFilter } from './change-history.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -166,6 +167,7 @@ export function queries(binary: string, database?: string) {
         throw new Error('Escolhe entre duas e dez entidades distintas.')
       return read<Compared[]>('compare', ...ids.map(identifier))
     },
+    group: async (q: GroupQuery) => read<Cohort>(...groupArgs(q)),
     async catalog(kind: 'region' | 'sector', text: string) {
       if (kind !== 'region' && kind !== 'sector') throw new Error('Consulta inválida.')
       const q = term(text)

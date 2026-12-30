@@ -95,6 +95,17 @@ Procura `502286296` em **Entidades**. Em **Fundos**, seleciona `COMPETE2030-FEDE
 
 A tabela pesquisa por nome, NIF ou papel. **Exportar CSV** inclui os registos filtrados com os montantes individuais, sem replicar o apoio global em cada linha. No PRR um NIF pode ter vários papéis. No Portugal 2020 e MAR 2020 os valores por entidade são estimativas. Consulta o [guia de operações](operacoes.md) para interpretar esses valores e a cobertura dos beneficiários.
 
+### Entidades de um setor e de um concelho
+
+Em **Setores** ou **Concelhos**, escolhe uma divisão ou um município e abre **Explorar entidades**. Para entrar diretamente num cruzamento, escolhe um dos grupos no fim do retrato. Por exemplo, no Porto escolhe a divisão 62 e depois **Portugal 2030 · aprovado**. O mesmo resultado está disponível em **Setores → 62 → Explorar entidades**, selecionando Porto e a mesma fonte.
+
+A lista usa o concelho identificado na base e o prefixo CAE da entidade. O concelho da sede pode diferir do local de execução de um projeto. A CAE de uma operação também pode diferir da CAE da entidade. A cobertura indica quantas entidades têm cada um destes atributos locais. Em edições sem concelho normalizado a consulta usa a sede. A lista inicial inclui até 400 concelhos normalizados ou 200 sedes antigas.
+
+- Filtra por nome, NIF, estatuto PME ou startup. Escolhe uma fonte para ordenar por valor e consultar o número de registos de cada NIF. O PRR considera projetos distintos como beneficiário final e reúne todas as parcelas do mesmo NIF. O Portugal 2020 e MAR usam a quota estimada. No BASE, o mesmo contrato pode constar de várias fichas.
+- Uma entidade com registos pode não ter valor publicado. Uma soma parcial exclui parcelas sem valor. Zero é um valor conhecido. As contagens de indicadores tratam compras e fornecimentos do BASE em separado. Os totais de fontes diferentes não constituem uma medida única de financiamento.
+- Abre o nome para consultar a ficha ou usa **+** para comparar. **Carteira** guarda a seleção completa até 500 entidades. **CSV** cobre todas as páginas, com a precisão disponível e uma coluna de cobertura por indicador. Se escolheres uma fonte, o ficheiro inclui só os indicadores dessa fonte. Confere os nomes e NIFs antes de partilhar o ficheiro.
+- No terminal, `nifrs grupo --cae 62 --concelho Porto --json` devolve todos os membros da interseção e a cobertura da edição. Podes usar apenas um dos filtros. O nome é exato, sem distinguir acentos ou maiúsculas, e o prefixo é literal, incluindo zeros iniciais. A lista completa por município está disponível em `nifrs region --top 400`.
+
 ### Histórico de alterações
 
 Em **Acompanhar → Entidades**, usa **Ver alterações** na linha do NIF ou abre **Alterações** para consultar a lista inteira. Ao entrar e ao selecionar **Sincronizar**, a aplicação compara a edição local com a última observação. Esta ação não descarrega dados. A deteção usa a hora da observação, que pode ser posterior à data do ato publicado. Os filtros e a paginação consultam apenas o histórico guardado.

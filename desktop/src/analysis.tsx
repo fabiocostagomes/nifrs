@@ -1,3 +1,5 @@
+import { GroupMembers } from './group-members'
+import type { MemberFilter } from './cohort'
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react'
 import { count, matches, money, compact, includesSource } from './model'
@@ -255,9 +257,23 @@ export function Reference({ data }: { data: Benchmark }) {
   )
 }
 function Cohort({ data, code }: { data: Catalog; code: string }) {
-  const { visit } = useDesk()
+  const [detail, explore] = useState<Partial<MemberFilter> | null>(null)
   const t = data.totais
   if (!t.total_entidades) return <Notice>Sem entidades para esta pesquisa.</Notice>
+  const group = { cae: data.cae_prefixo ?? '', region: data.sede_canonica ?? '' }
+  const name =
+    group.region ||
+    ['CAE ' + (group.cae || code), data.designacao_divisao].filter(Boolean).join(' · ')
+  if (detail)
+    return (
+      <GroupMembers
+        query={group}
+        title={name}
+        countInSummary={t.total_entidades}
+        initial={detail}
+        back={() => explore(null)}
+      />
+    )
   const amounts: Record<string, number> = {
     'BASE · fornecedores': t.base_adjudicatario_eur,
     'BASE · compradores': t.base_adjudicante_eur,
@@ -270,7 +286,12 @@ function Cohort({ data, code }: { data: Catalog; code: string }) {
   }
   return (
     <div className="page-scroll">
-      <h2>{data.sede_canonica || [code, data.designacao_divisao].filter(Boolean).join(' · ')}</h2>
+      <div className="row spread group-title">
+        <h2>{name}</h2>
+        <button className="control" onClick={() => explore({})}>
+          Explorar entidades <ArrowRight size={14} />
+        </button>
+      </div>
       <p className="muted">
         {count(t.total_entidades)} entidades na base · {count(t.entidades_pme)} PME ·{' '}
         {count(t.entidades_startup)} startups · Cobertura parcial da sede e da CAE
@@ -342,9 +363,16 @@ function Cohort({ data, code }: { data: Catalog; code: string }) {
         </tbody>
       </table>
       <h3>{data.top_caes ? 'Setores' : 'Sedes'} com mais entidades</h3>
+      <p className="muted">
+        Escolhe uma linha para consultar apenas as entidades comuns aos dois grupos.
+      </p>
       <div className="source-menu">
         {(data.top_caes || data.top_sedes || []).map((r) => (
-          <button key={r.chave} onClick={() => visit(data.top_caes ? 'sector' : 'region', r.chave)}>
+          <button
+            key={r.chave}
+            title={'Ver entidades em ' + r.chave}
+            onClick={() => explore(data.top_caes ? { cae: r.chave } : { region: r.chave })}
+          >
             {r.designacao || r.chave}
             <span>
               {count(r.contagem)} <ArrowRight size={13} />
@@ -413,13 +441,14 @@ export function Directory({ kind, initial = '' }: { kind: Kind; initial?: string
       {!data.value ? (
         <Notice error={data.error} />
       ) : !Array.isArray(data.value) ? (
-        <Cohort data={data.value} code={key} />
+        <Cohort key={key} data={data.value} code={key} />
       ) : (
         <div className="page-scroll" key={query}>
           <p className="muted">
             {sector
               ? 'Divisões com CAE na base. Para consultar uma atividade específica, introduz um código de dois a cinco algarismos.'
-              : 'Até 200 concelhos com mais entidades. Para outros, escreve o nome completo e seleciona «Consultar».'}
+              : count(data.value.length) +
+                ' concelhos ou sedes nesta lista. Para procurar na base inteira, indica o nome completo.'}
           </p>
           {!list?.length ? (
             <Notice>

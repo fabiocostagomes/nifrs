@@ -1,0 +1,74 @@
+.group-title h2,
+.group-heading h2 {
+  margin: 0;
+}
+.group-title {
+  margin-bottom: 5px;
+}
+.group-title button,
+.group-heading button {
+  flex-shrink: 0;
+}
+.group-heading {
+  padding: 12px var(--gutter) 0;
+  gap: 20px;
+}
+.group-heading h2 {
+  font-size: 15px;
+}
+.group-filters .search {
+  min-width: 190px;
+  width: clamp(200px, 24vw, 310px);
+}
+.group-filters .control {
+  min-width: 0;
+  max-width: 295px;
+}
+.group-filters .control.short {
+  width: calc(6ch + 24px);
+}
+.group-filters .link {
+  margin-left: 7px;
+}
+.group-summary {
+  padding: 9px var(--gutter);
+  border-bottom: var(--line);
+}
+.group-summary p {
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+.group-grid.page-scroll {
+  padding-top: 0;
+}
+.group-grid table {
+  margin: 0;
+  font-size: 12.5px;
+}
+.group-grid td,
+.group-grid th {
+  padding: 8px;
+}
+.group-grid td:first-child {
+  min-width: 140px;
+}
+.group-grid td:nth-child(3) {
+  max-width: 180px;
+  overflow-wrap: anywhere;
+}
+.group-grid td .record-link {
+  overflow-wrap: anywhere;
+}
+.group-grid td:nth-child(4),
+.group-grid td:nth-child(2),
+.group-grid td.num {
+  white-space: nowrap;
+}
+.group-grid th.num:first-letter {
+  text-transform: uppercase;
+}
+.group-pages {
+  border-top: var(--line);
+  padding: 8px var(--gutter);
+  font-size: 12px;
+}

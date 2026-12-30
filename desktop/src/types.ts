@@ -1,3 +1,4 @@
+import type { GroupQuery, MemberFilter } from './cohort'
 import type { ChangeFilter, ChangeSummary } from './change-history'
 import type { CompletionFilter, CompletionState } from './completion'
 import type { NoticeEdit, NoticeRef, SavedNotice } from './saved'
@@ -337,6 +338,7 @@ export type Catalog = {
   }
   designacao_divisao?: string
   sede_canonica?: string
+  cae_prefixo?: string
   correspondencia?: string
   top_entidades: (Entity & Figures)[]
   top_sedes?: { chave: string; designacao: string; contagem: number }[]
@@ -665,6 +667,12 @@ export type Bridge = Omit<
   ): Promise<number | null>
   saveBook(edit: BookEdit): Promise<Book>
   removeBook(id: string, revision: string): Promise<boolean>
+  exportGroup(
+    query: GroupQuery,
+    filter: MemberFilter,
+    expected: string[],
+    edition: string | null,
+  ): Promise<boolean>
   exportChanges(filter: ChangeFilter, summary: ChangeSummary): Promise<boolean>
   exportPortfolio(rows: (string | null)[][]): Promise<boolean>
   exportBrief(data: Brief): Promise<boolean>

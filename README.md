@@ -216,6 +216,10 @@ nifrs sector
 nifrs sector 62 --top 10
 nifrs region
 nifrs region Lisboa --top 10
+nifrs region --top 400
+
+# Todas as entidades da interseção, com indicadores por fonte
+nifrs grupo --cae 62 --concelho Porto --json
 
 # Pesquisa full-text por nome (tolerante a acentos) e/ou filtros estruturados
 nifrs search "agua fastio"

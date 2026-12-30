@@ -40,6 +40,9 @@ const api: Bridge = {
   open: (page) => ipcRenderer.invoke('open', page),
   leaders: (source, filters) => ipcRenderer.invoke('leaders', source, filters),
   compare: (ids) => ipcRenderer.invoke('compare', ids),
+  group: (q) => ipcRenderer.invoke('group', q),
+  exportGroup: (q, filter, ids, edition) =>
+    ipcRenderer.invoke('exportGroup', q, filter, ids, edition),
   catalog: (kind, text) => ipcRenderer.invoke('catalog', kind, text),
   market: (nif, cpv) => ipcRenderer.invoke('market', nif, cpv),
   indicators: (nif) => ipcRenderer.invoke('indicators', nif),
