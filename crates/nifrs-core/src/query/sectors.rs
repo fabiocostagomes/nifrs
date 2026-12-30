@@ -323,12 +323,15 @@ impl Database {
                 GROUP BY c.nif
             ),
             pt20_t AS (
-                SELECT c.nif,
-                       SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0) AS v
-                FROM cohort c
-                CROSS JOIN pt2020_beneficiarios b ON b.nif = c.nif
-                LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-                GROUP BY c.nif
+                SELECT b.nif, COALESCE(SUM(o.apoio_aprovado * b.percentagem / 100.0), 0.0) AS v
+                FROM (
+                    SELECT c.nif,p.codigo_operacao,
+                           CASE WHEN count(p.percentagem)=count(*) THEN sum(p.percentagem) END AS percentagem
+                    FROM cohort c CROSS JOIN pt2020_beneficiarios p ON p.nif=c.nif
+                    GROUP BY c.nif,p.codigo_operacao
+                ) b
+                LEFT JOIN pt2020_operacoes o USING(codigo_operacao)
+                GROUP BY b.nif
             ),
             fts_t AS ({eu_fts_cte}),
             bf_t AS ({bf_cte}),

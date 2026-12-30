@@ -163,6 +163,18 @@ try {
   assert.equal(await readFile(csv, 'utf8'), saved)
   await button('Voltar', dialog).click()
   await nav('Entidades')
+  await search.fill('510265600')
+  await main.locator('tbody .record-link').first().click()
+  await button('Fundos', info).click()
+  const coverage = info.getByText(
+    'Estimativas em 105/105 operações para o aprovado e 104/105 para o executado.',
+  )
+  await coverage.scrollIntoViewIfNeeded()
+  const earlier = info.getByRole('table', { name: 'Participações no Portugal 2020 e MAR 2020' })
+  await earlier.getByText('Parte estimada').waitFor()
+  assert.ok((await earlier.locator('tbody tr').count()) > 0)
+  await shot('profile-quota')
+  await button('Fechar', dialog).click()
   await search.fill('502286296')
   await main.locator('tbody .record-link').first().click()
   await button('Fundos', info).click()

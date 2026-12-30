@@ -51,3 +51,16 @@ class TestBatchAudit(unittest.TestCase):
         queries = {fields.split()[0]: sql for fields, sql in SOURCES}
         self.assertEqual(db.execute(queries["prr_projetos_count"]).fetchall(), [("A", 1, 100)])
         self.assertEqual(db.execute(queries["base_mod_count"]).fetchall(), [("A", 5, 30)])
+
+    def test_incomplete_percentages_and_amounts(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE pt2020_beneficiarios(nif,codigo_operacao,percentagem);
+            INSERT INTO pt2020_beneficiarios VALUES
+              ('A','X',NULL),('A','X',15),('A','Y',10),('A','Y',30),('A','Z',50),('B','X',0);
+            CREATE TABLE pt2020_operacoes(codigo_operacao,apoio_aprovado);
+            INSERT INTO pt2020_operacoes VALUES ('X',3000),('Y',400),('Z',NULL);
+        """)
+        sql = next(q for fields, q in SOURCES if fields.startswith("pt2020_"))
+        self.assertEqual(db.execute(sql).fetchall(), [("A", 3, 160, 2), ("B", 1, 0, 0)])

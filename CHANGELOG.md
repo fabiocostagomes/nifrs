@@ -4,6 +4,7 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- [Quotas do Portugal 2020](docs/operacoes.md#quotas-e-montantes-em-falta-no-quadro-2020) com cobertura do aprovado e do executado em separado. Uma participação incompleta deixa de receber o total da operação. Linhas do mesmo NIF numa operação contam uma vez nas fichas, rankings, setores e comparações.
 - [Financiamento das carteiras](docs/desktop.md#financiamento-da-carteira) por entidade e por projeto. As operações em comum contam uma vez e os montantes representam as participações do grupo escolhido. No MAR 2020 a edição da participação corresponde à publicação das operações.
 
 - As aprovações mostram a cobertura das atividades, com acesso às operações de cada divisão CAE. A API e o MCP reutilizam os totais da mesma edição nas consultas sucessivas de avisos.

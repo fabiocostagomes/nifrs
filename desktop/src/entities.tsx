@@ -444,6 +444,13 @@ function ComparisonGrid({ ids }: { ids: string[] }) {
                         <span title={'Registos · ' + count(value[i].summary![records])}>
                           {money(n)}
                         </span>
+                        {field === 'pt2020_quota_estimada_eur' &&
+                          !!value[i].summary?.pt2020_sem_estimativa_count && (
+                            <small>
+                              Sem estimativa em {value[i].summary?.pt2020_sem_estimativa_count} de{' '}
+                              {value[i].summary?.pt2020_operacoes_count}
+                            </small>
+                          )}
                         <meter
                           min={0}
                           max={max}

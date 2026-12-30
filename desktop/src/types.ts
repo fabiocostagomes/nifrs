@@ -206,12 +206,17 @@ export type Funds = Entity & {
   }
   pt2020: {
     total_operacoes: number
+    operacoes_sem_percentagem?: number
+    operacoes_sem_aprovado_estimado?: number
+    operacoes_sem_executado_estimado?: number
     apoio_aprovado_proporcional_estimado: number
+    apoio_executado_proporcional_estimado: number
     operacoes: {
       codigo_operacao: string
       designacao: string | null
       programa_fonte: string | null
       operacao_apoio_aprovado: number | null
+      percentagem: number | null
       estado: string | null
     }[]
   }
@@ -282,7 +287,9 @@ export type Counts = {
 export type Compared = {
   nif: string
   found: boolean
-  summary?: Entity & Figures & Counts & { pme: boolean | null; lei?: string }
+  summary?: Entity &
+    Figures &
+    Counts & { pme: boolean | null; lei?: string; pt2020_sem_estimativa_count?: number }
 }
 export type CatalogRow = {
   total_entidades: number

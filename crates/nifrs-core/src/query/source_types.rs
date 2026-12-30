@@ -337,9 +337,63 @@ pub struct Pt2030Operation {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Pt2020Summary {
     pub total_operacoes: u64,
+    /// Operações sem percentagem completa para o NIF. Contam para o total
+    /// de operações e ficam fora das somas proporcionais.
+    #[serde(default)]
+    pub operacoes_sem_percentagem: u64,
+    /// Faltam a quota completa ou o montante aprovado da operação.
+    #[serde(default)]
+    pub operacoes_sem_aprovado_estimado: u64,
+    /// Faltam a quota completa ou o montante executado da operação.
+    #[serde(default)]
+    pub operacoes_sem_executado_estimado: u64,
     pub apoio_aprovado_proporcional_estimado: f64,
     pub apoio_executado_proporcional_estimado: f64,
     pub operacoes: Vec<Pt2020Operation>,
+}
+
+impl Pt2020Summary {
+    /// Só os montantes com percentagem conhecida contribuem para a estimativa.
+    pub fn aprovado_estimado(&self) -> Option<f64> {
+        (self.total_operacoes > self.operacoes_sem_aprovado_estimado)
+            .then_some(self.apoio_aprovado_proporcional_estimado)
+    }
+    pub fn executado_estimado(&self) -> Option<f64> {
+        (self.total_operacoes > self.operacoes_sem_executado_estimado)
+            .then_some(self.apoio_executado_proporcional_estimado)
+    }
+
+    /// Evita dividir montantes que cobrem conjuntos diferentes de operações.
+    pub fn cobertura_completa(&self) -> bool {
+        self.operacoes_sem_aprovado_estimado == 0 && self.operacoes_sem_executado_estimado == 0
+    }
+
+    pub fn nota_cobertura(&self) -> Option<String> {
+        if self.cobertura_completa() {
+            return None;
+        }
+        let total = self.total_operacoes;
+        let mut nota = format!(
+            "Estimativas em {}/{} operações para o aprovado e {}/{} para o executado",
+            total.saturating_sub(self.operacoes_sem_aprovado_estimado),
+            total,
+            total.saturating_sub(self.operacoes_sem_executado_estimado),
+            total
+        );
+        if self.operacoes_sem_percentagem > 0 {
+            nota.push_str(&format!(
+                " · Sem percentagem em {} de {} operações",
+                self.operacoes_sem_percentagem, total
+            ));
+        }
+        Some(nota)
+    }
+}
+
+impl Pt2020Operation {
+    pub fn aprovado_estimado(&self) -> Option<f64> {
+        Some(self.operacao_apoio_aprovado? * self.percentagem? / 100.)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

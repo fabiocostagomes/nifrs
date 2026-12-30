@@ -3,7 +3,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::{clean, exec_bar_line, section_header};
-use crate::format::{fmt_eur, fmt_int, fmt_pct};
+use crate::format::{fmt_eur, fmt_int, fmt_opt_eur, fmt_pct};
 
 pub(super) fn build_prr_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     let mut lines = vec![section_header(
@@ -152,8 +152,11 @@ pub(super) fn build_pt2030_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     lines.push(Line::from(""));
 
     for op in &p.pt2030.operacoes {
-        let perc = op.percentagem.unwrap_or(100.0);
-        let is_consortium = perc < 99.9;
+        let perc = op
+            .percentagem
+            .map(fmt_pct)
+            .unwrap_or_else(|| "quota desconhecida".to_owned());
+        let is_consortium = op.percentagem.is_some_and(|p| p < 99.9);
         let mut head = vec![
             Span::styled(
                 format!("▸ {} ", op.codigo_operacao),
@@ -162,11 +165,7 @@ pub(super) fn build_pt2030_lines(p: &EntityProfile) -> Vec<Line<'_>> {
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!(
-                    "[{} · {}] ",
-                    op.papel.as_deref().unwrap_or("-"),
-                    fmt_pct(perc)
-                ),
+                format!("[{} · {}] ", op.papel.as_deref().unwrap_or("-"), perc),
                 Style::default().fg(if is_consortium {
                     Color::LightMagenta
                 } else {
@@ -224,10 +223,12 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     lines.push(Line::from(format!(
         "Operações: {} | Apoio aprovado (quota estimada): {} | Executado: {}",
         fmt_int(p.pt2020.total_operacoes),
-        fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado),
-        fmt_eur(p.pt2020.apoio_executado_proporcional_estimado),
+        fmt_opt_eur(p.pt2020.aprovado_estimado()),
+        fmt_opt_eur(p.pt2020.executado_estimado()),
     )));
-    if let Some(bar) = exec_bar_line(
+    if let Some(nota) = p.pt2020.nota_cobertura() {
+        lines.push(Line::from(nota));
+    } else if let Some(bar) = exec_bar_line(
         "Execução estimada",
         p.pt2020.apoio_executado_proporcional_estimado,
         p.pt2020.apoio_aprovado_proporcional_estimado,
@@ -235,10 +236,12 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
         lines.push(bar);
     }
     lines.push(Line::from(""));
-
     for op in &p.pt2020.operacoes {
-        let perc = op.percentagem.unwrap_or(100.0);
-        let is_consortium = perc < 99.9;
+        let perc = op
+            .percentagem
+            .map(fmt_pct)
+            .unwrap_or_else(|| "quota desconhecida".to_owned());
+        let is_consortium = op.percentagem.is_some_and(|p| p < 99.9);
         let mut head = vec![
             Span::styled(
                 format!("▸ [{}] {} ", op.programa_fonte, op.codigo_operacao),
@@ -249,7 +252,7 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
             Span::styled(
                 format!(
                     "({}{}) ",
-                    fmt_pct(perc),
+                    perc,
                     if op.principal.unwrap_or(false) {
                         " · Principal"
                     } else {
@@ -282,9 +285,10 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
             .map(|g| format!(" | {}", clean(g)))
             .unwrap_or_default();
         lines.push(Line::from(format!(
-            "    Apoio operação: {} (executado: {}) | {} | {} [{}]{}",
-            fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
-            fmt_eur(op.operacao_apoio_executado.unwrap_or(0.0)),
+            "    Parte estimada: {} | Apoio operação: {} (executado: {}) | {} | {} [{}]{}",
+            fmt_opt_eur(op.aprovado_estimado()),
+            fmt_opt_eur(op.operacao_apoio_aprovado),
+            fmt_opt_eur(op.operacao_apoio_executado),
             op.fundo_sigla.as_deref().unwrap_or("-"),
             clean(op.programa_operacional.as_deref().unwrap_or("-")),
             op.estado.as_deref().unwrap_or("-"),

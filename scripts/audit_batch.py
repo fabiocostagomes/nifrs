@@ -26,11 +26,14 @@ SOURCES = [
     ("pt2030_operacoes_count pt2030_fundo_aprovado_eur", """
         SELECT nif, count(DISTINCT codigo_operacao), sum(fundo_aprovado)
         FROM pt2030_entidades GROUP BY nif ORDER BY nif"""),
-    ("pt2020_operacoes_count pt2020_quota_estimada_eur", """
-        SELECT b.nif, count(DISTINCT b.codigo_operacao),
-               sum(o.apoio_aprovado * (coalesce(b.percentagem,100) / 100.0))
-        FROM pt2020_beneficiarios b LEFT JOIN pt2020_operacoes o USING(codigo_operacao)
-        GROUP BY b.nif ORDER BY b.nif"""),
+    ("pt2020_operacoes_count pt2020_quota_estimada_eur pt2020_sem_estimativa_count", """
+        SELECT nif,count(*),sum(parte),sum(parte IS NULL) FROM (
+            SELECT b.nif,b.codigo_operacao,
+                   CASE WHEN min(b.percentagem IS NOT NULL)
+                        THEN sum(o.apoio_aprovado * (b.percentagem / 100.0)) END AS parte
+            FROM pt2020_beneficiarios b LEFT JOIN pt2020_operacoes o USING(codigo_operacao)
+            GROUP BY b.nif,b.codigo_operacao
+        ) GROUP BY nif ORDER BY nif"""),
     ("eu_fts_registos_count eu_fts_contratado_eur eu_fts_consumido_eur", """
         SELECT nif, count(*), sum(coalesce(montante_contratado, montante_estimado)),
                sum(montante_consumido) FROM eu_fts_grants GROUP BY nif ORDER BY nif"""),

@@ -674,3 +674,97 @@ fn prr_counts_projects_once_and_adds_all_instalments_per_role() {
         assert_eq!(suppliers.entries[0].valor_principal, 190.0);
     }
 }
+
+#[test]
+fn incomplete_pt2020_shares_are_not_assigned_to_the_whole_consortium() {
+    let c = Connection::open_in_memory().unwrap();
+    init_schema(&c).unwrap();
+    c.execute_batch("
+      INSERT INTO entidades (nif,kind,nome_principal,cae) VALUES
+        ('501373357','pessoa_coletiva','ALFA SA','62010'),
+        ('504615947','pessoa_coletiva','BETA SA','62020');
+      INSERT INTO pt2020_operacoes (codigo_operacao,programa_fonte,apoio_aprovado,apoio_executado) VALUES
+        ('PT-1','PT2020',500,400),('PT-2','PT2020',10000,5000),('PT-3','PT2020',900,NULL);
+      INSERT INTO pt2020_beneficiarios(codigo_operacao,nif,principal,percentagem) VALUES
+        ('PT-1','501373357',1,10.25),('PT-1','501373357',1,9.75),
+        ('PT-2','501373357',1,12),('PT-2','501373357',1,NULL),
+        ('PT-2','504615947',0,NULL),('PT-3','501373357',0,0);
+    ").unwrap();
+    let db = Database::from_connection(c, ":memory:".into()).unwrap();
+    let ids = ["501373357".to_owned(), "504615947".to_owned()];
+    let first = db.load_pt2020(&ids[0], 1).unwrap();
+    assert_eq!(
+        (first.total_operacoes, first.operacoes_sem_percentagem),
+        (3, 1)
+    );
+    assert_eq!(
+        (first.aprovado_estimado(), first.executado_estimado()),
+        (Some(100.), Some(80.))
+    );
+    assert_eq!(
+        (
+            first.operacoes_sem_aprovado_estimado,
+            first.operacoes_sem_executado_estimado
+        ),
+        (1, 2)
+    );
+    assert!(!first.cobertura_completa());
+    assert_eq!(first.operacoes.len(), 1);
+    assert_eq!(first.operacoes[0].codigo_operacao, "PT-2");
+    assert_eq!(first.operacoes[0].percentagem, None);
+    let alpha = db.lookup_nif(&ids[0], 10).unwrap().unwrap();
+    let rows = &alpha.pt2020.operacoes;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1].aprovado_estimado(), Some(0.));
+    assert_eq!(rows[2].aprovado_estimado(), Some(100.));
+    let beta = db.load_pt2020(&ids[1], 0).unwrap();
+    assert_eq!(
+        (beta.aprovado_estimado(), beta.executado_estimado()),
+        (None, None)
+    );
+    assert_eq!(beta.total_operacoes, 1);
+    for f in [
+        crate::report::ReportFormat::Html,
+        crate::report::ReportFormat::Markdown,
+    ] {
+        let doc = crate::report::render_entity_report(&alpha, f);
+        assert!(doc.contains("Sem percentagem em 1 de 3 operações"));
+        assert!(doc.contains("Parte estimada"));
+    }
+    let batch = db.batch_summaries(&ids).unwrap();
+    let comparison = db.compare_nifs(&ids).unwrap();
+    for summary in [&batch[0].summary, &comparison[0].summary] {
+        let row = summary.as_ref().unwrap();
+        assert_eq!(
+            (
+                row.pt2020_operacoes_count,
+                row.pt2020_quota_estimada_eur,
+                row.pt2020_sem_estimativa_count
+            ),
+            (3, 100., 1)
+        );
+    }
+    let sector = db.sector_summary("62", 10).unwrap();
+    assert_eq!(sector.totais.pt2020_quota_estimada_eur, 100.);
+    for cae in [None, Some("620".into())] {
+        let ranks = db
+            .top_entities(&RankingFilter {
+                source: RankingSource::Pt2020,
+                ano: None,
+                imposto: None,
+                papel: None,
+                sede: None,
+                cae,
+                pme: None,
+                only_startup: false,
+                limit: 10,
+            })
+            .unwrap();
+        let top = &ranks.entries[0];
+        assert_eq!(top.nif, ids[0]);
+        assert_eq!(
+            (top.registos, top.valor_principal, top.valor_secundario),
+            (3, 100., Some(80.))
+        );
+    }
+}

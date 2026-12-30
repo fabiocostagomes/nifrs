@@ -180,7 +180,9 @@ pub fn print_profile(p: &EntityProfile) {
                 op.codigo_operacao,
                 nome,
                 op.papel.as_deref().unwrap_or("-"),
-                fmt_pct(op.percentagem.unwrap_or(100.0)),
+                op.percentagem
+                    .map(fmt_pct)
+                    .unwrap_or_else(|| "quota desconhecida".to_owned()),
                 cofin,
                 fmt_eur(op.entidade_fundo_aprovado.unwrap_or(0.0)),
                 fmt_eur(op.operacao_fundo_aprovado_total.unwrap_or(0.0)),
@@ -195,9 +197,12 @@ pub fn print_profile(p: &EntityProfile) {
         println!(
             "  Operações: {} | apoio aprovado (quota estimada): {} | executado: {}",
             fmt_int(p.pt2020.total_operacoes),
-            pal.green_bold(&fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado)),
-            fmt_eur(p.pt2020.apoio_executado_proporcional_estimado),
+            pal.green_bold(&fmt_opt_eur(p.pt2020.aprovado_estimado())),
+            fmt_opt_eur(p.pt2020.executado_estimado()),
         );
+        if let Some(nota) = p.pt2020.nota_cobertura() {
+            println!("  {nota}");
+        }
         for op in &p.pt2020.operacoes {
             let nome = truncate(op.designacao.as_deref().unwrap_or("-"), 60);
             let geo = op
@@ -207,13 +212,16 @@ pub fn print_profile(p: &EntityProfile) {
                 .map(|g| format!(" · {}", clean(g)))
                 .unwrap_or_default();
             println!(
-                "    - [{} | {}] {} ({}{}) | apoio operação: {} [{}]",
+                "    - [{} | {}] {} ({}{}) | apoio operação: {} | parte estimada: {} [{}]",
                 op.programa_fonte,
                 op.codigo_operacao,
                 nome,
-                fmt_pct(op.percentagem.unwrap_or(100.0)),
+                op.percentagem
+                    .map(fmt_pct)
+                    .unwrap_or_else(|| "quota desconhecida".to_owned()),
                 geo,
-                fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
+                fmt_opt_eur(op.operacao_apoio_aprovado),
+                fmt_opt_eur(op.aprovado_estimado()),
                 op.estado.as_deref().unwrap_or("-"),
             );
         }

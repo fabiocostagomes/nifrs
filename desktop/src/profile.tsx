@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowUpRight, Download, ChevronRight } from 'lucide-react'
-import { coverage, measured } from './coverage'
+import { coverage, estimatedShare, measured, support2020 } from './coverage'
 import { StoreMembers } from './book-editor'
 import { Follow, Pick } from './entities'
 import { Reference, Budgets } from './analysis'
@@ -32,6 +32,7 @@ function PreviousFunds({ p }: { p: ProfileData }) {
   const { open, db, visit } = useDesk()
   const a = p.pt2030,
     b = p.pt2020
+  const estimate = support2020(b)
   return (
     <>
       <div className="row spread funding-links">
@@ -118,18 +119,20 @@ function PreviousFunds({ p }: { p: ProfileData }) {
         <>
           <div className="stats">
             <Metric label="Operações">{count(b.total_operacoes)}</Metric>
-            <Metric label="Apoio proporcional estimado">
-              {money(b.apoio_aprovado_proporcional_estimado)}
-            </Metric>
+            <Metric label="Apoio proporcional estimado">{money(estimate.approved)}</Metric>
+            <Metric label="Executado estimado">{money(estimate.executed)}</Metric>
           </div>
+          {estimate.coverage && <p>{estimate.coverage}</p>}
           {b.operacoes.length < b.total_operacoes && (
             <p>Primeiras {b.operacoes.length} operações.</p>
           )}
-          <table>
+          <table aria-label="Participações no Portugal 2020 e MAR 2020">
             <thead>
               <tr>
                 <th>Operação</th>
                 <th className="num">Apoio à operação</th>
+                <th className="num">Quota</th>
+                <th className="num">Parte estimada</th>
               </tr>
             </thead>
             <tbody>
@@ -141,6 +144,14 @@ function PreviousFunds({ p }: { p: ProfileData }) {
                     <small>{op.estado}</small>
                   </td>
                   <td className="num">{money(op.operacao_apoio_aprovado)}</td>
+                  <td className="num">
+                    {op.percentagem == null
+                      ? '—'
+                      : op.percentagem.toLocaleString('pt-PT', { maximumFractionDigits: 4 }) + ' %'}
+                  </td>
+                  <td className="num">
+                    {money(estimatedShare(op.operacao_apoio_aprovado, op.percentagem))}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -226,9 +237,9 @@ function Summary({ p }: Props) {
     ...p.prr.totais_por_papel.map((r) => ['PRR · ' + r.papel, r.num_projetos, r.valor_contratado]),
     ['Portugal 2030 · aprovado', p.pt2030.total_operacoes, p.pt2030.entidade_fundo_aprovado_total],
     [
-      'Portugal 2020 · estimativa',
+      'PT / MAR 2020 · estimativa' + (support2020(p.pt2020).partial ? ' parcial' : ''),
       p.pt2020.total_operacoes,
-      p.pt2020.apoio_aprovado_proporcional_estimado,
+      support2020(p.pt2020).approved,
     ],
     ['Fundos UE · contratado', p.eu_fts.total_registos, p.eu_fts.montante_contratado_total],
     ['IGF · recebido', p.subvencoes.total_recebidas, p.subvencoes.valor_total_recebido],
@@ -346,7 +357,7 @@ function Summary({ p }: Props) {
           {values.length ? (
             <Sheet
               head={['Fonte', '#Registos', '#Montante']}
-              rows={values.map(([k, n, v]) => [k, count(n as number), money(v as number)])}
+              rows={values.map(([k, n, v]) => [k, count(n as number), money(v as number | null)])}
             />
           ) : (
             <p className="muted">Sem montantes identificados nesta edição.</p>

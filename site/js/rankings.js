@@ -88,6 +88,7 @@ function profileToCompact(p) {
     pt2030_operacoes_count: p.pt2030?.total_operacoes || 0,
     pt2030_fundo_aprovado_eur: p.pt2030?.entidade_fundo_aprovado_total || 0,
     pt2020_operacoes_count: p.pt2020?.total_operacoes || 0,
+    pt2020_sem_estimativa_count: p.pt2020?.operacoes_sem_aprovado_estimado ?? 0,
     pt2020_quota_estimada_eur: p.pt2020?.apoio_aprovado_proporcional_estimado || 0,
     eu_fts_registos_count: fts.total_registos || 0,
     eu_fts_contratado_eur: fts.montante_contratado_total || 0,
@@ -352,13 +353,14 @@ async function loadCompare() {
     )];
     const val = (it, fn) => it.summary ? fn(it.summary) : "—";
     const moneyRow = (label, eurFn, subFn) => {
-      const vals = items.map(it => it.summary ? Number(eurFn(it.summary) || 0) : null);
+      const vals = items.map(it => it.summary ? eurFn(it.summary) ?? null : null);
       const positives = vals.filter(v => v != null && v > 0);
       const maxV = positives.length >= 1 ? Math.max(...positives) : null;
       const maxCount = maxV != null ? vals.filter(v => v === maxV).length : 0;
       return [label, ...items.map((it, idx) => {
         if (!it.summary) return "—";
         const v = vals[idx];
+        if (v == null) return "—";
         const isMax = maxV != null && maxCount === 1 && v === maxV;
         return {
           html: barCell(eur(v), v, maxV, subFn(it.summary)),
@@ -372,7 +374,9 @@ async function loadCompare() {
       ["GLEIF (LEI)", ...items.map(it => val(it, s => s.lei ? `<code>${esc(s.lei)}</code>` : "—"))],
       moneyRow("PRR (Benef. Final)", s => s.prr_beneficiario_final_eur, s => `${intNum(s.prr_projetos_count)} proj.`),
       moneyRow("PT2030 (Fundo aprovado)", s => s.pt2030_fundo_aprovado_eur, s => `${intNum(s.pt2030_operacoes_count)} op.`),
-      moneyRow("PT2020 (Quota estimada)", s => s.pt2020_quota_estimada_eur, s => `${intNum(s.pt2020_operacoes_count)} op.`),
+      moneyRow("PT2020 (Quota estimada)",
+        s => s.pt2020_operacoes_count && s.pt2020_sem_estimativa_count === s.pt2020_operacoes_count ? null : s.pt2020_quota_estimada_eur,
+        s => s.pt2020_sem_estimativa_count ? `${intNum(s.pt2020_operacoes_count - s.pt2020_sem_estimativa_count)}/${intNum(s.pt2020_operacoes_count)} op.` : `${intNum(s.pt2020_operacoes_count)} op.`),
       moneyRow("Fundos UE (EU FTS)", s => s.eu_fts_contratado_eur, s => `${intNum(s.eu_fts_registos_count)} reg.`),
       moneyRow("BASE (Adjudicatário)", s => s.base_hist_adjudicatario_eur, s => `${intNum(s.base_hist_adjudicatario_count)} contr.`),
       moneyRow("BASE (Adjudicante)", s => s.base_hist_adjudicante_eur, s => `${intNum(s.base_hist_adjudicante_count)} contr.`),

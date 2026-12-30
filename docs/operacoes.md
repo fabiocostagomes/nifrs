@@ -31,6 +31,14 @@ O campo `aprovado` na raiz pertence à operação. O mesmo campo dentro de `part
 - **Cobertura** inclui os NIFs coletivos elegíveis presentes na edição local. Uma participação desconhecida nunca recebe o saldo do financiamento por diferença. O título livre é omitido quando falta um beneficiário coletivo identificado. No PRR, um intermediário ou fornecedor por si só é insuficiente para mostrar o título. Os totais do projeto continuam visíveis. A ausência de um registo de pagamento não prova que não houve pagamento.
 - **Datas** de início e de conclusão mantêm-se separadas das respetivas previsões. A data de edição dos projetos pode diferir da dos participantes. Campos ausentes numa edição anterior ficam a `null`.
 
+### Quotas e montantes em falta no quadro 2020
+
+A ficha por NIF agrupa as linhas da mesma operação antes de aplicar o limite. Se uma linha não indicar a percentagem, não há estimativa para essa participação. Uma percentagem explícita de 0 % mantém o seu significado. O valor aprovado da operação continua visível mesmo que a parte do NIF seja desconhecida.
+
+A resposta JSON em `pt2020` inclui `operacoes_sem_percentagem`, `operacoes_sem_aprovado_estimado` e `operacoes_sem_executado_estimado`. Os dois últimos já incluem a falta de percentagem. Não se somam estes indicadores. O dossiê e as fichas mostram a cobertura de cada soma quando incompleta e omitem a taxa de execução nesse caso. A cobertura refere-se a toda a seleção, incluindo as operações fora do detalhe apresentado.
+
+Os totais numéricos agregam apenas as participações calculáveis e mantêm o valor numérico zero quando não há parcelas conhecidas. Nos resumos JSON de comparação e lote, `pt2020_sem_estimativa_count` conta as operações sem apoio aprovado individual estimável. Quando todas são desconhecidas, a célula do apoio no CSV de lote fica vazia. No Portugal 2030, os valores individuais publicados continuam a ser lidos diretamente, mesmo sem percentagem.
+
 ## Integrações locais
 
 Com `nifrs serve`, usa `GET /api/v1/funding-operations/{codigo}`. Codifica cada barra como `%2F`, cada espaço como `%20` e cada sinal `+` como `%2B`. Por exemplo, `GET /api/v1/funding-operations/01%2FC15-i05%2F2021.P25`. No MCP, usa `funding_operation` com o argumento `codigo` sem codificação de URL.

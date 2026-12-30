@@ -219,8 +219,9 @@ function overview(p) {
   }
 
   if (b.total_operacoes) {
-    addRow(3, "PT2020 / MAR2020", "Quota aprovada estimada", microExec(b.apoio_executado_proporcional_estimado, b.apoio_aprovado_proporcional_estimado), b.total_operacoes,
-      eur(b.apoio_aprovado_proporcional_estimado) + `<small>Executado ${eur(b.apoio_executado_proporcional_estimado)}</small>`);
+    const q = pt2020Coverage(b);
+    addRow(3, "PT2020 / MAR2020", "Quota aprovada estimada", q.note ? "" : microExec(q.executed, q.approved), b.total_operacoes,
+      eur(q.approved) + `<small>Executado ${eur(q.executed)}</small>` + (q.note ? `<small>${esc(q.note)}</small>` : ""));
   } else {
     omitted.push("PT2020");
   }
@@ -381,17 +382,32 @@ function pt2030View({ pt2030: p, nif }) {
     ], share(op) + callLink(op.aviso_codigo)), p.total_operacoes);
 }
 
+function pt2020Coverage(p) {
+  const total = p.total_operacoes;
+  const missing = p.operacoes_sem_percentagem ?? 0;
+  const approved = total - (p.operacoes_sem_aprovado_estimado ?? missing);
+  const executed = total - (p.operacoes_sem_executado_estimado ?? missing);
+  const note = approved < total || executed < total
+    ? `Estimativas em ${intNum(approved)}/${intNum(total)} operações para o aprovado e ${intNum(executed)}/${intNum(total)} para o executado.` +
+      (missing ? ` Sem percentagem em ${intNum(missing)} de ${intNum(total)} operações.` : "")
+    : "";
+  return { approved: approved ? p.apoio_aprovado_proporcional_estimado : null,
+    executed: executed ? p.apoio_executado_proporcional_estimado : null, note };
+}
+
 function pt2020View({ pt2020: p }) {
   if (!p.total_operacoes && !p.operacoes.length) return empty("Sem operações registadas no PT2020 / MAR2020.");
+  const q = pt2020Coverage(p);
   return kpiGrid([
-    { label: "Quota aprovada estimada", value: eur(p.apoio_aprovado_proporcional_estimado), sub: `${intNum(p.total_operacoes)} operações`, tone: "accent" },
-    { label: "Quota executada estimada", value: eur(p.apoio_executado_proporcional_estimado), tone: "blue" }
-  ]) + execBar("Execução estimada sobre quota aprovada (PT2020)", p.apoio_executado_proporcional_estimado, p.apoio_aprovado_proporcional_estimado) +
+    { label: "Quota aprovada estimada", value: eur(q.approved), sub: `${intNum(p.total_operacoes)} operações`, tone: "accent" },
+    { label: "Quota executada estimada", value: eur(q.executed), tone: "blue" }
+  ]) + (q.note ? `<p>${esc(q.note)}</p>` : execBar("Execução estimada sobre quota aprovada (PT2020)", q.executed, q.approved)) +
   records("Operações PT2020 / MAR2020", p.operacoes, op =>
     record(join([op.programa_fonte, op.codigo_operacao]), op.designacao, [
       op.programa_operacional, op.fundo_sigla, op.estado, op.natureza_investimento,
       op.concelho || op.distrito || op.nuts2
     ], [
+      ["Parte estimada", eur(op.operacao_apoio_aprovado == null || op.percentagem == null ? null : op.operacao_apoio_aprovado * op.percentagem / 100)],
       ["Operação · aprovado", eur(op.operacao_apoio_aprovado)],
       ["Operação · executado", eur(op.operacao_apoio_executado)]
     ], share(op)), p.total_operacoes);

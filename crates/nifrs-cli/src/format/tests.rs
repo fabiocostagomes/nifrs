@@ -55,6 +55,7 @@ fn renders_side_by_side_comparison_without_ansi_when_plain() {
             prr_beneficiario_final_eur: 0.0,
             pt2030_operacoes_count: 0,
             pt2030_fundo_aprovado_eur: 0.0,
+            pt2020_sem_estimativa_count: 0,
             pt2020_operacoes_count: 0,
             pt2020_quota_estimada_eur: 0.0,
             eu_fts_registos_count: 0,

@@ -1,4 +1,4 @@
-import type { Compared, Counts, Figures, Ranking, Source, Status } from './types'
+import type { Compared, Counts, Figures, Profile, Ranking, Source, Status } from './types'
 import { date } from './model.ts'
 
 // Os totais vêm de load_compact_summary. Um resumo histórico do BASE e os
@@ -140,5 +140,42 @@ export function measured(
 }
 export function comparisonValue(entity: Compared, field: keyof Figures, available: boolean) {
   if (!entity.found || !entity.summary) return 'NIF ausente'
-  return measured(entity.summary[field], entity.summary[indicators[field].records], available)
+  const records = entity.summary[indicators[field].records]
+  if (
+    available &&
+    field === 'pt2020_quota_estimada_eur' &&
+    records &&
+    records === entity.summary.pt2020_sem_estimativa_count
+  )
+    return 'Sem estimativa'
+  return measured(entity.summary[field], records, available)
+}
+
+export function support2020(data: Profile['pt2020']) {
+  const total = data.total_operacoes
+  const percentages = data.operacoes_sem_percentagem ?? 0
+  const approved = total - (data.operacoes_sem_aprovado_estimado ?? percentages)
+  const executed = total - (data.operacoes_sem_executado_estimado ?? percentages)
+  return {
+    approved: approved > 0 ? data.apoio_aprovado_proporcional_estimado : null,
+    executed: executed > 0 ? data.apoio_executado_proporcional_estimado : null,
+    partial: approved < total,
+    coverage:
+      approved < total || executed < total
+        ? 'Estimativas em ' +
+          approved +
+          '/' +
+          total +
+          ' operações para o aprovado e ' +
+          executed +
+          '/' +
+          total +
+          ' para o executado.' +
+          (percentages ? ' Sem percentagem em ' + percentages + ' de ' + total + ' operações.' : '')
+        : null,
+  }
+}
+
+export function estimatedShare(approved: number | null, percentage: number | null) {
+  return approved == null || percentage == null ? null : (approved * percentage) / 100
 }

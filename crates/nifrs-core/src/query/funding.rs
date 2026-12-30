@@ -222,57 +222,58 @@ impl Database {
     }
 
     pub(super) fn load_pt2020(&self, nif: &str, limit: usize) -> Result<Pt2020Summary> {
-        // Calcula quota proporcional da entidade (apoio * percentagem / 100) sem inflacionar consórcios
-        let (count, est_apr, est_exe): (i64, f64, f64) = self.conn.query_row(
+        // A percentagem de um beneficiário pode faltar mesmo com apoio global.
+        // Agregar por operação antes do limite e não atribuir o saldo por diferença.
+        let mut summary = self.conn.prepare_cached(
             r#"
-            SELECT COUNT(*),
-                   COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0),
-                   COALESCE(SUM(COALESCE(o.apoio_executado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0)
-            FROM pt2020_beneficiarios b
-            LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-            WHERE b.nif = ?1
+            SELECT COUNT(*), COUNT(*) - COUNT(b.percentagem),
+                   COUNT(*) - COUNT(o.apoio_aprovado * b.percentagem),
+                   COUNT(*) - COUNT(o.apoio_executado * b.percentagem),
+                   COALESCE(SUM(o.apoio_aprovado * b.percentagem / 100.0), 0.0),
+                   COALESCE(SUM(o.apoio_executado * b.percentagem / 100.0), 0.0)
+            FROM (
+                SELECT codigo_operacao,
+                       CASE WHEN count(percentagem)=count(*) THEN sum(percentagem) END AS percentagem
+                FROM pt2020_beneficiarios WHERE nif=?1 GROUP BY codigo_operacao
+            ) b
+            LEFT JOIN pt2020_operacoes o USING(codigo_operacao)
             "#,
-            [nif],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
+        )?.query_row([nif], |r| Ok(Pt2020Summary {
+            total_operacoes: r.get(0)?,
+            operacoes_sem_percentagem: r.get(1)?,
+            operacoes_sem_aprovado_estimado: r.get(2)?,
+            operacoes_sem_executado_estimado: r.get(3)?,
+            apoio_aprovado_proporcional_estimado: r.get(4)?,
+            apoio_executado_proporcional_estimado: r.get(5)?,
+            operacoes: Vec::new(),
+        }))?;
 
-        if count == 0 || limit == 0 {
-            return Ok(Pt2020Summary {
-                total_operacoes: count as u64,
-                apoio_aprovado_proporcional_estimado: est_apr,
-                apoio_executado_proporcional_estimado: est_exe,
-                operacoes: Vec::new(),
-            });
+        if summary.total_operacoes == 0 || limit == 0 {
+            return Ok(summary);
         }
 
-        let has_v4 = self.caps.has_pt2020_natureza;
-        let sql = if has_v4 {
-            r#"
-            SELECT b.codigo_operacao, COALESCE(o.programa_fonte, 'PT2020'), o.designacao,
-                   o.programa_operacional, o.fundo_sigla, o.estado, b.percentagem, b.principal,
-                   o.apoio_aprovado, o.apoio_executado, o.data_conclusao_efetiva,
-                   o.natureza_investimento, o.nuts2, o.distrito, o.concelho
-            FROM pt2020_beneficiarios b
-            LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-            WHERE b.nif = ?1
-            ORDER BY COALESCE(o.apoio_aprovado, 0.0) DESC
-            LIMIT ?2
-            "#
+        let extra = if self.caps.has_pt2020_natureza {
+            "o.natureza_investimento, o.nuts2, o.distrito, o.concelho"
         } else {
+            "NULL, NULL, NULL, NULL"
+        };
+        let sql = format!(
             r#"
             SELECT b.codigo_operacao, COALESCE(o.programa_fonte, 'PT2020'), o.designacao,
-                   o.programa_operacional, o.fundo_sigla, o.estado, b.percentagem, b.principal,
-                   o.apoio_aprovado, o.apoio_executado, o.data_conclusao_efetiva,
-                   NULL, NULL, NULL, NULL
+                   o.programa_operacional, o.fundo_sigla, o.estado,
+                   CASE WHEN count(b.percentagem)=count(*) THEN sum(b.percentagem) END,
+                   max(b.principal), o.apoio_aprovado, o.apoio_executado,
+                   o.data_conclusao_efetiva, {extra}
             FROM pt2020_beneficiarios b
-            LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-            WHERE b.nif = ?1
-            ORDER BY COALESCE(o.apoio_aprovado, 0.0) DESC
+            LEFT JOIN pt2020_operacoes o USING(codigo_operacao)
+            WHERE b.nif=?1
+            GROUP BY b.codigo_operacao
+            ORDER BY COALESCE(o.apoio_aprovado, 0.0) DESC, b.codigo_operacao
             LIMIT ?2
-            "#
-        };
-        let mut stmt = self.conn.prepare_cached(sql)?;
-        let items = stmt
+        "#
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        summary.operacoes = stmt
             .query_map(params![nif, limit as i64], |r| {
                 Ok(Pt2020Operation {
                     codigo_operacao: r.get(0)?,
@@ -294,12 +295,7 @@ impl Database {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        Ok(Pt2020Summary {
-            total_operacoes: count as u64,
-            apoio_aprovado_proporcional_estimado: est_apr,
-            apoio_executado_proporcional_estimado: est_exe,
-            operacoes: items,
-        })
+        Ok(summary)
     }
 
     pub(super) fn load_prr(&self, nif: &str, limit: usize) -> Result<PrrSummary> {

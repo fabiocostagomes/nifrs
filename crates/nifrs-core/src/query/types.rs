@@ -343,6 +343,9 @@ pub struct EntityCompactSummary {
     pub pt2030_operacoes_count: u64,
     pub pt2030_fundo_aprovado_eur: f64,
     pub pt2020_operacoes_count: u64,
+    /// Operações sem uma quota de apoio aprovado estimável.
+    #[serde(default)]
+    pub pt2020_sem_estimativa_count: u64,
     pub pt2020_quota_estimada_eur: f64,
     #[serde(default)]
     pub eu_fts_registos_count: u64,
@@ -362,6 +365,14 @@ pub struct EntityCompactSummary {
     pub igf_recebido_eur: f64,
     pub bf_registos_count: u64,
     pub bf_total_eur: f64,
+}
+
+impl EntityCompactSummary {
+    pub fn pt2020_estimado(&self) -> Option<f64> {
+        (self.pt2020_sem_estimativa_count == 0
+            || self.pt2020_sem_estimativa_count < self.pt2020_operacoes_count)
+            .then_some(self.pt2020_quota_estimada_eur)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

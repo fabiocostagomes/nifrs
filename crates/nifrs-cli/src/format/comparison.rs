@@ -22,6 +22,18 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
         pal.cyan_bold(&format!("Comparação de entidades ({} NIFs)", items.len()))
     );
 
+    for summary in items
+        .iter()
+        .filter_map(|i| i.summary.as_ref())
+        .filter(|s| s.pt2020_sem_estimativa_count > 0)
+    {
+        let _ = writeln!(
+            out,
+            "PT2020 / MAR2020 · {} · Sem estimativa em {} de {} operações",
+            summary.nif, summary.pt2020_sem_estimativa_count, summary.pt2020_operacoes_count
+        );
+    }
+
     if items.len() <= 4 && !items.is_empty() {
         // Tabela lado-a-lado alinhada com destaque do líder por linha e contagens preservadas
         let label_w = 24usize;
@@ -65,11 +77,11 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
         let push_money_row =
             |out: &mut String,
              lbl: &str,
-             val_fn: &dyn Fn(&nifrs_core::query::EntityCompactSummary) -> f64,
+             val_fn: &dyn Fn(&nifrs_core::query::EntityCompactSummary) -> Option<f64>,
              cnt_fn: Option<&dyn Fn(&nifrs_core::query::EntityCompactSummary) -> u64>| {
                 let vals: Vec<Option<f64>> = items
                     .iter()
-                    .map(|it| it.summary.as_ref().map(val_fn))
+                    .map(|it| it.summary.as_ref().and_then(val_fn))
                     .collect();
                 let max_pos = vals
                     .iter()
@@ -88,9 +100,8 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
 
                 let mut line = pad_right(lbl, label_w);
                 for (i, it) in items.iter().enumerate() {
-                    let cell = match it.summary.as_ref() {
-                        Some(s) => {
-                            let v = vals[i].unwrap_or(0.0);
+                    let cell = match it.summary.as_ref().zip(vals[i]) {
+                        Some((s, v)) => {
                             let suffix = cnt_fn
                                 .map(|f| format!(" ({})", fmt_int(f(s))))
                                 .unwrap_or_default();
@@ -172,67 +183,67 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
         push_money_row(
             &mut out,
             "PRR (Benef. Final)",
-            &|s| s.prr_beneficiario_final_eur,
+            &|s| Some(s.prr_beneficiario_final_eur),
             Some(&|s| s.prr_projetos_count),
         );
         push_money_row(
             &mut out,
             "PT2030 (Fundo aprov.)",
-            &|s| s.pt2030_fundo_aprovado_eur,
+            &|s| Some(s.pt2030_fundo_aprovado_eur),
             Some(&|s| s.pt2030_operacoes_count),
         );
         push_money_row(
             &mut out,
             "PT2020 (Quota est.)",
-            &|s| s.pt2020_quota_estimada_eur,
+            &|s| s.pt2020_estimado(),
             Some(&|s| s.pt2020_operacoes_count),
         );
         push_money_row(
             &mut out,
             "Fundos UE (EU FTS)",
-            &|s| s.eu_fts_contratado_eur,
+            &|s| Some(s.eu_fts_contratado_eur),
             Some(&|s| s.eu_fts_registos_count),
         );
         push_money_row(
             &mut out,
             "EU FTS (Consumido)",
-            &|s| s.eu_fts_consumido_eur,
+            &|s| Some(s.eu_fts_consumido_eur),
             None,
         );
         push_money_row(
             &mut out,
             "BASE (Adjudicatário)",
-            &|s| s.base_hist_adjudicatario_eur,
+            &|s| Some(s.base_hist_adjudicatario_eur),
             Some(&|s| s.base_hist_adjudicatario_count),
         );
         push_money_row(
             &mut out,
             "BASE (Adjudicante)",
-            &|s| s.base_hist_adjudicante_eur,
+            &|s| Some(s.base_hist_adjudicante_eur),
             Some(&|s| s.base_hist_adjudicante_count),
         );
         push_money_row(
             &mut out,
             "BASE (Mod. Δ preço)",
-            &|s| s.base_mod_delta_preco_eur,
+            &|s| Some(s.base_mod_delta_preco_eur),
             Some(&|s| s.base_mod_count),
         );
         push_money_row(
             &mut out,
             "BASE (Anúncios)",
-            &|s| s.base_anuncios_preco_base_eur,
+            &|s| Some(s.base_anuncios_preco_base_eur),
             Some(&|s| s.base_anuncios_count),
         );
         push_money_row(
             &mut out,
             "IGF (Recebido)",
-            &|s| s.igf_recebido_eur,
+            &|s| Some(s.igf_recebido_eur),
             Some(&|s| s.igf_recebido_count),
         );
         push_money_row(
             &mut out,
             "Benefícios Fiscais AT",
-            &|s| s.bf_total_eur,
+            &|s| Some(s.bf_total_eur),
             Some(&|s| s.bf_registos_count),
         );
         let _ = writeln!(out, "{}", pal.heavy_rule(total_w));
@@ -282,7 +293,7 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
                     s.prr_projetos_count,
                     fmt_eur(s.pt2030_fundo_aprovado_eur),
                     s.pt2030_operacoes_count,
-                    fmt_eur(s.pt2020_quota_estimada_eur),
+                    super::fmt_opt_eur(s.pt2020_estimado()),
                     s.pt2020_operacoes_count,
                 );
                 if s.eu_fts_registos_count > 0 {

@@ -101,6 +101,9 @@ fn sample_app() -> App {
             }],
         },
         pt2020: Pt2020Summary {
+            operacoes_sem_percentagem: 0,
+            operacoes_sem_aprovado_estimado: 0,
+            operacoes_sem_executado_estimado: 0,
             total_operacoes: 1,
             apoio_aprovado_proporcional_estimado: 15_000.0,
             apoio_executado_proporcional_estimado: 15_000.0,

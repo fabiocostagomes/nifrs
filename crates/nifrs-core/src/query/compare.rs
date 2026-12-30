@@ -110,18 +110,7 @@ impl Database {
             )?
             .query_row([nif], |r| Ok((r.get(0)?, r.get(1)?)))?;
 
-        let (pt2020_operacoes_count, pt2020_quota_estimada_eur): (i64, f64) = self
-            .conn
-            .prepare_cached(
-                r#"
-                SELECT COUNT(*),
-                       COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0)
-                FROM pt2020_beneficiarios b
-                LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-                WHERE b.nif = ?1
-                "#,
-            )?
-            .query_row([nif], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let pt2020 = self.load_pt2020(nif, 0)?;
 
         let (base_mod_count, base_mod_delta_preco_eur) = if self.caps.has_base_modificacoes {
             self.load_base_modificacoes_totals(nif)?
@@ -192,8 +181,9 @@ impl Database {
             prr_beneficiario_final_eur,
             pt2030_operacoes_count: pt2030_operacoes_count as u64,
             pt2030_fundo_aprovado_eur,
-            pt2020_operacoes_count: pt2020_operacoes_count as u64,
-            pt2020_quota_estimada_eur,
+            pt2020_operacoes_count: pt2020.total_operacoes,
+            pt2020_sem_estimativa_count: pt2020.operacoes_sem_aprovado_estimado,
+            pt2020_quota_estimada_eur: pt2020.apoio_aprovado_proporcional_estimado,
             eu_fts_registos_count: eu_fts_registos_count as u64,
             eu_fts_contratado_eur,
             eu_fts_consumido_eur,

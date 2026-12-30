@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { comparisonValue, coverage, measured, sourceWarnings } from '../src/coverage.ts'
+import {
+  comparisonValue,
+  coverage,
+  measured,
+  sourceWarnings,
+  support2020,
+  estimatedShare,
+} from '../src/coverage.ts'
 import { date, includesSource } from '../src/model.ts'
 
 const status = (...keys) => ({ sources: keys.map((fonte) => ({ fonte, rows_kept: 1 })) })
@@ -76,4 +83,41 @@ test('Os alertas do diagnóstico aplicam-se apenas à edição ou família indic
   assert.deepEqual(sourceWarnings({ warnings }, 'pt2030_plano'), [warnings[0]])
   assert.deepEqual(sourceWarnings({ warnings }, 'base_contratos_2021'), [warnings[1]])
   assert.deepEqual(sourceWarnings({ warnings }, 'base_contratos_2022'), warnings.slice(1))
+})
+
+test('Apoio PT2020 com quota zero, percentagem ausente e execução parcial', () => {
+  const data = {
+    total_operacoes: 3,
+    operacoes_sem_percentagem: 1,
+    operacoes_sem_aprovado_estimado: 1,
+    operacoes_sem_executado_estimado: 3,
+    apoio_aprovado_proporcional_estimado: 200,
+    apoio_executado_proporcional_estimado: 0,
+  }
+  const view = support2020(data)
+  assert.equal(view.approved, 200)
+  assert.equal(view.executed, null)
+  assert.ok(view.coverage.includes('2/3'))
+  assert.ok(view.coverage.includes('0/3'))
+  assert.ok(view.coverage.includes('Sem percentagem em 1 de 3'))
+  const older = support2020({
+    total_operacoes: 2,
+    apoio_aprovado_proporcional_estimado: 100,
+    apoio_executado_proporcional_estimado: 0,
+  })
+  assert.equal(older.coverage, null)
+  assert.equal(older.executed, 0)
+  assert.equal(estimatedShare(4500, 0), 0)
+  assert.equal(estimatedShare(4500, 12.5), 562.5)
+  assert.equal(estimatedShare(4500, null), null)
+  assert.equal(estimatedShare(null, 100), null)
+  const field = 'pt2020_quota_estimada_eur'
+  const row = {
+    found: true,
+    summary: { pt2020_operacoes_count: 2, [field]: 0, pt2020_sem_estimativa_count: 2 },
+  }
+  assert.equal(comparisonValue(row, field, true), 'Sem estimativa')
+  assert.equal(comparisonValue(row, field, false), 'Sem fonte')
+  row.summary.pt2020_sem_estimativa_count = 0
+  assert.equal(comparisonValue(row, field, true), 0)
 })
