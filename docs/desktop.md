@@ -134,7 +134,7 @@ NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite npm run
 
 A segunda prova também verifica o carregamento da fonte e a mudança de cores. Em Linux, simula a troca e a ausência temporária da paleta do Omarchy numa pasta pessoal isolada.
 
-A quarta prova, de cruzamentos, clona a base numa pasta temporária, testa a navegação por teclado e o percurso entre previsão, edição e ficha. Verifica a separação da lista temporária, da comparação e do acompanhamento. Confirma ainda que o CSV respeita os filtros e exclui as notas. Por fim, retira a referência a uma fonte da cópia e verifica que o resultado indica essa lacuna.
+A quarta prova, de cruzamentos, testa a navegação por teclado e o percurso entre previsão, edição e ficha. Verifica a separação da lista temporária, da comparação e do acompanhamento. Confirma ainda que o CSV respeita os filtros e exclui as notas. Usa duas cópias temporárias da base para simular a troca para uma edição parcial e confirmar que a aplicação assinala a falta da fonte.
 
 Em Linux, o executável por omissão é `./abrir`. Nos outros sistemas, passa o caminho do executável do pacote depois de `--`. As quatro provas correm em série. Para repetir apenas uma, usa por exemplo `NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir`.
 

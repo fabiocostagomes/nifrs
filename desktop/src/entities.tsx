@@ -14,7 +14,7 @@ import { count, date, money, includesSource, sharedNames } from './model'
 import { comparisonValue, coverage, indicators } from './coverage'
 import { filters } from './types'
 import { SavedList } from './saved-list'
-import { PortfolioView, PasteList } from './crossings'
+import { PortfolioView, PasteList, crossingIssue } from './crossings'
 import type { Change, Criteria, Entity, Figures, Fund, Notifications } from './types'
 import {
   Choice,
@@ -673,7 +673,7 @@ function Changes() {
   )
 }
 export function Watching({ initial }: { initial?: string }) {
-  const { watched, updateWatch, visit, plan, temporary, setTemporary } = useDesk()
+  const { db, watched, updateWatch, visit, plan, temporary, setTemporary } = useDesk()
   const [mode, pick] = useState<'list' | 'changes' | 'notices' | 'crossings'>(
     initial === 'reminders' ? 'notices' : initial === 'comparison' ? 'crossings' : 'list',
   )
@@ -700,7 +700,11 @@ export function Watching({ initial }: { initial?: string }) {
           }}
         />
         {mode === 'crossings' ? (
-          <button className="control" disabled={!plan.value} onClick={() => showPaste(true)}>
+          <button
+            className="control"
+            disabled={!plan.value || !!crossingIssue(db)}
+            onClick={() => showPaste(true)}
+          >
             <ClipboardList size={15} />
             Colar NIFs
           </button>

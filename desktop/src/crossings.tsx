@@ -25,7 +25,26 @@ import {
   useDesk,
   useTask,
 } from './shared'
-import type { Entity, Plan } from './types'
+import type { Entity, Plan, Status } from './types'
+
+export function crossingIssue(db: Status) {
+  if (!has(db, 'pt2030_plano')) return 'O plano não consta desta base.'
+  if (!has(db, 'pt2030_entidades') || !has(db, 'pt2030_operacoes'))
+    return 'O cruzamento precisa do plano, das operações e dos beneficiários do Portugal 2030.'
+  return null
+}
+
+function Unavailable({ reason }: { reason: string }) {
+  const { visit } = useDesk()
+  return (
+    <Notice>
+      <strong>{reason}</strong>
+      <button className="link" onClick={() => visit('data', 'pt2030')}>
+        Ver fontes e escolher base
+      </button>
+    </Notice>
+  )
+}
 
 export function PasteList({
   close,
@@ -215,7 +234,7 @@ function Coverage({ parties, groups }: { parties: Party[]; groups: Crossing[] })
 
 type Filters = { query: string; scope: Scope; reset: () => void; info?: string }
 function Matches({ parties, filters }: { parties: Party[]; filters?: Filters }) {
-  const { plan, db, visit } = useDesk()
+  const { plan, visit } = useDesk()
   const single = !filters
   const task = useTask()
   const day = today()
@@ -227,17 +246,6 @@ function Matches({ parties, filters }: { parties: Party[]; filters?: Filters }) 
       return { error: message(e) }
     }
   }, [plan.value, parties, day])
-  if (!has(db, 'pt2030_plano') || !has(db, 'pt2030_entidades') || !has(db, 'pt2030_operacoes'))
-    return (
-      <Notice>
-        <strong>
-          O cruzamento precisa do plano, das operações e dos beneficiários do Portugal 2030.
-        </strong>
-        <button className="link" onClick={() => visit('data')}>
-          Ver fontes e escolher base
-        </button>
-      </Notice>
-    )
   const data = plan.value
   if (!groups || !data) return <Notice error={plan.error || error} />
   const rows = filters ? filterCrossings(groups, filters.query, filters.scope, day) : groups
@@ -313,8 +321,10 @@ function Matches({ parties, filters }: { parties: Party[]; filters?: Filters }) 
 }
 
 export function ProfileForecasts({ entity }: { entity: Entity }) {
+  const { db, plan } = useDesk()
   const parties = useMemo(() => [{ nif: entity.nif, name: entity.nome_principal }], [entity])
-  return <Matches parties={parties} />
+  const reason = crossingIssue(db) || plan.error
+  return reason ? <Unavailable reason={reason} /> : <Matches parties={parties} />
 }
 
 type Source = 'watched' | 'comparison' | 'temporary'
@@ -332,15 +342,8 @@ export function PortfolioView({ source, choose }: { source: Source; choose: (s: 
   )
   const parties =
     source === 'watched' ? watched.value : source === 'temporary' ? temporary?.parties : compared
-  if (!has(db, 'pt2030_plano') || plan.error)
-    return (
-      <Notice>
-        <strong>{plan.error || 'O plano não consta desta base.'}</strong>
-        <button className="link" onClick={() => visit('data')}>
-          Ver fontes e escolher base
-        </button>
-      </Notice>
-    )
+  const reason = crossingIssue(db) || plan.error
+  if (reason) return <Unavailable reason={reason} />
   return (
     <>
       <div className="toolbar portfolio-source">

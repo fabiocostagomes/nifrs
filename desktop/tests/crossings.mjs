@@ -228,18 +228,27 @@ try {
   await table.waitFor()
   assert.equal(await main.locator('option[value=temporary]').count(), 0)
   assert.equal((await w.evaluate(() => window.nifrs.watchList())).length, 1)
-  const clone = new DatabaseSync(database)
+  // Preparar outra edição sem competir com as leituras em curso na janela.
+  const partial = join(work, 'parcial.sqlite')
+  await copyFile(process.env.NIFRS_DB, partial, constants.COPYFILE_FICLONE)
+  const clone = new DatabaseSync(partial)
   try {
     clone.exec("DELETE FROM fontes_sync WHERE fonte='pt2030_entidades'")
   } finally {
     clone.close()
   }
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+  }, partial)
   await nav('Fontes e dados')
-  await button('Reler base').click()
+  await button('Escolher base').click()
   await w.locator('nav button[aria-current=page]').getByText('Visão geral').waitFor()
+  assert.equal((await w.evaluate(() => window.nifrs.status())).db_path, partial)
   await nav('Acompanhar')
   await button('Cruzamentos').click()
   await main.getByText(/O cruzamento precisa do plano/).waitFor()
+  assert.ok(await button('Colar NIFs').isDisabled())
+  assert.equal((await w.evaluate(() => window.nifrs.watchList())).length, 0)
   await nav('Comparar')
   for (const id of [nif, '500330212']) {
     await search.fill(id)
