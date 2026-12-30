@@ -255,7 +255,7 @@ try {
   await shot('linked-notice')
   await button('Voltar', dialog).click()
   await button('MPr-2024-5 · 1 operação', detail).click()
-  await detail.locator('tbody').first().waitFor()
+  await detail.getByRole('table', { name: 'Entidades beneficiárias do aviso' }).waitFor()
   await w.keyboard.press('Escape')
   await detail.locator('.crossings').waitFor()
   await button('Fechar', dialog).click()
