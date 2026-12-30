@@ -93,3 +93,13 @@ A CLI termina com o código 141 quando o leitor fecha o pipe antes do fim da res
 O esquema SQLite e as respostas anteriores mantêm-se. A rota `/api/v1/entities/{nif}/market`, o comando `market` e a ferramenta MCP `entity_market` devolvem o mesmo objeto. `concentracao` tem um elemento por papel e `comparacao` pode estar vazia se não houver contratos na categoria pedida ou se a base for anterior ao esquema v10. Um código CPV inválido devolve HTTP 400. Lê os [critérios e limitações](mercado.md) antes de interpretar as medianas.
 
 Na v0.16.1, a categoria usada sem `cpv` passa a ser a de maior valor com pelo menos três contratos. Indica `cpv` para obter sempre a mesma categoria. Cada elemento de `categorias` inclui `valor_total` e a lista está ordenada por valor, com as categorias de menos de três contratos no fim.
+
+## Reconciliação por entidade
+
+Numa base completa do esquema v11 ou posterior, compara os resultados de `batch` com consultas independentes por fonte. O teste lê os NIFs da tabela de entidades, por ordem, e verifica a identificação, os contadores, os valores e os dois indicadores lógicos. A tolerância de valores em euros é inferior a meio cêntimo. Os totais do BASE usam o histórico da fonte. As modificações usam o último preço disponível de cada contrato. A contagem de projetos do PRR agrupa as parcelas por beneficiário final e código.
+
+```bash
+python3 -B scripts/audit_batch.py target/release/nifrs data/nifrs.sqlite
+```
+
+Para uma amostra inicial, acrescenta `--limit 500`. A verificação completa pode demorar vários minutos. Mantém a base e o executável estáveis até terminar. A execução é local e em modo de leitura. Os NIFs seguem pela entrada padrão do processo. O relatório indica quantas entidades foram verificadas e quantas diferenças houve por indicador, sem listar NIFs ou montantes. O comando termina com erro se detetar diferenças. A concordância confirma a leitura da edição instalada e não certifica a cobertura das fontes oficiais.
