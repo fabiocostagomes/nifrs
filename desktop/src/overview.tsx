@@ -16,7 +16,7 @@ import {
 import type { Remote } from './shared'
 import { sources } from './types'
 import type { ContractFilter, Plan, Ranking, Month } from './types'
-import { Results } from './entities'
+import { Results, useEntityResults } from './entities'
 import { coverage, rankingGroup } from './coverage'
 import { ReminderStatus } from './private-notices'
 
@@ -356,16 +356,22 @@ function Agenda({ plan }: { plan: Remote<Plan> }) {
 export function Home({ plan }: { plan: Remote<Plan> }) {
   const { db, visit } = useDesk()
   const [text, change] = useState('')
+  const result = useEntityResults(text)
   const { years } = coverage(db, 'contracts')
   return (
     <>
       <PageTitle title="Visão geral">
-        <SearchBox hint="Pesquisar por nome ou NIF" value={text} change={change} />
+        <SearchBox
+          hint="Pesquisar por nome ou NIF"
+          navigation={result.navigation}
+          value={text}
+          change={change}
+        />
         <button className="control" onClick={() => visit('entities', text)}>
           Pesquisa avançada <ChevronRight size={14} />
         </button>
       </PageTitle>
-      {text.trim() && <Results text={text} fund="" options={{}} />}
+      {text.trim() && <Results result={result} />}
       <div className="overview" hidden={!!text.trim()}>
         <div className="overview-left">
           {!!years.length && <Trend years={years} />}

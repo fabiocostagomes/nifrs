@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   Bell,
   CalendarDays,
@@ -10,7 +10,7 @@ import {
   Scale,
   X,
 } from 'lucide-react'
-import { count, date, money, includesSource } from './model'
+import { count, date, money, includesSource, sharedNames } from './model'
 import { comparisonValue, coverage, indicators } from './coverage'
 import { filters } from './types'
 import { SavedList } from './saved-list'
@@ -135,35 +135,101 @@ export function Options({
     </>
   )
 }
-export function Results({
-  text,
-  fund,
-  options,
-  adding = false,
-}: {
-  text: string
-  fund: Fund
-  options: Criteria
-  adding?: boolean
-}) {
-  const { db, open, selection, visit } = useDesk()
+// A pesquisa, o cursor e o Enter pendente pertencem à mesma consulta.
+// Cada vista conserva a sua própria seleção quando a barra lateral muda.
+export function useEntityResults(
+  text: string,
+  fund: Fund = '',
+  options: Criteria = {},
+  afterAdd?: () => void,
+) {
+  const { db, open, selection, toggle } = useDesk()
   const key = JSON.stringify([text, fund, options])
-  const { value: list, error } = useQuery(key, () => window.nifrs.search(text, fund, options), 220)
-  if (
-    !includesSource(db, fund) ||
-    (options.startup && !includesSource(db, 'startup')) ||
-    (options.cpv && !coverage(db, 'contracts').available)
+  const grid = useId()
+  const [cursor, move] = useState({ key, index: 0 })
+  const pending = useRef<string | null>(null)
+  const enabled =
+    includesSource(db, fund) &&
+    (!options.startup || includesSource(db, 'startup')) &&
+    (!options.cpv || coverage(db, 'contracts').available)
+  const blank = !fund && !text.trim() && !Object.values(options).some(Boolean)
+  const { value: list, error } = useQuery(
+    key,
+    () => (enabled && !blank ? window.nifrs.search(text, fund, options) : Promise.resolve([])),
+    220,
   )
+  const length = Math.min(100, list?.length ?? 0)
+  const index = cursor.key === key && cursor.index < length ? cursor.index : 0
+  const activate = (item: Entity) => {
+    if (!afterAdd) return open(entityId(item.nif))
+    if (!selection.some((e) => e.nif === item.nif)) {
+      if (selection.length >= 10) return
+      toggle(item)
+    }
+    afterAdd()
+  }
+  useEffect(() => {
+    if (pending.current !== key || error || !enabled || blank) pending.current = null
+    if (pending.current && list) {
+      pending.current = null
+      if (list.length) activate(list[0])
+    }
+  }, [key, list, error])
+  const keyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !enabled || blank) return
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      if (e.repeat) return
+      if (list?.[index]) activate(list[index])
+      else if (!list && !error) pending.current = key
+    } else if (length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault()
+      const next = Math.max(0, Math.min(length - 1, index + (e.key === 'ArrowDown' ? 1 : -1)))
+      move({ key, index: next })
+      document.getElementById(grid + '-' + next)?.scrollIntoView({ block: 'nearest' })
+    }
+  }
+  const navigation = {
+    grid: length ? grid : undefined,
+    active: length ? grid + '-' + index : undefined,
+    keyDown,
+    blur: () => {
+      pending.current = null
+    },
+  }
+  return { key, blank, enabled, navigation, index, list, error, adding: !!afterAdd }
+}
+
+export function Results({ result }: { result: ReturnType<typeof useEntityResults> }) {
+  const { selection, visit, open } = useDesk()
+  const { key, list, error, enabled, adding, index, navigation } = result
+  if (!enabled)
     return <Notice>Esta edição não inclui todas as fontes necessárias para a pesquisa.</Notice>
   if (!list) return <Notice error={error} />
   if (!list.length) return <Notice>Não foram encontradas entidades com estes critérios.</Notice>
+  const rows = list.slice(0, 100)
+  const repeated = sharedNames(rows)
   return (
     <div className="page-scroll" key={key}>
-      <div className="row spread">
+      <div className="row spread results-tools">
         <span className="muted">
           {list.length > 100
             ? 'Primeiras 100 entidades. Refina a pesquisa para ver outras.'
             : count(list.length) + (list.length === 1 ? ' entidade' : ' entidades')}
+        </span>
+        <span className="key-help small">
+          {adding && selection.length >= 10 ? (
+            'Máximo de dez entidades'
+          ) : (
+            <>
+              {list.length > 1 && (
+                <>
+                  <kbd>↑↓</kbd> navegar ·{' '}
+                </>
+              )}
+              <kbd>Enter</kbd> {adding ? 'adicionar' : 'abrir'}
+            </>
+          )}
         </span>
         {!adding && selection.length > 0 && (
           <button className="link" onClick={() => visit('compare')}>
@@ -171,7 +237,12 @@ export function Results({
           </button>
         )}
       </div>
-      <table>
+      <table
+        className="entity-results"
+        id={navigation.grid}
+        role="grid"
+        aria-label="Resultados da pesquisa"
+      >
         <thead>
           <tr>
             <th aria-label="Selecionar">
@@ -185,16 +256,32 @@ export function Results({
           </tr>
         </thead>
         <tbody>
-          {list.slice(0, 100).map((e) => (
-            <tr key={e.nif} className="action-row" onClick={() => open(entityId(e.nif))}>
+          {rows.map((e, i) => (
+            <tr
+              key={e.nif}
+              id={navigation.grid + '-' + i}
+              aria-selected={i === index}
+              className="action-row"
+              onClick={() => open(entityId(e.nif))}
+            >
               <td className="action-cell">
                 <Pick entity={e} />
               </td>
               <td>
                 <button className="record-link">{e.nome_principal}</button>
-                {(e.is_startup || e.is_consignacao_irs) && (
-                  <small>
-                    {[e.is_startup && 'Startup', e.is_consignacao_irs && 'Consignação IRS']
+                {(repeated.has(e.nif) || e.is_startup || e.is_consignacao_irs) && (
+                  <small
+                    title={
+                      repeated.has(e.nif)
+                        ? 'Há NIFs distintos com este nome nos resultados. Confirma o NIF antes de escolher.'
+                        : undefined
+                    }
+                  >
+                    {[
+                      repeated.has(e.nif) && 'Mesmo nome em ' + repeated.get(e.nif) + ' NIFs',
+                      e.is_startup && 'Startup',
+                      e.is_consignacao_irs && 'Consignação IRS',
+                    ]
                       .filter(Boolean)
                       .join(' · ')}
                   </small>
@@ -221,12 +308,18 @@ export function Entities({ initial = '' }: { initial?: string }) {
   const [query, search] = useState(initial)
   const [options, set] = useState<Criteria>({})
   const task = useTask()
-  const blank = !fund && !query.trim() && !Object.values(options).some(Boolean)
+  const result = useEntityResults(query, fund, options)
+  const { blank } = result
   const all = { '': 'Todas as fontes', ...filters }
   return (
     <>
       <PageTitle title="Entidades">
-        <SearchBox value={query} change={search} hint="Pesquisar nome ou NIF" />
+        <SearchBox
+          value={query}
+          change={search}
+          hint="Pesquisar nome ou NIF"
+          navigation={result.navigation}
+        />
         <Choice label="Fonte da entidade" options={all} value={fund} change={setFund} />
       </PageTitle>
       <div className="toolbar">
@@ -280,7 +373,7 @@ export function Entities({ initial = '' }: { initial?: string }) {
           </p>
         </div>
       ) : (
-        <Results text={query} fund={fund} options={options} />
+        <Results result={result} />
       )}
     </>
   )
@@ -375,6 +468,7 @@ function ComparisonGrid({ ids }: { ids: string[] }) {
 export function Comparison() {
   const { selection, toggle, visit, plan } = useDesk()
   const [text, change] = useState('')
+  const result = useEntityResults(text, '', {}, () => change(''))
   return (
     <>
       <PageTitle title="Comparar">
@@ -384,7 +478,12 @@ export function Comparison() {
             Cruzar avisos
           </button>
         )}
-        <SearchBox value={text} change={change} hint="Adicionar por nome ou NIF" />
+        <SearchBox
+          value={text}
+          change={change}
+          hint="Adicionar por nome ou NIF"
+          navigation={result.navigation}
+        />
       </PageTitle>
       <div className="toolbar selections">
         {selection.length > 0 &&
@@ -406,7 +505,7 @@ export function Comparison() {
         )}
       </div>
       {text.trim() ? (
-        <Results text={text} options={{}} fund="" adding />
+        <Results result={result} />
       ) : selection.length < 2 ? (
         <Notice>
           <Scale />

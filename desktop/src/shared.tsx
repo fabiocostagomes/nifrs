@@ -65,11 +65,18 @@ export function SearchBox({
   change,
   hint,
   small = false,
+  navigation,
 }: {
   value: string
   change: (s: string) => void
   hint: string
   small?: boolean
+  navigation?: {
+    grid?: string
+    active?: string
+    keyDown: React.KeyboardEventHandler<HTMLInputElement>
+    blur: () => void
+  }
 }) {
   return (
     <div className="search">
@@ -77,15 +84,23 @@ export function SearchBox({
       <input
         maxLength={200}
         data-search={!small || undefined}
+        role={navigation ? 'combobox' : undefined}
+        aria-haspopup={navigation ? 'grid' : undefined}
+        aria-expanded={navigation ? !!navigation.grid : undefined}
+        aria-controls={navigation?.grid}
+        aria-activedescendant={navigation?.active}
+        aria-autocomplete={navigation ? 'list' : undefined}
+        onBlur={navigation?.blur}
         value={value}
         onChange={(e) => change(e.target.value)}
         placeholder={hint}
         aria-label={hint}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return
           if (e.key === 'Escape' && value) {
             e.preventDefault()
             change('')
-          }
+          } else navigation?.keyDown(e)
         }}
       />
       {value ? (

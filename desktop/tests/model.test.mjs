@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { budgetTotal, emptyFilters, millions, ordered, select, timeline } from '../src/model.ts'
+import {
+  budgetTotal,
+  emptyFilters,
+  millions,
+  ordered,
+  select,
+  timeline,
+  sharedNames,
+} from '../src/model.ts'
 import { queries } from '../src/queries.ts'
 
 const base = {
@@ -26,6 +34,25 @@ const all = [
   { ...base, id: '4', dotacao_fundo: 5000, historico: [] },
 ]
 const ids = (items) => items.map((p) => p.id)
+
+test('Nomes iguais são assinalados apenas para NIFs distintos e com designação conhecida', () => {
+  const rows = [
+    ['A', ' Associação  de Évora'],
+    ['B', 'ASSOCIAÇÃO DE ÉVORA'],
+    ['C', 'Associação de Évora, IP'],
+    ['D', 'Clube'],
+    ['D', 'Clube'],
+    ['E', ''],
+    ['F', '  '],
+  ].map(([nif, nome_principal]) => ({ nif, nome_principal }))
+  assert.deepEqual(
+    [...sharedNames(rows)],
+    [
+      ['A', 2],
+      ['B', 2],
+    ],
+  )
+})
 
 test('A dotação total exige montantes conhecidos e cada linha conta uma vez', () => {
   assert.equal(budgetTotal(all), 8000)

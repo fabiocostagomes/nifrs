@@ -770,6 +770,36 @@ td small {
   display: block;
   margin-top: 3px;
 }
+.entity-results tr {
+  scroll-margin-top: 40px;
+}
+.entity-results th:nth-child(4) {
+  width: 18%;
+}
+.entity-results th:nth-child(5) {
+  min-width: 9ch;
+}
+.results-tools {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.results-tools .muted,
+.results-tools .key-help {
+  margin-block: 4px;
+}
+main:has(input[role='combobox']:focus) .entity-results tr[aria-selected='true'] {
+  background: var(--selected);
+  box-shadow: inset 2px 0 var(--accent);
+}
+.key-help {
+  margin-left: auto;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.key-help kbd {
+  font: inherit;
+  color: var(--fg);
+}
 tr.action-row {
   cursor: pointer;
 }

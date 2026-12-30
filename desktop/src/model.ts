@@ -1,4 +1,4 @@
-import type { Forecast, Fund, Status } from './types'
+import type { Entity, Forecast, Fund, Status } from './types'
 import { comparableEditions } from './recurrence.ts'
 
 // Uma edição pode ter apenas parte das famílias ou dos anos.
@@ -46,6 +46,26 @@ const numbers = new Intl.NumberFormat('pt-PT')
 const euros = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' })
 const brief = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 2 })
 export const count = (n: number) => numbers.format(n)
+// Só sinalizar nomes iguais entre os resultados da consulta. A identidade
+// continua a ser o NIF, mesmo que a sede e o nome também coincidam.
+export function sharedNames(entities: Pick<Entity, 'nif' | 'nome_principal'>[]) {
+  const names = new Map<string, Set<string>>()
+  for (const { nif, nome_principal } of entities) {
+    const key = nome_principal
+      .normalize('NFC')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .toLocaleLowerCase('pt-PT')
+    if (!key) continue
+    const nifs = names.get(key) ?? new Set<string>()
+    nifs.add(nif)
+    names.set(key, nifs)
+  }
+  const repeated = new Map<string, number>()
+  for (const nifs of names.values())
+    if (nifs.size > 1) for (const nif of nifs) repeated.set(nif, nifs.size)
+  return repeated
+}
 export const money = (n: number | null) => (n == null ? '—' : euros.format(n))
 export function budgetTotal(items: Forecast[]) {
   let total = 0

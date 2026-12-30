@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, CircleAlert, X } from 'lucide-react'
 import { count, date, matches, money } from './model'
 import { Profile, Metric } from './profile'
@@ -267,7 +267,7 @@ export function Records({
       return previous < 0 ? [...s, to] : s.slice(0, previous + 1)
     })
   const back = () => (stack.length === 1 ? onClose() : setStack((s) => s.slice(0, -1)))
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
     return () => dialog.close()

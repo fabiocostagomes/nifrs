@@ -7,6 +7,7 @@ A aplicação reúne a pesquisa de entidades, a contratação pública, os fundo
 Em Linux, abre o atalho **nifrs** se estiver instalado. Para usar o pacote já compilado no projeto, executa `./desktop/abrir` na raiz. Podes indicar uma base com `./desktop/abrir --db=/caminho/nifrs.sqlite`.
 
 - Em **Visão geral**, pesquisa por nome ou NIF. Usa **Ctrl+K** (**⌘K** no macOS) para selecionar o campo de pesquisa da vista atual. Se não existir, abre **Entidades**.
+- Na pesquisa de entidades, usa **↑** e **↓** para escolher uma linha e **Enter** para abrir a ficha. **Esc** regressa à pesquisa. Em **Comparar**, **Enter** adiciona a entidade à seleção. Se o mesmo nome aparecer em vários NIFs nos resultados, a aplicação assinala a coincidência. Confirma o NIF antes de escolher.
 - A barra lateral recolhe com as duas setas junto ao logótipo. Ao alternar entre áreas, manténs os filtros da sessão. Uma ligação para uma consulta específica substitui os filtros dessa área.
 - Em **Fontes e dados**, pesquisa uma fonte ou organismo. O filtro **Com aviso** mostra as fontes assinaladas pelo diagnóstico. Abre o nome para distinguir a data de edição da data de incorporação e confirmar as exclusões por privacidade e as linhas sem correspondência. **Verificar base** executa o diagnóstico local. **Escolher base** valida outro ficheiro e **Reler base** volta a carregar a edição em uso.
 

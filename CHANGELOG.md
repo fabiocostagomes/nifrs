@@ -4,6 +4,7 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- Pesquisa de entidades por teclado, com indicação de nomes partilhados por vários NIFs nos resultados.
 - A comparação de entidades distingue ausência de dados, falta de registos e totais a zero. Os períodos dão acesso às fontes, às datas de incorporação e aos avisos de atualização.
 - [Do NIF ao plano](docs/avisos.md#do-nif-ao-plano) na CLI, API e MCP. O filtro por beneficiário pesquisa as listas completas de aprovações comparáveis e preserva os totais por edição.
 - [Cruzamentos](docs/desktop.md#cruzar-entidades-com-avisos) na aplicação de computador. Consulta as previsões a partir da ficha de uma entidade, do acompanhamento, da seleção de comparação ou de uma lista temporária de NIFs. A exportação CSV respeita os filtros e exclui notas privadas.
