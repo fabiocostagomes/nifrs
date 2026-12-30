@@ -6097,6 +6097,57 @@
         },
         "type": "array"
       },
+      "WatchPage": {
+        "description": "Resumo de todo o intervalo filtrado e uma página de alterações,\nsem a lista de outras entidades nem as preferências de notificações.",
+        "properties": {
+          "amounts": {
+            "description": "Montante de referência em cêntimos, pela mesma ordem de changes.",
+            "items": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "type": "array"
+          },
+          "offset": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "series": {
+            "additionalProperties": {
+              "items": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/WatchSummary"
+          }
+        },
+        "required": [
+          "summary",
+          "series",
+          "changes",
+          "amounts",
+          "offset"
+        ],
+        "type": "object"
+      },
       "WatchSummary": {
         "properties": {
           "days": {
@@ -6845,6 +6896,7 @@
     "status": "Status",
     "top": "Rankings",
     "update": "Update",
+    "watch history": "WatchPage",
     "watch list": "WatchList",
     "watch summary": "WatchSummary"
   },

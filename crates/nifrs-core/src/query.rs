@@ -56,7 +56,8 @@ pub use types::{
     SectorSummary, SignificantModificationAlert, SingleBidderStats, SourceSyncInfo,
 };
 pub use watch::{
-    Change, ChangeGroup, MAX_WATCH_CENTS, WatchFilter, WatchList, WatchSummary, Watched, watch_path,
+    Change, ChangeGroup, MAX_WATCH_CENTS, WatchFilter, WatchList, WatchPage, WatchSummary, Watched,
+    watch_path,
 };
 
 use std::collections::{HashMap, HashSet};

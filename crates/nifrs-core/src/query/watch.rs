@@ -90,6 +90,19 @@ pub struct WatchFilter {
 
 pub const MAX_WATCH_CENTS: u64 = 9_007_199_254_740_991;
 
+/// Resumo de todo o intervalo filtrado e uma página de alterações,
+/// sem a lista de outras entidades nem as preferências de notificações.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct WatchPage {
+    pub summary: WatchSummary,
+    pub series: BTreeMap<String, [usize; 3]>,
+    pub changes: Vec<Change>,
+    /// Montante de referência em cêntimos, pela mesma ordem de changes.
+    pub amounts: Vec<Option<i64>>,
+    pub offset: usize,
+}
+
 // O montante de referência é o maior valor atual entre as linhas da mesma
 // chave. Nunca somar parcelas pagas a um total aprovado ou contratado.
 const AMOUNT_CENTS: &str = "(SELECT max(CAST(round(100 * CASE source
@@ -483,9 +496,21 @@ impl WatchList {
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn page(&self, filter: &WatchFilter, limit: usize) -> Result<WatchPage> {
+        let tx = self.0.unchecked_transaction()?;
+        let page = self.read_page(filter, limit, &self.list()?)?;
+        tx.commit()?;
+        Ok(page)
+    }
+
     /// O resumo, a série e a página de detalhe partilham a mesma leitura.
     /// Só se descodificam os valores anteriores e atuais da página pedida.
-    pub fn dashboard(&self, filter: &WatchFilter, limit: usize) -> Result<Value> {
+    fn read_page(
+        &self,
+        filter: &WatchFilter,
+        limit: usize,
+        watched: &[Watched],
+    ) -> Result<WatchPage> {
         let days = filter.days.unwrap_or(7);
         let cutoff = since(days)?;
         let id = filter.nif.as_deref().map(normalize).transpose()?;
@@ -494,8 +519,6 @@ impl WatchList {
         if minimum > MAX_WATCH_CENTS || !(1..=10000).contains(&limit) {
             return Err(NifrsError::Other("Montante ou limite inválido".into()));
         }
-        let tx = self.0.unchecked_transaction()?;
-        let watched = self.list()?;
         let names = watched
             .iter()
             .map(|w| (w.nif.as_str(), w.name.as_str()))
@@ -506,7 +529,7 @@ impl WatchList {
         let mut amounts = Vec::new();
         let mut total = 0;
         {
-            let mut query = tx.prepare(&format!(
+            let mut query = self.0.prepare(&format!(
                 "SELECT nif,source,item,detected_at,snapshot,previous,current,
                 {KIND} AS event_kind,{AMOUNT_CENTS} AS amount_cents
                 FROM changes WHERE (?1 IS NULL OR nif=?1) AND detected_at>=?2
@@ -542,14 +565,31 @@ impl WatchList {
                 count,
             })
             .collect();
+        Ok(WatchPage {
+            summary: WatchSummary {
+                days,
+                total,
+                groups,
+            },
+            series,
+            changes,
+            amounts,
+            offset,
+        })
+    }
+
+    pub fn dashboard(&self, filter: &WatchFilter, limit: usize) -> Result<Value> {
+        let tx = self.0.unchecked_transaction()?;
+        let watched = self.list()?;
+        let page = self.read_page(filter, limit, &watched)?;
         let mode = if self.has_table("notification_settings")? {
             self.notification_mode()?
         } else {
             "off".into()
         };
         let result = serde_json::json!({
-            "watched":watched, "summary":WatchSummary{days,total,groups},
-            "series":series, "changes":changes, "amounts":amounts, "offset":offset,
+            "watched":watched, "summary":page.summary, "series":page.series,
+            "changes":page.changes, "amounts":page.amounts, "offset":page.offset,
             "thresholds":self.thresholds()?, "mode":mode
         });
         tx.commit()?;

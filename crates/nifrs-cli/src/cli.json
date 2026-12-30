@@ -676,6 +676,73 @@
             }
           ]
         },
+        "history": {
+          "commands": {},
+          "options": [
+            {
+              "long": [
+                "nif"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "default": [
+                "30"
+              ],
+              "long": [
+                "days"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "long": [
+                "source"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "long": [
+                "kind"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "default": [
+                "0"
+              ],
+              "long": [
+                "min-cents"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "default": [
+                "0"
+              ],
+              "long": [
+                "offset"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "default": [
+                "50"
+              ],
+              "long": [
+                "limit"
+              ],
+              "max": 1,
+              "min": 1
+            }
+          ],
+          "positionals": []
+        },
         "list": {
           "commands": {},
           "options": [],
