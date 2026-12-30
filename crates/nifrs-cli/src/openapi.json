@@ -348,6 +348,13 @@
           "codigo": {
             "type": "string"
           },
+          "codigos_origem": {
+            "description": "Grafias da mesma edição encontradas nos dados. A primeira é o código\nrepresentativo. Permite consultar as operações sem omitir variantes.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "cofinanciamento_pct": {
             "description": "Fundo aprovado em relação ao custo elegível.",
             "format": "double",
@@ -477,6 +484,7 @@
         "required": [
           "fonte",
           "codigo",
+          "codigos_origem",
           "designacao",
           "edicao",
           "programas",

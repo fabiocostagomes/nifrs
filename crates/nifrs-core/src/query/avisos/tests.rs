@@ -201,6 +201,10 @@ fn equivalent_codes_are_a_single_call() {
     for raw in ["PACS-2025-4", "pacs-2025-04"] {
         let report = db.aviso(raw, 9).unwrap().unwrap();
         // A forma mais comum representa o aviso.
+        assert_eq!(
+            report.codigos_origem,
+            ["PACS-2025-4", "PACS-2025-04", "pacs-2025-4"]
+        );
         assert_eq!(report.codigo, "PACS-2025-4");
         assert_eq!(
             (report.total_operacoes, report.operacoes_sem_entidade),
@@ -220,6 +224,10 @@ fn equivalent_codes_are_a_single_call() {
         assert!(report.avisos_relacionados.is_empty());
     }
     let report = db.aviso("01/C05-i14.01/2025", 9).unwrap().unwrap();
+    assert_eq!(
+        report.codigos_origem,
+        ["1/c05-I14-01/2025", "01/C05-i14.01/2025"]
+    );
     assert_eq!(
         (report.codigo.as_str(), report.designacao.as_str()),
         ("1/c05-I14-01/2025", "Inovação")

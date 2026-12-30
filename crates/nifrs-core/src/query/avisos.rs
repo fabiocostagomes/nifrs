@@ -136,6 +136,9 @@ pub struct AvisoRelacionado {
 pub struct Aviso {
     pub fonte: FonteAviso,
     pub codigo: String,
+    /// Grafias da mesma edição encontradas nos dados. A primeira é o código
+    /// representativo. Permite consultar as operações sem omitir variantes.
+    pub codigos_origem: Vec<String>,
     /// Designação do aviso. No PRR é a do investimento, a única publicada.
     pub designacao: String,
     /// Data em que a edição dos dados foi publicada.
@@ -676,6 +679,7 @@ impl Database {
 
         Ok(Some(Aviso {
             fonte,
+            codigos_origem: serde_json::from_str(&call.codigos)?,
             edicao: self.edicao_avisos(fonte)?,
             programas: contagens(operations.programas)
                 .into_iter()
