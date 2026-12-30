@@ -147,7 +147,7 @@ function Beneficiaries({ call: c, open, db }: { call: Call; open: Navigate; db: 
         <p>Apresentam-se as primeiras {count(c.entidades.length)} entidades.</p>
       )}
       {rows.length ? (
-        <table>
+        <table aria-label="Entidades beneficiárias do aviso">
           <thead>
             <tr>
               <th>Entidade</th>
