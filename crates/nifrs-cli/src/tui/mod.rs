@@ -1,5 +1,6 @@
 pub mod app;
 pub mod export;
+mod operacao;
 mod plano;
 pub mod ui;
 

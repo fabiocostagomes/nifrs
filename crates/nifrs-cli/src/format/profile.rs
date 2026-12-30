@@ -3,7 +3,7 @@ use nifrs_core::vies::{ViesCheckResult, ViesStatus};
 
 use super::analytics::{print_analytics_body, print_financas_municipais};
 use super::{
-    Palette, clean, fmt_bar, fmt_eur, fmt_eur_signed, fmt_int, fmt_opt_eur, fmt_pct,
+    Palette, clean, fmt_amount, fmt_bar, fmt_eur, fmt_eur_signed, fmt_int, fmt_opt_eur, fmt_pct,
     fmt_pct_signed, fmt_snapshot_ts, truncate,
 };
 
@@ -197,8 +197,8 @@ pub fn print_profile(p: &EntityProfile) {
         println!(
             "  Operações: {} | apoio aprovado (quota estimada): {} | executado: {}",
             fmt_int(p.pt2020.total_operacoes),
-            pal.green_bold(&fmt_opt_eur(p.pt2020.aprovado_estimado())),
-            fmt_opt_eur(p.pt2020.executado_estimado()),
+            pal.green_bold(&fmt_amount(p.pt2020.aprovado_estimado())),
+            fmt_amount(p.pt2020.executado_estimado()),
         );
         if let Some(nota) = p.pt2020.nota_cobertura() {
             println!("  {nota}");
@@ -220,8 +220,8 @@ pub fn print_profile(p: &EntityProfile) {
                     .map(fmt_pct)
                     .unwrap_or_else(|| "quota desconhecida".to_owned()),
                 geo,
-                fmt_opt_eur(op.operacao_apoio_aprovado),
-                fmt_opt_eur(op.aprovado_estimado()),
+                fmt_amount(op.operacao_apoio_aprovado),
+                fmt_amount(op.aprovado_estimado()),
                 op.estado.as_deref().unwrap_or("-"),
             );
         }

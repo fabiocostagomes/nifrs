@@ -183,6 +183,11 @@ pub fn fmt_opt_eur(v: Option<f64>) -> String {
     }
 }
 
+/// Montantes de financiamento desconhecidos não são preços em falta.
+pub fn fmt_amount(value: Option<f64>) -> String {
+    value.map(fmt_eur).unwrap_or_else(|| "—".to_owned())
+}
+
 /// Formata euros com sinal `+` explícito para variações positivas.
 pub fn fmt_eur_signed(v: f64) -> String {
     if !v.is_finite() {

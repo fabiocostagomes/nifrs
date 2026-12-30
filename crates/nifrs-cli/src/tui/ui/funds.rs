@@ -3,7 +3,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::{clean, exec_bar_line, section_header};
-use crate::format::{fmt_eur, fmt_int, fmt_opt_eur, fmt_pct};
+use crate::format::{fmt_amount, fmt_eur, fmt_int, fmt_pct};
 
 pub(super) fn build_prr_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     let mut lines = vec![section_header(
@@ -223,8 +223,8 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     lines.push(Line::from(format!(
         "Operações: {} | Apoio aprovado (quota estimada): {} | Executado: {}",
         fmt_int(p.pt2020.total_operacoes),
-        fmt_opt_eur(p.pt2020.aprovado_estimado()),
-        fmt_opt_eur(p.pt2020.executado_estimado()),
+        fmt_amount(p.pt2020.aprovado_estimado()),
+        fmt_amount(p.pt2020.executado_estimado()),
     )));
     if let Some(nota) = p.pt2020.nota_cobertura() {
         lines.push(Line::from(nota));
@@ -286,9 +286,9 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
             .unwrap_or_default();
         lines.push(Line::from(format!(
             "    Parte estimada: {} | Apoio operação: {} (executado: {}) | {} | {} [{}]{}",
-            fmt_opt_eur(op.aprovado_estimado()),
-            fmt_opt_eur(op.operacao_apoio_aprovado),
-            fmt_opt_eur(op.operacao_apoio_executado),
+            fmt_amount(op.aprovado_estimado()),
+            fmt_amount(op.operacao_apoio_aprovado),
+            fmt_amount(op.operacao_apoio_executado),
             op.fundo_sigla.as_deref().unwrap_or("-"),
             clean(op.programa_operacional.as_deref().unwrap_or("-")),
             op.estado.as_deref().unwrap_or("-"),

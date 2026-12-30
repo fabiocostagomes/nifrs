@@ -9,6 +9,7 @@ use nifrs_core::query::{
     Database, DatabaseStatus, EntityProfile, SearchFilter, SearchHit, SearchSourceFilter,
 };
 
+use super::operacao::{Action, Operations};
 use super::plano::{PlanAction, Planner};
 use crate::tui::export::{export_csv, export_json, export_report_html};
 
@@ -102,6 +103,7 @@ pub enum BaseRoleFilter {
 }
 
 pub struct App {
+    pub(super) operations: Option<Operations>,
     pub(super) planner: Option<Planner>,
     pub query: String,
     pub focus: Focus,
@@ -130,6 +132,7 @@ impl App {
     pub fn new(db: &Database, initial_query: Option<String>) -> nifrs_core::error::Result<Self> {
         let status = db.sources_status()?;
         let mut app = Self {
+            operations: None,
             planner: None,
             query: initial_query.unwrap_or_default(),
             focus: Focus::Search,
@@ -426,6 +429,40 @@ impl App {
             return;
         }
 
+        if let Some(operations) = self.operations.as_mut() {
+            match operations.handle(key, db) {
+                Action::Stay => {}
+                Action::Close => self.operations = None,
+                Action::Entity(nif, tab) => {
+                    self.operations = None;
+                    if let Some(plan) = &mut self.planner {
+                        plan.visible = false;
+                    }
+                    self.query = nif;
+                    self.run_search(db, true);
+                    self.focus = Focus::Results;
+                    self.set_tab(tab);
+                }
+            }
+            return;
+        }
+
+        if key.code == KeyCode::F(4) {
+            let from_plan = self.planner.as_ref().is_some_and(|p| p.visible);
+            if self.pending_search_at.is_some() {
+                self.run_search(db, true);
+            } else if self.pending_profile_at.is_some() {
+                self.load_selected_profile(db);
+            }
+            let profile = if from_plan {
+                None
+            } else {
+                self.profile.as_deref()
+            };
+            self.operations = Some(Operations::new(profile, self.tab));
+            return;
+        }
+
         if key.code == KeyCode::F(2) {
             if let Some(planner) = &mut self.planner {
                 planner.visible = !planner.visible;
@@ -710,6 +747,7 @@ impl App {
         status: DatabaseStatus,
     ) -> Self {
         let mut app = Self {
+            operations: None,
             planner: None,
             query,
             focus: Focus::Results,

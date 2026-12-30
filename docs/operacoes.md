@@ -14,6 +14,12 @@ nifrs --json operacao COMPETE2030-FEDER-03125600 \
   | jq '.participacoes[] | select(.nif == "502286296")'
 ```
 
+## Abrir uma operação no terminal
+
+Em `nifrs tui 502286296`, usa **F4** para escolher entre as participações da ficha. Começa na fonte do separador atual quando houver dados. A ficha inclui até 50 linhas por fonte e o mesmo projeto do PRR pode aparecer com vários papéis. Usa as setas ou **j/k** para selecionar uma linha, **Enter** para abrir a operação e **Enter** sobre um participante para consultar o respetivo NIF. **Esc** volta ao nível anterior e **F4** fecha a vista.
+
+Em **F4**, a tecla **/** permite procurar outro código sem alterar a pesquisa de entidades. Se abrires **F4** diretamente no plano ou sem uma ficha, podes escrever o código logo de seguida. Usa **Ctrl+U** para limpar o campo e **Enter** para consultar. Os participantes surgem com os seus valores individuais e o número de parcelas agregadas. O traço indica que o montante é desconhecido.
+
 ## Consultar vários projetos
 
 Na [aplicação de computador](desktop.md#operações-de-financiamento), a lista **Operações** agrega o apoio por fonte ou por NIF e permite exportar as linhas de todas as páginas. O CSV da ficha de uma operação tem outra unidade de análise. Cada linha corresponde a um participante e ao seu papel nesse projeto.

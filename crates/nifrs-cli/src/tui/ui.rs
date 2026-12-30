@@ -30,6 +30,10 @@ fn clean(s: &str) -> Cow<'_, str> {
 }
 
 pub fn render(frame: &mut Frame<'_>, app: &App) {
+    if let Some(operations) = &app.operations {
+        operations.render(frame);
+        return;
+    }
     if let Some(plan) = app.planner.as_ref().filter(|plan| plan.visible) {
         plan.render(
             frame,
@@ -142,7 +146,7 @@ fn render_results_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
 
     if app.hits.is_empty() {
         let msg = if app.query.trim().is_empty() {
-            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos principais:\n  F2       Avisos previstos\n  /        Pesquisar\n  1..9, 0  Separadores\n  a        Papel Portal BASE\n  g / G    Topo / Fundo\n  e / c / r JSON / CSV / Relatório HTML\n  ?        Ver todos os atalhos"
+            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos principais:\n  F2       Avisos previstos\n  F4       Operações por NIF ou código\n  /        Pesquisar\n  1..9, 0  Separadores\n  a        Papel Portal BASE\n  g / G    Topo / Fundo\n  e / c / r JSON / CSV / Relatório HTML\n  ?        Ver todos os atalhos"
         } else {
             "Nenhuma entidade coletiva ou pública encontrada."
         };
@@ -549,9 +553,9 @@ fn render_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     };
 
     let help = if app.focus == Focus::Search {
-        " F2 Avisos previstos · Enter/Esc Resultados · Tab Separador · Ctrl+C Sair"
+        " F2 Avisos previstos · F4 Operações · Enter Resultados · Tab Abas · Ctrl+C Sair"
     } else {
-        " F2 Plano · F3 Avisos do NIF · / Pesquisar · ↑↓ · Enter Detalhe · ? · q Sair"
+        " F2 Plano · F3 Avisos do NIF · F4 Operações · / Pesquisar · Enter Foco · ? · q"
     };
     let line2 = Line::from(Span::styled(help, Style::default().fg(Color::Cyan)));
 
@@ -562,7 +566,7 @@ fn render_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
 fn render_help_modal(frame: &mut Frame<'_>) {
     let area = frame.area();
     let w = area.width.saturating_sub(6).min(68);
-    let h = area.height.saturating_sub(4).min(19);
+    let h = area.height.saturating_sub(4).min(20);
     let x = area.x + (area.width.saturating_sub(w)) / 2;
     let y = area.y + (area.height.saturating_sub(h)) / 2;
     let popup = Rect {
@@ -582,6 +586,7 @@ fn render_help_modal(frame: &mut Frame<'_>) {
         Line::from("  /                  Focar pesquisa por NIF ou nome (FTS5)"),
         Line::from("  F2                 Alternar entre avisos previstos e entidades"),
         Line::from("  F3                 Cruzar a entidade selecionada com o plano"),
+        Line::from("  F4                 Operações da ficha ou pesquisa por código"),
         Line::from("  Enter              Alternar foco entre Resultados e Detalhe (scroll)"),
         Line::from("  ↑/↓  ou  j/k       Mover seleção (Resultados) ou rolar (Detalhe)"),
         Line::from("  PgUp / PgDn        Saltar 10 resultados ou 12 linhas no detalhe"),

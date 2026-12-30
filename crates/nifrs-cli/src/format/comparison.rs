@@ -293,7 +293,7 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
                     s.prr_projetos_count,
                     fmt_eur(s.pt2030_fundo_aprovado_eur),
                     s.pt2030_operacoes_count,
-                    super::fmt_opt_eur(s.pt2020_estimado()),
+                    super::fmt_amount(s.pt2020_estimado()),
                     s.pt2020_operacoes_count,
                 );
                 if s.eu_fts_registos_count > 0 {
