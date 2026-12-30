@@ -47,3 +47,87 @@
 .participants tr[data-origin='true'] td:first-child {
   box-shadow: inset 2px 0 0 var(--accent);
 }
+article .funding-links {
+  margin: 22px 0 10px;
+}
+.stats .project-count {
+  font-size: inherit;
+}
+.toolbar.projects-toolbar {
+  flex-wrap: wrap;
+  padding-block: 9px;
+}
+.toolbar.projects-toolbar input {
+  width: 155px;
+}
+.toolbar.projects-toolbar select {
+  max-width: min(242px, 26vw);
+  font-size: 12px;
+}
+.toolbar.project-scope {
+  background: var(--shade);
+}
+.project-scope .call-scope {
+  gap: 2px;
+}
+.call-scope .link {
+  font-size: 12px;
+}
+.project-summary,
+.project-footer {
+  flex-shrink: 0;
+  padding: 12px var(--gutter);
+}
+.project-summary {
+  font-size: 14px;
+}
+.project-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--gutter);
+}
+.project-results table {
+  margin: 0;
+}
+.project-results thead th {
+  top: 0;
+}
+.project-results td,
+.project-results th {
+  padding: 10px 8px;
+  font-size: 12px;
+}
+.project-results td:first-child {
+  min-width: 190px;
+  width: 42%;
+}
+.project-results td:nth-child(2) {
+  width: 19%;
+}
+.project-results td:nth-child(3) {
+  min-width: 80px;
+  max-width: 142px;
+}
+.project-results .record-link {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.project-results td small {
+  font-size: 11.5px;
+}
+.project-footer {
+  border-top: var(--line);
+}
+.project-export {
+  width: 640px;
+}
+.project-export footer {
+  border-top: var(--line);
+  padding-top: 16px;
+  margin-top: 20px;
+}

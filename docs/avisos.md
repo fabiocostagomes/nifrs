@@ -86,6 +86,8 @@ Para restringir as edições ao histórico de uma entidade, preenche **NIF do be
 
 ## Conteúdo do retrato
 
+Na [aplicação de computador](desktop.md#operações-de-financiamento), seleciona o total de operações no retrato para abrir a lista completa, ou escolhe a contagem de uma entidade para consultar a participação desse NIF. O campo `codigos_origem` reúne os códigos originais agrupados no retrato. Permite, por exemplo, recuperar os projetos de um aviso do PRR mesmo quando existem diferenças de maiúsculas, zeros ou separadores entre os registos.
+
 - **Fundo aprovado.** É a parte financiada pelos fundos europeus. No Portugal 2030, a percentagem compara-a com o custo elegível aprovado.
 - **Fundo por operação.** A mediana e os quartis descrevem melhor o apoio habitual do que a média, que alguns projetos muito grandes podem elevar.
 - **Nota das aprovadas.** Cada aviso do PRR tem a sua escala, por exemplo até 5, 20 ou 100. Não compares notas de avisos diferentes sem confirmar a escala. Alguns programas, como o MAR 2030, não publicam notas.

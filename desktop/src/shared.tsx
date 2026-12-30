@@ -155,6 +155,7 @@ export type Section =
   | 'contracts'
   | 'plan'
   | 'approvals'
+  | 'operations'
   | 'rank'
   | 'sector'
   | 'region'
@@ -207,12 +208,23 @@ export function EntityLink({ nif, children }: { nif?: string; children: React.Re
     <>{children || '—'}</>
   )
 }
-export function OperationLink({ code, nif }: { code: string; nif?: string }) {
+export function OperationLink({
+  code,
+  nif,
+  close,
+}: {
+  code: string
+  nif?: string
+  close?: () => void
+}) {
   const { open } = useDesk()
   return (
     <button
       className="link contract-number"
-      onClick={() => open({ type: 'operation', id: code, nif })}
+      onClick={() => {
+        close?.()
+        open({ type: 'operation', id: code, nif })
+      }}
     >
       {code}
       <ArrowUpRight size={12} />

@@ -146,7 +146,15 @@ function Amendments({ record: r }: { record: History }) {
   )
 }
 
-function ContractHistory({ record: r, jump }: { record: History; jump: Jump }) {
+function ContractHistory({
+  record: r,
+  jump,
+  close,
+}: {
+  record: History
+  jump: Jump
+  close: () => void
+}) {
   const procurement = [r.procedure, r.type, r.location, r.status].filter(Boolean).join(' · ')
   const label = r.notice?.number || r.number || '#' + r.source
   const source = r.notice?.id
@@ -235,7 +243,7 @@ function ContractHistory({ record: r, jump }: { record: History; jump: Jump }) {
                     <small>{date(p.signed)}</small>
                   </td>
                   <td>
-                    {p.project ? <OperationLink code={p.project} /> : '—'}
+                    {p.project ? <OperationLink code={p.project} close={close} /> : '—'}
                     {p.description && <small>{p.description}</small>}
                   </td>
                   <td className="num">{money(p.value)}</td>
@@ -300,7 +308,7 @@ export function BaseDetails({
         ) : value.kind === 'notice' ? (
           <NoticeDetails item={item} record={value} jump={jump} />
         ) : (
-          <ContractHistory record={value} jump={jump} />
+          <ContractHistory record={value} jump={jump} close={close} />
         )}
       </article>
     </dialog>

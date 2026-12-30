@@ -22,7 +22,7 @@ import { parsePalette } from './appearance'
 import { NoticeStore } from './notice-store'
 import { BookStore } from './book-store'
 import { portfolioCsv } from './portfolio'
-import type { Request } from './procurement'
+import type { Request } from './local-reader'
 import type { Bridge } from './types'
 
 const html = join(__dirname, 'index.html')
@@ -58,18 +58,18 @@ async function palette() {
   }
 }
 
-// O SQLite síncrono dos painéis do BASE fica fora da janela e do processo principal.
-function procurement(file: string, req: Request, signal?: AbortSignal) {
+// O SQLite síncrono das pesquisas fica fora da janela e do processo principal.
+function localRead(file: string, req: Request, signal?: AbortSignal) {
   return new Promise((ok, fail) => {
     signal?.throwIfAborted()
-    const worker = new Worker(join(__dirname, 'procurement.cjs'), { workerData: { file, req } })
+    const worker = new Worker(join(__dirname, 'local-reader.cjs'), { workerData: { file, req } })
     const stop = () => void worker.terminate()
     const timeout = 'output' in req ? undefined : setTimeout(stop, 30000)
     signal?.addEventListener('abort', stop, { once: true })
     worker.on('message', ({ error, data, progress }) => {
       if (progress !== undefined) {
         for (const win of BrowserWindow.getAllWindows())
-          win.webContents.send('contract-progress', progress)
+          win.webContents.send('export-progress', progress)
       } else if (error) fail(new Error(error))
       else ok(data)
     })
@@ -78,7 +78,7 @@ function procurement(file: string, req: Request, signal?: AbortSignal) {
       clearTimeout(timeout)
       signal?.removeEventListener('abort', stop)
       if (signal?.aborted) fail(signal.reason)
-      else if (code) fail(new Error('A consulta do Portal BASE excedeu o tempo disponível.'))
+      else if (code) fail(new Error('A consulta local excedeu o tempo disponível.'))
     })
   })
 }
@@ -307,26 +307,37 @@ app.whenReady().then(() => {
     if (result.canceled || !result.filePaths[0]) return false
     return save(await current.batch(result.filePaths[0]), 'nifrs-entidades', 'csv')
   })
-  handle('months', async (year) => procurement((await db.status()).db_path, { year }))
-  handle('baseRecord', async (record) => procurement((await db.status()).db_path, { record }))
+  handle('months', async (year) => localRead((await db.status()).db_path, { year }))
+  handle('baseRecord', async (record) => localRead((await db.status()).db_path, { record }))
   let exporting: AbortController | undefined
-  handle('cancelContractsExport', () => exporting?.abort())
-  handle('exportContracts', async (filter, expected) => {
+  handle('cancelExport', () => exporting?.abort())
+  handle('exportContracts', (filter, expected) =>
+    exportSelection(
+      filter.mode === 'notices' ? 'nifrs-anuncios' : 'nifrs-contratos',
+      (output) => ({ filter, output }),
+      expected,
+    ),
+  )
+  handle('exportOperations', (operations, expected) =>
+    exportSelection('nifrs-operacoes', (output) => ({ operations, output }), expected),
+  )
+  async function exportSelection(
+    name: string,
+    request: (output: number) => Request,
+    expected: number,
+  ) {
     if (exporting) throw new Error('Já está em curso uma exportação.')
     const current = db
     const action = new AbortController()
     exporting = action
     try {
-      const path = await destination(
-        filter.mode === 'notices' ? 'nifrs-anuncios' : 'nifrs-contratos',
-        'csv',
-      )
+      const path = await destination(name, 'csv')
       if (!path) return null
       const { db_path } = await current.status()
       return await atomicExport(
         path,
         async (file) => {
-          const count = await procurement(db_path, { filter, output: file.fd }, action.signal)
+          const count = await localRead(db_path, request(file.fd), action.signal)
           if (typeof count !== 'number' || count !== expected || db !== current)
             throw new Error('Os resultados mudaram. Atualiza a pesquisa e volta a exportar.')
           return count
@@ -339,7 +350,7 @@ app.whenReady().then(() => {
     } finally {
       exporting = undefined
     }
-  })
+  }
   // Cada painel só precisa da consulta mais recente. Uma pesquisa longa
   // substituída ao escrever não deve competir com a atual nem com a agenda.
   function latest() {
@@ -349,7 +360,7 @@ app.whenReady().then(() => {
       const next = new AbortController()
       active = next
       try {
-        return await procurement((await db.status()).db_path, request, next.signal)
+        return await localRead((await db.status()).db_path, request, next.signal)
       } finally {
         if (active === next) active = undefined
       }
@@ -358,6 +369,8 @@ app.whenReady().then(() => {
   const search = latest(),
     totals = latest(),
     agenda = latest()
+  const projects = latest()
+  handle('operations', (operations) => projects({ operations }))
   handle('contractTotals', (filter) => totals({ filter, totals: true }))
   handle('contracts', (filter, origin) => (origin === 'agenda' ? agenda : search)({ filter }))
   handle('palette', palette)

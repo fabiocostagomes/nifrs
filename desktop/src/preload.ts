@@ -40,12 +40,14 @@ const api: Bridge = {
   indicators: (nif) => ipcRenderer.invoke('indicators', nif),
   months: (year) => ipcRenderer.invoke('months', year),
   baseRecord: (record) => ipcRenderer.invoke('baseRecord', record),
+  operations: (filter) => ipcRenderer.invoke('operations', filter),
+  exportOperations: (filter, expected) => ipcRenderer.invoke('exportOperations', filter, expected),
   exportContracts: (filter, expected) => ipcRenderer.invoke('exportContracts', filter, expected),
-  cancelContractsExport: () => ipcRenderer.invoke('cancelContractsExport'),
-  onContractProgress: (listener) => {
+  cancelExport: () => ipcRenderer.invoke('cancelExport'),
+  onExportProgress: (listener) => {
     const event = (_e: Electron.IpcRendererEvent, count: number) => listener(count)
-    ipcRenderer.on('contract-progress', event)
-    return () => ipcRenderer.off('contract-progress', event)
+    ipcRenderer.on('export-progress', event)
+    return () => ipcRenderer.off('export-progress', event)
   },
   contractTotals: (filter) => ipcRenderer.invoke('contractTotals', filter),
   contracts: (filters, origin) => ipcRenderer.invoke('contracts', filters, origin),

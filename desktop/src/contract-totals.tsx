@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useEffect, useState } from 'react'
+import { useExport } from './use-export'
+import { useLayoutEffect, useRef } from 'react'
 import { ChartColumn, Download, X } from 'lucide-react'
 import { count, date, money } from './model'
 import { Notice, useQuery, useTask } from './shared'
@@ -20,19 +21,7 @@ export function ContractTotals({
     return () => dialog.close()
   }, [])
   const task = useTask()
-  const [progress, setProgress] = useState(0)
-  useEffect(() => {
-    if (!task.pending) return
-    function busy(e: BeforeUnloadEvent) {
-      e.preventDefault()
-    }
-    window.addEventListener('beforeunload', busy)
-    const stop = window.nifrs.onContractProgress(setProgress)
-    return () => {
-      stop()
-      window.removeEventListener('beforeunload', busy)
-    }
-  }, [task.pending])
+  const { progress, reset } = useExport(task.pending)
   const data = useQuery(JSON.stringify(filter), () => window.nifrs.contractTotals(filter))
   const rows = data.value ?? []
   const total = rows.reduce((n, x) => n + x.count, 0)
@@ -56,7 +45,7 @@ export function ContractTotals({
     .filter(Boolean)
     .join(' · ')
   function download() {
-    setProgress(0)
+    reset()
     void task.start(async () => {
       const saved = await window.nifrs.exportContracts(filter, total)
       return saved
@@ -160,10 +149,7 @@ export function ContractTotals({
                       <progress value={progress} max={total} aria-label="Exportação de registos" />{' '}
                       {count(progress)} de {count(total)}
                     </span>
-                    <button
-                      className="control"
-                      onClick={() => void window.nifrs.cancelContractsExport()}
-                    >
+                    <button className="control" onClick={() => void window.nifrs.cancelExport()}>
                       Cancelar exportação
                     </button>
                   </>

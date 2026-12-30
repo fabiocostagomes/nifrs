@@ -5,6 +5,7 @@ import { StoreMembers } from './book-editor'
 import { Follow, Pick } from './entities'
 import { Reference, Budgets } from './analysis'
 import { ProfileForecasts } from './crossings'
+import { entityOperations } from './operations'
 import { count, date, money } from './model'
 import {
   useDesk,
@@ -28,12 +29,23 @@ export function Metric({ label, children }: { label: string; children: React.Rea
   )
 }
 function PreviousFunds({ p }: { p: ProfileData }) {
-  const { open, db } = useDesk()
+  const { open, db, visit } = useDesk()
   const a = p.pt2030,
     b = p.pt2020
   return (
     <>
-      <h3>Portugal 2030</h3>
+      <div className="row spread funding-links">
+        <h3>Portugal 2030</h3>
+        {a.total_operacoes > 0 && (
+          <button
+            className="link"
+            onClick={() => visit('operations', entityOperations('pt2030', p.nif))}
+          >
+            Ver todas as operações PT2030
+            <ChevronRight size={13} />
+          </button>
+        )}
+      </div>
       {!has(db, 'pt2030_entidades') ? (
         <p>Fonte ausente da base.</p>
       ) : !a.total_operacoes ? (
@@ -86,7 +98,18 @@ function PreviousFunds({ p }: { p: ProfileData }) {
           </table>
         </>
       )}
-      <h3>Portugal 2020 e MAR 2020</h3>
+      <div className="row spread funding-links">
+        <h3>Portugal 2020 e MAR 2020</h3>
+        {b.total_operacoes > 0 && (
+          <button
+            className="link"
+            onClick={() => visit('operations', entityOperations('earlier', p.nif))}
+          >
+            Ver todas as operações de 2020
+            <ChevronRight size={13} />
+          </button>
+        )}
+      </div>
       {!coverage(db, 'earlier').available ? (
         <p>Fonte ausente da base.</p>
       ) : !b.total_operacoes ? (
@@ -364,7 +387,7 @@ function Summary({ p }: Props) {
   )
 }
 function Funding({ p }: Props) {
-  const { open, db } = useDesk()
+  const { open, db, visit } = useDesk()
   const { prr, eu_fts: eu } = p
   return (
     <>
@@ -383,7 +406,14 @@ function Funding({ p }: Props) {
         head={['Papel', '#Projetos', '#Contratado', '#Pago']}
         rows={prr.totais_por_papel.map((r) => [
           r.papel,
-          count(r.num_projetos),
+          <button
+            className="link"
+            aria-label={'Ver projetos como ' + r.papel}
+            onClick={() => visit('operations', entityOperations('prr', p.nif, r.papel))}
+          >
+            {count(r.num_projetos)}
+            <ChevronRight size={13} />
+          </button>,
           money(r.valor_contratado),
           money(r.valor_pago),
         ])}

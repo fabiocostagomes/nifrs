@@ -51,6 +51,7 @@ type Distribution = {
   mediana: number
 }
 export type Call = Omit<Summary, 'fundo_mediano'> & {
+  codigos_origem?: string[]
   edicao: string | null
   programas: string[]
   total_entidades: number
@@ -101,6 +102,42 @@ export type Entity = {
   is_consignacao_irs?: boolean
   sede: string | null
   cae: string | null
+}
+export type ProjectSource = 'pt2030' | 'prr' | 'earlier'
+export type ProjectsFilter = {
+  source: ProjectSource
+  nif: string
+  role: string
+  text: string
+  program: string
+  status: string
+  calls: string[]
+  page: number
+}
+export type ProjectRow = {
+  code: string
+  title: string | null
+  source: Operation['fonte']
+  call: string | null
+  program: string | null
+  status: string | null
+  origin: string | null
+  planned: string | null
+  closed: string | null
+  value: number | null
+  executed: number | null
+  paid: number | null
+}
+export type ProjectResults = {
+  rows: ProjectRow[]
+  programs: string[]
+  statuses: string[]
+  roles: string[]
+  count: number
+  covered: number
+  total: number | null
+  role: string | null
+  nif: string | null
 }
 export type Participation = {
   nif: string
@@ -578,9 +615,11 @@ export type Bridge = Omit<
   contracts(filter: ContractFilter, origin?: 'agenda'): Promise<Contract[]>
   baseRecord(key: BaseKey): Promise<BaseRecord>
   saveParticipations(code: string, filter: string, expected: number): Promise<boolean>
+  operations(filter: ProjectsFilter): Promise<ProjectResults>
+  exportOperations(filter: ProjectsFilter, expected: number): Promise<number | null>
   exportContracts(filter: ContractFilter, expected: number): Promise<number | null>
-  cancelContractsExport(): Promise<void>
-  onContractProgress(listener: (completed: number) => void): () => void
+  cancelExport(): Promise<void>
+  onExportProgress(listener: (completed: number) => void): () => void
   contractTotals(filter: ContractFilter): Promise<ContractTotal[]>
   remove(nif: string): Promise<boolean>
   savedNotices(): Promise<SavedNotice[]>

@@ -6,6 +6,8 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 - [Ficha de operação](docs/operacoes.md) na CLI, API e MCP para consultar os valores globais, os participantes coletivos e as parcelas individuais por papel. A ficha distingue dados publicados de estimativas proporcionais.
 
+- [Operações de financiamento](docs/desktop.md#operações-de-financiamento) na aplicação de computador. As aprovações, a ficha de cada entidade e os contratos ligados ao PRR abrem os projetos correspondentes. A pesquisa distingue o montante global da participação selecionada e permite exportar todas as páginas para CSV.
+
 - O histórico de cada contrato permite seguir o anúncio, as modificações e as referências ao PRR. Os atos da mesma data com valores divergentes têm um aviso. Corrigida a apresentação de códigos CPV que coincidiam com o formato de um NIF pessoal.
 
 - [Pesquisa de contratos por comprador e fornecedor](docs/desktop.md#contratação-e-análise) com acesso a partir das relações entre entidades. Os totais anuais e a exportação CSV incluem todas as páginas da seleção, sem repetir contratos com vários fornecedores ou categorias.

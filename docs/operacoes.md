@@ -14,6 +14,12 @@ nifrs --json operacao COMPETE2030-FEDER-03125600 \
   | jq '.participacoes[] | select(.nif == "502286296")'
 ```
 
+## Consultar vários projetos
+
+Na [aplicação de computador](desktop.md#operações-de-financiamento), a lista **Operações** agrega o apoio por fonte ou por NIF e permite exportar as linhas de todas as páginas. O CSV da ficha de uma operação tem outra unidade de análise. Cada linha corresponde a um participante e ao seu papel nesse projeto.
+
+No ecrã **Aprovações**, o número de operações de um aviso abre a mesma lista. O filtro inclui as grafias publicadas do código desse aviso. Ao partir de um beneficiário do PRR, o papel inicial é **Beneficiário Final**. Há operações sem beneficiário identificado, pelo que a soma das linhas dos beneficiários pode ficar aquém do total do aviso.
+
 ## Como interpretar
 
 O campo `aprovado` na raiz pertence à operação. O mesmo campo dentro de `participacoes` diz respeito ao participante. Por exemplo, na edição de 15 de dezembro de 2026, a operação acima tem 793 550,37 € aprovados e sete entidades. A participação da NERLEI tem 159 821,04 € aprovados. Os valores podem ter mais de duas casas decimais na fonte. Arredonda apenas ao apresentar.

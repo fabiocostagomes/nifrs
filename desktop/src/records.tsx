@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, CircleAlert, X } from 'lucide-react'
 import { count, date, matches, money } from './model'
 import { Profile, Metric } from './profile'
+import { callOperations } from './operations'
 import { OperationDetail } from './operation-detail'
 import { Recurring } from './recurring'
 import { Inspector } from './plan'
@@ -113,6 +114,7 @@ export function Approvals({ open }: { open: Navigate }) {
 }
 
 function Beneficiaries({ call: c, open, db }: { call: Call; open: Navigate; db: Status }) {
+  const { visit } = useDesk()
   const [q, setQ] = useState('')
   const none = c.fundo_aprovado > 0 && c.entidades[0]?.fundo_aprovado === 0
   const rows = c.entidades.filter((e) => matches(e.nif + ' ' + e.nome, q))
@@ -166,7 +168,18 @@ function Beneficiaries({ call: c, open, db }: { call: Call; open: Navigate; db: 
                   <button className="record-link">{e.nome || e.nif}</button>
                 </td>
                 <td>{e.nif}</td>
-                <td className="num">{e.operacoes}</td>
+                <td className="num">
+                  <button
+                    className="link"
+                    aria-label={'Ver operações de ' + e.nif + ' neste aviso'}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      visit('operations', callOperations(c, e.nif))
+                    }}
+                  >
+                    {count(e.operacoes)}
+                  </button>
+                </td>
                 <td className="num">{money(e.fundo_aprovado)}</td>
                 <td>
                   <ChevronRight size={15} />
@@ -185,6 +198,7 @@ function Beneficiaries({ call: c, open, db }: { call: Call; open: Navigate; db: 
 }
 
 function Portrait({ id, open, db }: { id: string; open: Navigate; db: Status }) {
+  const { visit } = useDesk()
   const { value: c, error } = useQuery(id, () => window.nifrs.call(id))
   if (!c) return <Notice error={error} />
   const amounts = c.fundo_por_operacao
@@ -197,7 +211,15 @@ function Portrait({ id, open, db }: { id: string; open: Navigate; db: Status }) 
       <p className="muted">{c.programas.join(' · ')}</p>
       <NoticeTools notice={callRef(c)} />
       <div className="stats">
-        <Metric label="Operações">{count(c.total_operacoes)}</Metric>
+        <Metric label="Operações">
+          <button
+            className="link project-count"
+            onClick={() => visit('operations', callOperations(c))}
+            aria-label="Ver operações deste aviso"
+          >
+            {count(c.total_operacoes)} <ChevronRight size={14} />
+          </button>
+        </Metric>
         <Metric label="Fundo aprovado">{money(c.fundo_aprovado)}</Metric>
         <Metric label="Mediana por operação">{money(amounts?.mediana ?? null)}</Metric>
         <Metric label="Pago">{money(c.fundo_pago)}</Metric>

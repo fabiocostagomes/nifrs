@@ -1,9 +1,8 @@
-import { publicText } from './public-text.ts'
+import { publicText, matcher } from './public-text.ts'
 import { baseRecord, type BaseKey, type BaseRecord } from './base-record.ts'
 import { contractCsv } from './contract-csv.ts'
 import { asNif } from './identifiers.ts'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
-import { parentPort, workerData } from 'node:worker_threads'
 import type { Contract, ContractFilter, ContractTotal, Month, Party } from './types'
 
 export type Request =
@@ -29,26 +28,6 @@ function categories(raw: unknown, extra: string[]) {
   return [...labels.values()].join(' ; ') || null
 }
 
-// Preparar uma vez por pesquisa em vez de normalizar cada descrição da base.
-function matcher(text: string) {
-  const variants: Record<string, string> = {
-    a: '[aáàâãä]',
-    c: '[cç]',
-    e: '[eéèêë]',
-    i: '[iíìîï]',
-    o: '[oóòôõö]',
-    u: '[uúùûü]',
-  }
-  const literal = text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    .replace(/[aceiou]/g, (c) => variants[c])
-  const pattern = new RegExp(literal, 'iu')
-  const numeric = /\d/.test(text)
-  return (value: string) => pattern.test(value) && (!numeric || pattern.test(publicText(value)))
-}
 function validateDate(value: string) {
   if (value === '') return
   if (
@@ -70,6 +49,7 @@ function dateSpan(f: ContractFilter) {
 export function procurement(
   file: string,
   req: Request,
+  progress?: (total: number) => void,
 ): Month[] | Contract[] | ContractTotal[] | number | BaseRecord {
   const db = new DatabaseSync(file, { readOnly: true, allowExtension: false })
   try {
@@ -237,20 +217,9 @@ export function procurement(
         }
       }
     }
-    if (req.output !== undefined)
-      return contractCsv(req.output, records(true), f.mode, (progress) =>
-        parentPort?.postMessage({ progress }),
-      )
+    if (req.output !== undefined) return contractCsv(req.output, records(true), f.mode, progress)
     return [...records(false)]
   } finally {
     db.close()
-  }
-}
-
-if (parentPort) {
-  try {
-    parentPort.postMessage({ data: procurement(workerData.file, workerData.req) })
-  } catch (e) {
-    parentPort.postMessage({ error: e instanceof Error ? e.message : 'Consulta indisponível.' })
   }
 }

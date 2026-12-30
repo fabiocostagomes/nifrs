@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { streamCsv } from './stream-csv.ts'
 import { csvCell } from './csv.ts'
 import type { Contract, ContractFilter } from './types'
 
@@ -26,31 +26,29 @@ export function contractCsv(
       ? []
       : ['NIFs dos fornecedores', 'Fornecedores', 'Assinatura', 'Prazo inicial (dias)']),
   ]
-  let block = '\uFEFF' + columns.map(csvCell).join(';') + '\r\n'
-  let total = 0
-  for (const item of rows) {
-    const parties = (role: string) => {
-      const list = item.parties.filter((p) => p.role === role)
-      return [list.map((p) => p.nif).join(' | '), list.map((p) => p.name).join(' | ')].map(csvCell)
-    }
-    const price = item.price === null ? '' : item.price.toFixed(2).replace('.', ',')
-    const fields = [
-      ...[item.id, item.description, item.date].map(csvCell),
-      price,
-      csvCell(item.procedure),
-      csvCell(item.cpv),
-      ...parties('adjudicante'),
-    ]
-    if (!notices)
-      fields.push(...parties('adjudicatario'), csvCell(item.signed), String(item.days ?? ''))
-    block += fields.join(';') + '\r\n'
-    ++total
-    if (total % 1000 === 0 || block.length >= 512 * 1024) {
-      writeFileSync(output, block)
-      progress?.(total)
-      block = ''
-    }
-  }
-  if (block) writeFileSync(output, block)
-  return total
+  return streamCsv(
+    output,
+    columns,
+    rows,
+    (item) => {
+      const parties = (role: string) => {
+        const list = item.parties.filter((p) => p.role === role)
+        return [list.map((p) => p.nif).join(' | '), list.map((p) => p.name).join(' | ')].map(
+          csvCell,
+        )
+      }
+      const price = item.price === null ? '' : item.price.toFixed(2).replace('.', ',')
+      const fields = [
+        ...[item.id, item.description, item.date].map(csvCell),
+        price,
+        csvCell(item.procedure),
+        csvCell(item.cpv),
+        ...parties('adjudicante'),
+      ]
+      if (!notices)
+        fields.push(...parties('adjudicatario'), csvCell(item.signed), String(item.days ?? ''))
+      return fields
+    },
+    progress,
+  )
 }

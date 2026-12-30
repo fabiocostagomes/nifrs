@@ -17,7 +17,7 @@ const executable = resolve(path)
 await access(executable, constants.X_OK)
 if (!env.NIFRS_OLD_DB)
   console.log('Sem NIFRS_OLD_DB. A troca para uma edição anterior ficará por testar.')
-for (const test of ['smoke', 'desktop', 'saved', 'crossings', 'books']) {
+for (const test of ['smoke', 'desktop', 'saved', 'crossings', 'books', 'operations']) {
   console.log('A testar · ' + test)
   const result = spawnSync(process.execPath, ['tests/' + test + '.mjs', executable], {
     env,

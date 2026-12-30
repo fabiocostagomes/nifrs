@@ -29,6 +29,13 @@ A pesquisa mostra até 100 entidades por consulta. Refina os resultados por font
 4. **Editar carteira** permite mudar o nome, acrescentar NIFs e retirar linhas. **Apagar carteira** remove a lista após confirmação. Estas ações mantêm as outras carteiras, o acompanhamento, os avisos e as notas.
 5. Ao mudar de base, os nomes são lidos de novo. Os NIFs ausentes ficam assinalados e são preservados na carteira. Quando voltares à edição anterior, as entidades ficam novamente disponíveis. **Atualizar carteiras** relê alterações feitas noutra janela.
 
+### Operações de financiamento
+
+1. Em **Operações**, escolhe Portugal 2030, PRR ou PT e MAR 2020. Pesquisa parte do código, aviso ou título. Para procurar o código completo, usa `#COMPETE2030-FEDER-03125600` ou `#01/C15-i05/2021.P25`. Combina a pesquisa com o programa, investimento ou estado, consoante a fonte. **Repor** limpa os filtros dessa fonte.
+2. Sem NIF, cada linha representa uma operação e mostra os respetivos valores globais. Indica um NIF coletivo para ver apenas as suas participações. Também podes abrir esta lista na ficha em **Fundos**. No PRR, confirma o papel selecionado. Cada consulta soma as parcelas do mesmo papel numa só linha por projeto. Para comparar papéis, muda de opção e mantém os montantes separados.
+3. Em **Aprovações**, abre `MPr-2024-5` e seleciona o número de operações. Na edição de 15 de dezembro de 2026 aparecem 21 operações com um total aprovado de 32 088 229,71 €. Indica `502286296` para restringir o resultado à NERLEI. Também podes selecionar o número de operações diretamente na linha desse beneficiário no aviso.
+4. A tabela mostra 100 linhas por página. A contagem e o total abrangem toda a seleção. Quando há montantes em falta, a aplicação diz quantas operações têm valor. **Exportar CSV** inclui a seleção completa e identifica o âmbito dos montantes na segunda coluna. Nas consultas por entidade inclui o NIF. Podes cancelar sem perder o ficheiro que já existia no destino.
+
 ### Ficha de operação
 
 Procura `502286296` em **Entidades**. Em **Fundos**, seleciona `COMPETE2030-FEDER-03125600` na secção Portugal 2030. Compara o total aprovado com a linha destacada da entidade. Os campos de datas e condições distinguem início previsto, início efetivo, conclusão e financiamento. Podes abrir o aviso original ou a ficha de outro participante e regressar com **Voltar**.
@@ -167,6 +174,8 @@ A segunda prova também verifica o carregamento da fonte e a mudança de cores. 
 A quarta prova, de cruzamentos, testa a navegação por teclado e o percurso entre previsão, edição e ficha. Verifica a separação da lista temporária, da comparação e do acompanhamento. Verifica ainda o CSV, o HTML e a impressão A4 sem pedidos externos, bem como as datas previstas no calendário. A prova de favoritos testa também a exportação de lembretes futuros sem o texto das notas. Usa duas cópias temporárias da base para simular a troca para uma edição parcial e confirmar que a aplicação assinala a falta da fonte.
 
 A quinta prova exercita a criação e a edição de carteiras, o cancelamento sem escrita, a comparação, o reinício e a remoção com confirmação. Numa cópia da base muda o nome de uma entidade e retira outra. Confirma depois que o regresso à base completa recupera ambas.
+
+A sexta prova percorre as operações por fonte, aviso e entidade. Confere a paginação, a diferença entre valores da operação e de cada participante, um projeto do PRR com 13 parcelas e o cancelamento de uma exportação em curso.
 
 Em Linux, o executável por omissão é `./abrir`. Nos outros sistemas, passa o caminho do executável do pacote depois de `--`. As provas correm em série. Para repetir apenas uma, usa por exemplo `NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir`.
 

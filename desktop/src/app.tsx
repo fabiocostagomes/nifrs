@@ -14,6 +14,7 @@ import {
   ChartNoAxesColumn,
   Scale,
   FileCheck2,
+  Files,
   Landmark,
   PanelsTopLeft,
   Factory,
@@ -22,6 +23,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { Planner } from './plan'
+import { Operations } from './operations'
 import { Approvals, Records } from './records'
 import { Entities, Comparison, Watching } from './entities'
 import { Home } from './overview'
@@ -57,6 +59,7 @@ const pages = [
   { id: 'contracts', title: 'Contratos', icon: Landmark, group: 'Contratação e fundos' },
   { id: 'plan', title: 'Avisos previstos', icon: CalendarDays },
   { id: 'approvals', title: 'Aprovações', icon: FileCheck2 },
+  { id: 'operations', title: 'Operações', icon: Files },
   { id: 'rank', title: 'Rankings', icon: ChartNoAxesColumn, group: 'Análise' },
   { id: 'sector', title: 'Setores', icon: Factory },
   { id: 'region', title: 'Concelhos', icon: MapPinned },
@@ -307,6 +310,8 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
         return <Watching initial={seed} />
       case 'contracts':
         return <Contracts initial={seed} />
+      case 'operations':
+        return <Operations initial={seed} />
       case 'rank':
         return <Rankings initial={seed as Ranking | undefined} />
       case 'sector':

@@ -4,7 +4,7 @@ import { cp, rm } from 'node:fs/promises'
 // O pacote copia dist por inteiro, incluindo as fontes com nomes gerados pelo esbuild.
 await rm(new URL('../dist/', import.meta.url), { recursive: true, force: true })
 await build({
-  entryPoints: ['src/main.ts', 'src/preload.ts', 'src/procurement.ts'],
+  entryPoints: ['src/main.ts', 'src/preload.ts', 'src/local-reader.ts'],
   bundle: true,
   external: ['electron'],
   platform: 'node',
