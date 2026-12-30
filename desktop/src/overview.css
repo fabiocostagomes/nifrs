@@ -350,3 +350,58 @@ meter::-webkit-meter-optimum-value {
     padding-block: 15px;
   }
 }
+
+.contract-totals {
+  width: 900px;
+}
+.totals-body {
+  padding: 22px;
+  overflow: auto;
+}
+.totals-body h2 {
+  font-size: 18px;
+}
+.totals-body table {
+  margin: 19px 0;
+}
+.totals-body td {
+  white-space: nowrap;
+  padding: 10px 8px;
+  font-size: 12px;
+}
+.totals-body th {
+  padding: 10px 8px;
+}
+.totals-body p {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.toolbar.party-filters {
+  background: var(--shade);
+  padding-block: 8px;
+}
+.party-filters .control {
+  font: 13px var(--mono);
+}
+.inspector .party-filter {
+  font-size: 11.5px;
+}
+.inspector .party-filter:disabled {
+  visibility: hidden;
+}
+.role-tools {
+  flex-wrap: wrap;
+}
+
+.totals-body footer {
+  border-top: var(--line);
+  margin-top: 16px;
+  padding-top: 14px;
+}
+.totals-body footer p {
+  margin: 0;
+}
+.totals-body footer .row {
+  color: var(--secondary);
+  font-size: 12px;
+}

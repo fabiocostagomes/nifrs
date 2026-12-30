@@ -590,7 +590,7 @@ function ContractAnalysis({ p }: Props) {
 }
 
 function Tenders({ p }: Props) {
-  const { db } = useDesk()
+  const { db, visit } = useDesk()
   const b = p.portal_base
   const [role, pick] = useState<'supplier' | 'buyer' | 'notices' | 'changes' | 'analysis'>(
     b.como_adjudicatario.total_no_periodo
@@ -608,18 +608,39 @@ function Tenders({ p }: Props) {
     role === 'supplier' ? p.analise.base_como_adjudicatario : p.analise.base_como_adjudicante
   return (
     <>
-      <Toggle
-        label="Participação"
-        options={{
-          supplier: 'Fornecedor',
-          buyer: 'Comprador',
-          notices: 'Anúncios',
-          changes: 'Modificações',
-          analysis: 'Análise',
-        }}
-        value={role}
-        change={pick}
-      />
+      <div className="row spread role-tools">
+        <Toggle
+          label="Participação"
+          options={{
+            supplier: 'Fornecedor',
+            buyer: 'Comprador',
+            notices: 'Anúncios',
+            changes: 'Modificações',
+            analysis: 'Análise',
+          }}
+          value={role}
+          change={pick}
+        />
+        {((role === 'buyer' || role === 'supplier') && d.total_no_periodo > 0) ||
+        (role === 'notices' && b.anuncios.total_anuncios > 0) ? (
+          <button
+            className="link"
+            onClick={() =>
+              visit(
+                'contracts',
+                role === 'notices'
+                  ? 'notices-by:' + p.nif
+                  : role === 'supplier'
+                    ? 'parties::' + p.nif
+                    : 'parties:' + p.nif,
+              )
+            }
+          >
+            {role === 'notices' ? 'Ver todos os anúncios' : 'Ver todos os contratos'}{' '}
+            <ArrowUpRight size={14} />
+          </button>
+        ) : null}
+      </div>
       {!coverage(db, role === 'notices' ? 'calls' : role === 'changes' ? 'changes' : 'contracts')
         .available ? (
         <Notice>Faltam dados do Portal BASE para esta consulta.</Notice>
@@ -745,11 +766,12 @@ function Fiscal({ p }: Props) {
 }
 const percent = (v?: number | null) => (v == null ? '—' : count(v) + ' %')
 function Relations({ p }: Props) {
+  const { visit } = useDesk()
   const a = p.analise,
     g = a.grupo_economico
   const lists = [
-    ['Compradores', a.top_compradores_base],
-    ['Fornecedores', a.top_fornecedores_base],
+    ['Compradores', a.top_compradores_base, (nif: string) => 'parties:' + nif + ':' + p.nif],
+    ['Fornecedores', a.top_fornecedores_base, (nif: string) => 'parties:' + p.nif + ':' + nif],
     ['Parceiros de consórcio', a.top_parceiros_consorcio],
     ['Concedentes · IGF', a.top_concedentes_igf],
   ] as const
@@ -767,14 +789,26 @@ function Relations({ p }: Props) {
           r.rel_label_pt,
         ])}
       />
-      {lists.map(([label, rows]) => (
+      {lists.map(([label, rows, pair]) => (
         <Sheet
           key={label}
           heading={label}
           head={['Entidade', '#Registos', '#Valor associado', '#Quota']}
           rows={rows.map((r) => [
             <EntityLink nif={r.nif}>{r.nome}</EntityLink>,
-            r.contagem,
+            pair && r.nif ? (
+              <button
+                className="link"
+                aria-label={'Ver contratos com ' + r.nome}
+                title="Ver os contratos entre as duas entidades"
+                onClick={() => visit('contracts', pair(r.nif))}
+              >
+                {count(r.contagem)}
+                <ArrowUpRight size={13} />
+              </button>
+            ) : (
+              r.contagem
+            ),
             money(r.valor_total),
             percent(r.quota_valor_pct),
           ])}

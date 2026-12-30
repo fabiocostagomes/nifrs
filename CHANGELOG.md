@@ -4,6 +4,8 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- [Pesquisa de contratos por comprador e fornecedor](docs/desktop.md#contratação-e-análise) com acesso a partir das relações entre entidades. Os totais anuais e a exportação CSV incluem todas as páginas da seleção, sem repetir contratos com vários fornecedores ou categorias.
+
 - [Relatório imprimível e calendário](docs/desktop.md#relatório-e-calendário) na aplicação de computador. O relatório separa a mediana da edição das participações individuais. Os calendários distinguem as datas previstas dos lembretes pessoais e excluem notas e listas de entidades. As exportações locais preservam o ficheiro anterior se a gravação falhar.
 
 - O PRR conta projetos distintos por NIF e papel na ficha, na comparação, na consulta em lote e nos rankings. As parcelas da mesma participação somam-se mesmo quando têm o mesmo valor. A correção funciona com a base instalada.

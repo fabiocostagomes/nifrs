@@ -163,6 +163,8 @@ Em **Acompanhar → Cruzamentos**, [cruza uma lista de entidades com as previsõ
 
 A interface inclui a fonte JetBrains Mono. Em [Cores da aplicação](docs/desktop.md#cores-da-aplicação), escolhe o modo claro ou escuro, segue o sistema ou usa a paleta ativa do Omarchy em Linux.
 
+Em **Contratos → Partes**, pesquisa pelo NIF do comprador, do fornecedor ou pelos dois. A contagem nas relações de uma entidade abre os [contratos entre as duas partes](docs/desktop.md#contratação-e-análise). **Totais** mostra a repartição anual e permite exportar todas as páginas para CSV.
+
 ## Acompanhar entidades
 
 ```bash

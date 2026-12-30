@@ -1,3 +1,5 @@
+import { csvCell } from './csv.ts'
+import { asNif } from './identifiers.ts'
 import { matches, ordered } from './model.ts'
 import { comparableEditions } from './recurrence.ts'
 import type { Forecast, Plan } from './types'
@@ -23,10 +25,7 @@ export function listInput(raw: string) {
     .filter(Boolean)
   if (/^(nif|nipc)$/i.test(cells[0])) cells.shift()
   if (cells.length < 1 || cells.length > 500) throw new Error('Indica entre 1 e 500 NIFs.')
-  return cells.map((v) => {
-    const digits = v.replace(/^pt/i, '').replace(/[\s.\-‐‑–—]/g, '')
-    return /^\d{9}$/.test(digits) ? digits : 'invalido'
-  })
+  return cells.map((v) => asNif(v) ?? 'invalido')
 }
 
 type BatchRow = { status: string; nif: string; summary?: { nome_principal: string } }
@@ -82,7 +81,7 @@ export function crossings(plan: Plan, parties: Party[], today: string): Crossing
 
 export type Scope = 'all' | 'upcoming' | 'recurring'
 export function filterCrossings(groups: Crossing[], query: string, scope: Scope, today: string) {
-  const terms = query.trim().replace(/^(?:pt\s*)?(\d{3})[\s.-]*(\d{3})[\s.-]*(\d{3})$/i, '$1$2$3')
+  const terms = asNif(query) ?? query.trim()
   return groups.flatMap(({ forecast, parties }) => {
     if (scope === 'upcoming' && (!forecast.inicio_previsto || forecast.inicio_previsto < today))
       return []
@@ -138,16 +137,14 @@ export function portfolioCsv(rows: (string | null)[][]) {
   ]
   if (!Array.isArray(rows) || !rows.length || rows.length > 100000)
     throw new Error('Lista de participações inválida.')
-  function cell(raw: string | null) {
-    if (raw === null) return '""'
-    if (typeof raw !== 'string' || raw.length > 10000) throw new Error('Campo inválido.')
-    // Impedir a interpretação de texto da fonte como fórmula numa folha de cálculo.
-    const text = raw.replace(/[\x00-\x1f]/g, ' ').replaceAll('"', '""')
-    return '"' + (/^\s*[=+@-]/.test(text) ? "'" : '') + text + '"'
-  }
   const lines = [header, ...rows].map((row) => {
     if (!Array.isArray(row) || row.length !== header.length) throw new Error('Colunas inválidas.')
-    return row.map(cell).join(';')
+    return row
+      .map((raw) => {
+        if (typeof raw === 'string' && raw.length > 10000) throw new Error('Campo inválido.')
+        return csvCell(raw)
+      })
+      .join(';')
   })
   return '\uFEFF' + lines.join('\r\n') + '\r\n'
 }

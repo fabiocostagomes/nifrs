@@ -491,6 +491,8 @@ export type Notifications = 'on' | 'off' | 'weekly'
 export type Palette = { name: string; bg: string; fg: string; accent: string; dark: boolean }
 export type ContractFilter = {
   mode: 'published' | 'ending' | 'notices'
+  supplier?: string
+  buyer?: string
   page?: number
   text: string
   from: string
@@ -509,6 +511,14 @@ export type Contract = {
   signed: string | null
   days: number | null
 }
+export type ContractTotal = {
+  year: string | null
+  count: number
+  priced: number
+  value: number | null
+  lowest: number | null
+  highest: number | null
+}
 export type Month = { month: string; value: number; total: number }
 export type OfficialPage = 'plan' | 'calls'
 export type Bridge = Omit<
@@ -520,7 +530,11 @@ export type Bridge = Omit<
   linux: boolean
   palette(): Promise<Palette | null>
   months(year: string): Promise<Month[]>
-  contracts(filter: ContractFilter): Promise<Contract[]>
+  contracts(filter: ContractFilter, origin?: 'agenda'): Promise<Contract[]>
+  exportContracts(filter: ContractFilter, expected: number): Promise<number | null>
+  cancelContractsExport(): Promise<void>
+  onContractProgress(listener: (completed: number) => void): () => void
+  contractTotals(filter: ContractFilter): Promise<ContractTotal[]>
   remove(nif: string): Promise<boolean>
   savedNotices(): Promise<SavedNotice[]>
   books(): Promise<Book[]>

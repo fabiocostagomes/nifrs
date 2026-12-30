@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { readFile } from 'node:fs/promises'
-import { writeExport } from './export-file'
+import { atomicExport, writeExport } from './export-file'
 import { printBrief } from './brief'
 import { planCalendar, reminderCalendar } from './calendar'
 import { queries } from './queries'
@@ -58,20 +58,31 @@ async function palette() {
 }
 
 // O SQLite síncrono dos painéis do BASE fica fora da janela e do processo principal.
-function procurement(file: string, req: Request) {
+function procurement(file: string, req: Request, signal?: AbortSignal) {
   return new Promise((ok, fail) => {
+    signal?.throwIfAborted()
     const worker = new Worker(join(__dirname, 'procurement.cjs'), { workerData: { file, req } })
-    const timeout = setTimeout(() => void worker.terminate(), 30000)
-    worker.once('message', ({ error, data }) => (error ? fail(new Error(error)) : ok(data)))
+    const stop = () => void worker.terminate()
+    const timeout = 'output' in req ? undefined : setTimeout(stop, 30000)
+    signal?.addEventListener('abort', stop, { once: true })
+    worker.on('message', ({ error, data, progress }) => {
+      if (progress !== undefined) {
+        for (const win of BrowserWindow.getAllWindows())
+          win.webContents.send('contract-progress', progress)
+      } else if (error) fail(new Error(error))
+      else ok(data)
+    })
     worker.once('error', fail)
     worker.once('exit', (code) => {
       clearTimeout(timeout)
-      if (code) fail(new Error('A consulta do Portal BASE excedeu o tempo disponível.'))
+      signal?.removeEventListener('abort', stop)
+      if (signal?.aborted) fail(signal.reason)
+      else if (code) fail(new Error('A consulta do Portal BASE excedeu o tempo disponível.'))
     })
   })
 }
 
-async function save(data: string, name: string, extension: string) {
+async function destination(name: string, extension: string) {
   const result = await dialog.showSaveDialog({
     defaultPath: name + '.' + extension,
     filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
@@ -79,7 +90,12 @@ async function save(data: string, name: string, extension: string) {
   if (result.canceled || !result.filePath) return false
   if (!result.filePath.toLowerCase().endsWith('.' + extension))
     throw new Error('Escolhe um ficheiro com extensão .' + extension + '.')
-  await writeExport(result.filePath, data)
+  return result.filePath
+}
+async function save(data: string, name: string, extension: string) {
+  const path = await destination(name, extension)
+  if (!path) return false
+  await writeExport(path, data)
   return true
 }
 
@@ -283,7 +299,57 @@ app.whenReady().then(() => {
     return save(await current.batch(result.filePaths[0]), 'nifrs-entidades', 'csv')
   })
   handle('months', async (year) => procurement((await db.status()).db_path, { year }))
-  handle('contracts', async (filter) => procurement((await db.status()).db_path, { filter }))
+  let exporting: AbortController | undefined
+  handle('cancelContractsExport', () => exporting?.abort())
+  handle('exportContracts', async (filter, expected) => {
+    if (exporting) throw new Error('Já está em curso uma exportação.')
+    const current = db
+    const action = new AbortController()
+    exporting = action
+    try {
+      const path = await destination(
+        filter.mode === 'notices' ? 'nifrs-anuncios' : 'nifrs-contratos',
+        'csv',
+      )
+      if (!path) return null
+      const { db_path } = await current.status()
+      return await atomicExport(
+        path,
+        async (file) => {
+          const count = await procurement(db_path, { filter, output: file.fd }, action.signal)
+          if (typeof count !== 'number' || count !== expected || db !== current)
+            throw new Error('Os resultados mudaram. Atualiza a pesquisa e volta a exportar.')
+          return count
+        },
+        action.signal,
+      )
+    } catch (error) {
+      if (action.signal.aborted) return null
+      throw error
+    } finally {
+      exporting = undefined
+    }
+  })
+  // Cada painel só precisa da consulta mais recente. Uma pesquisa longa
+  // substituída ao escrever não deve competir com a atual nem com a agenda.
+  function latest() {
+    let active: AbortController | undefined
+    return async (request: Request) => {
+      active?.abort(new Error('Pesquisa substituída.'))
+      const next = new AbortController()
+      active = next
+      try {
+        return await procurement((await db.status()).db_path, request, next.signal)
+      } finally {
+        if (active === next) active = undefined
+      }
+    }
+  }
+  const search = latest(),
+    totals = latest(),
+    agenda = latest()
+  handle('contractTotals', (filter) => totals({ filter, totals: true }))
+  handle('contracts', (filter, origin) => (origin === 'agenda' ? agenda : search)({ filter }))
   handle('palette', palette)
   handle('open', (page) => {
     if (page === 'plan') return shell.openExternal('https://portugal2030.pt/plano-anual-de-avisos/')

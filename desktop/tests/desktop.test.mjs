@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parsePalette } from '../src/appearance.ts'
+import { atomicExport } from '../src/export-file.ts'
 import { procurement } from '../src/procurement.ts'
 import { includesSource } from '../src/model.ts'
 import { queries } from '../src/queries.ts'
@@ -102,6 +103,28 @@ test('Totais mensais, várias partes e vários CPV não multiplicam preços ou c
   assert.equal(lookup(file, { text: '123 456' }).length, 0)
   assert.equal(lookup(file, { text: "' OR 1=1 --" }).length, 0)
 })
+test('CPV conserva códigos que coincidem com NIFs e inclui categorias além das três do resumo', (t) => {
+  const file = fixture(t)
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`
+      INSERT INTO base_contrato_cpv VALUES ('100','15870000-7');
+      UPDATE base_contratos SET cpv='18200000-1 - Casacos 215123140 ; 11111111-1 ; 22000000-2' WHERE id_contrato='100';
+      UPDATE base_anuncios SET cpv='18200000-1 - Casacos 215123140 ; 15870000-7' WHERE id_anuncio='33333';
+    `)
+  } finally {
+    db.close()
+  }
+  const [record] = lookup(file, { cpv: '15870000' })
+  assert.equal(
+    record.cpv,
+    '18200000-1 - Casacos [NIF-RGPD] ; 11111111-1 ; 22000000-2 ; 15870000-7 ; 22000001-3',
+  )
+  assert.equal(
+    lookup(file, { mode: 'notices', cpv: '15870000' })[0].cpv,
+    '18200000-1 - Casacos [NIF-RGPD] ; 15870000-7',
+  )
+})
 test('Datas inclusivas, fechos, prazo mínimo e anúncios por número, ID e CPV secundário', (t) => {
   const file = fixture(t)
   const rows = lookup(file, { mode: 'ending', from: '2027-01-01', to: '2027-01-01' })
@@ -123,4 +146,82 @@ test('Datas inclusivas, fechos, prazo mínimo e anúncios por número, ID e CPV 
   assert.throws(() => lookup(file, { from: '2026-03-01', to: '2026-02-01' }), /anterior/)
   assert.throws(() => lookup(file, { cpv: '*' }), /Filtro/)
   assert.throws(() => procurement(file, { year: '2026-01' }), /Ano inválido/)
+})
+
+test('NIF do comprador e do fornecedor delimitam a relação nos dois sentidos', (t) => {
+  const file = fixture(t)
+  const both = { buyer: 'PT 500.051.070', supplier: '508 085 888' }
+  assert.equal(lookup(file, both).length, 1)
+  assert.equal(lookup(file, { ...both, text: 'Sinalização', cpv: '220' }).length, 1)
+  assert.equal(lookup(file, { buyer: both.supplier, supplier: both.buyer }).length, 0)
+  assert.equal(lookup(file, { text: 'PT 508-085-888' }).length, 1)
+  assert.equal(lookup(file, { buyer: both.buyer, mode: 'notices' }).length, 2)
+  assert.throws(() => lookup(file, { ...both, mode: 'notices' }), /comprador/)
+  for (const buyer of ['123', '12ab', 'PT 12345678', true])
+    assert.throws(() => lookup(file, { buyer }), /NIF|Filtro/)
+  assert.throws(() => lookup(file, { supplier: '215123140' }), /coletivos/)
+  assert.throws(() => lookup(file, { text: 'PT 215 123 140' }), /coletivos/)
+})
+test('Totais e CSV atravessam todas as páginas, distinguem preços em falta e não duplicam partes', async (t) => {
+  const file = fixture(t)
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`
+      INSERT INTO base_anuncios VALUES ('33335','122/2026','Sem preço',NULL,NULL,NULL,'Concurso','500051070','Comprador');
+      INSERT INTO base_contratos VALUES ('104','=SOMA(2) 215123140',NULL,'2025-01-01',0,'Concurso',120,'2025-01-01',NULL);
+      INSERT INTO base_contratos VALUES ('105','Sem valor',NULL,'2025-06-01',NULL,'Concurso',180,'2025-01-01',NULL);
+      WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<105)
+        INSERT INTO base_contratos SELECT cast(n+1000 AS text),'Mais um','222','2024-01-01',20.5,'Concurso',120,'2024-01-01',NULL FROM seq;
+    `)
+  } finally {
+    db.close()
+  }
+  const filter = { mode: 'published', page: 1, cpv: '', text: '', from: '', to: '' }
+  function totals(patch = {}) {
+    return procurement(file, { filter: { ...filter, ...patch }, totals: true }).map((r) => ({
+      ...r,
+    }))
+  }
+  assert.deepEqual(
+    totals().map((r) => [r.year, r.count, r.priced, r.value]),
+    [
+      ['2026', 3, 3, 310],
+      ['2025', 2, 1, 0],
+      ['2024', 105, 105, 2152.5],
+    ],
+  )
+  assert.deepEqual(totals({ text: '500051070', cpv: '22' }), [
+    { year: '2026', count: 1, priced: 1, lowest: 100, highest: 100, value: 100 },
+  ])
+  assert.deepEqual(
+    totals({ mode: 'notices' }).map((r) => [r.year, r.count, r.priced, r.value]),
+    [
+      ['2027', 1, 1, 2000],
+      [null, 2, 1, 50],
+    ],
+  )
+  const out = file + '.csv'
+  const result = await atomicExport(out, async (fd) => procurement(file, { filter, output: fd.fd }))
+  assert.equal(result, 110)
+  const csv = readFileSync(out, 'utf8')
+  assert.equal(csv.charCodeAt(0), 0xfeff)
+  assert.equal(csv.trimEnd().split('\r\n').length, 111)
+  assert.equal(csv.match(/500000000/g).length, 1)
+  assert.ok(csv.includes('Fornecedor A | Fornecedor B'))
+  assert.ok(csv.includes(';20,50;'))
+  assert.ok(csv.includes("'=SOMA(2) [NIF-RGPD]"))
+  assert.ok(!csv.includes('215123140'))
+  const abort = new AbortController()
+  await assert.rejects(
+    atomicExport(
+      out,
+      async (fd) => {
+        await fd.writeFile('rascunho')
+        abort.abort()
+      },
+      abort.signal,
+    ),
+    { name: 'AbortError' },
+  )
+  assert.equal(readFileSync(out, 'utf8'), csv)
 })

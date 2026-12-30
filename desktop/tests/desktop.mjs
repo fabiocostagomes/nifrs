@@ -78,7 +78,7 @@ try {
     const errors = await w.evaluate(() =>
       [
         ...document.querySelectorAll(
-          'nav,main:not([hidden]),main:not([hidden]) .top,.record-dialog article:not([hidden]),.inspector,.toolbar',
+          'nav,main:not([hidden]),main:not([hidden]) .top,.record-dialog article:not([hidden]),.inspector,.toolbar,.contract-totals,.totals-body',
         ),
       ]
         .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
@@ -192,6 +192,87 @@ try {
   await main.locator('.party .record-link').first().click()
   await dialog.locator('article:visible h2').waitFor()
   await w.keyboard.press('Escape')
+  // Ver os dois lados de uma relação, seguir a seleção até a todos os anos
+  // e garantir que as exportações incluem mais do que a primeira página.
+  await nav('Entidades')
+  await profile('502286296')
+  await button('Relações', dialog).click()
+  await dialog.getByRole('button', { name: /Ver contratos com Ordem dos Contabilistas/ }).click()
+  const buyer = main.getByLabel('NIF do comprador')
+  const supplier = main.getByLabel('NIF do fornecedor')
+  await main.locator('.contract-info h2').waitFor()
+  assert.equal(await buyer.inputValue(), '503692310')
+  assert.equal(await supplier.inputValue(), '502286296')
+  assert.equal(await main.locator('.plan-row').count(), 2)
+  await shot('shared-contracts')
+  await button('Inverter papéis').click()
+  await main.getByText('Sem registos para estes filtros.').waitFor()
+  await button('Inverter papéis').click()
+  await button('Totais').click()
+  await dialog.getByRole('table', { name: 'Totais anuais' }).waitFor()
+  assert.equal(await dialog.locator('tbody tr').count(), 2)
+  assert.ok((await dialog.locator('h2').innerText()).replace(/\s/g, '').includes('19950,00'))
+  await shot('shared-contract-totals')
+  await button('2024', dialog).click()
+  await main.locator('.contract-info h2').waitFor()
+  assert.equal(await main.locator('.plan-row').count(), 1)
+  await main.getByText('BASE · Contrato 10606738', { exact: true }).waitFor()
+  await button('Repor').click()
+  const superseded = await w.evaluate(async () => {
+    const filter = { mode: 'published', from: '', to: '', cpv: '', text: 'serviços' }
+    const slow = window.nifrs.contracts(filter).then(
+      () => 'done',
+      (e) => e.message,
+    )
+    await new Promise((ok) => setTimeout(ok, 190))
+    const results = await Promise.all([
+      slow,
+      window.nifrs.contracts({ ...filter, text: '#10606738' }),
+      window.nifrs.contracts({ ...filter, mode: 'notices', text: '' }, 'agenda'),
+    ])
+    return [results[0], results[1][0].id, results[2].length]
+  })
+  assert.match(superseded[0], /Pesquisa substituída/)
+  assert.deepEqual(superseded.slice(1), ['10606738', 101])
+  await search.fill('PT 502 286 296')
+  await main.locator('.contract-info h2').waitFor()
+  assert.equal(await main.locator('.plan-row').count(), 2)
+  await button('NERLEI').click()
+  await button('Contratos', dialog).click()
+  await button('Ver todos os contratos', dialog).click()
+  assert.equal(await supplier.inputValue(), '502286296')
+  assert.equal(await buyer.inputValue(), '')
+  await buyer.fill('PT 500 051 070')
+  await supplier.fill('')
+  await main.locator('.contract-info h2').waitFor()
+  await button('Seguinte').click()
+  await main.getByText('Registos 101–200').waitFor()
+  await button('Totais').click()
+  const prices = dialog.getByRole('table', { name: 'Totais anuais' })
+  await prices.waitFor()
+  const totalRows = await prices.locator('tbody tr td:nth-child(2)').allTextContents()
+  const expected = totalRows.reduce((n, x) => n + Number(x.replace(/\s/g, '')), 0)
+  assert.ok(expected > 200)
+  const contractsCsv = join(work, 'contratos.csv')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, contractsCsv)
+  await button('Exportar CSV', dialog).click()
+  await dialog.getByText(/CSV guardado com/).waitFor()
+  const lines = (await readFile(contractsCsv, 'utf8')).trim().split('\r\n')
+  assert.equal(lines.length, expected + 1)
+  assert.equal(new Set(lines.slice(1).map((l) => l.split(';')[0])).size, expected)
+  assert.ok(lines.slice(1).every((l) => l.includes('500051070')))
+  await button('Fechar', dialog).click()
+  await button('Repor').click()
+  await button('Totais').click()
+  await button('Exportar CSV', dialog).click()
+  await button('Cancelar exportação', dialog).click()
+  await dialog.getByText('Exportação cancelada.').waitFor()
+  assert.equal((await readFile(contractsCsv, 'utf8')).trim(), lines.join('\r\n'))
+  await button('Fechar', dialog).click()
+  await nav('Entidades')
+  await search.fill('')
   await nav('Visão geral')
   await w.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
   await w.locator('main:visible input[data-search]:focus').waitFor()

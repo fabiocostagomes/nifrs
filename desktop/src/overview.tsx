@@ -1,9 +1,8 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState } from 'react'
 import { ArrowRight, ChevronRight, ChevronLeft, ArrowUpRight } from 'lucide-react'
 import { compact, count, date, money, months, names, ordered, today } from './model'
 import {
   Choice,
-  EntityLink,
   Notice,
   PageTitle,
   SearchBox,
@@ -15,7 +14,7 @@ import {
 } from './shared'
 import type { Remote } from './shared'
 import { sources } from './types'
-import type { ContractFilter, Plan, Ranking, Month } from './types'
+import type { Plan, Ranking, Month } from './types'
 import { Results, useEntityResults } from './entities'
 import { coverage, rankingGroup } from './coverage'
 import { ReminderStatus } from './private-notices'
@@ -231,7 +230,7 @@ function Agenda({ plan }: { plan: Remote<Plan> }) {
   const hasNotices = coverage(db, 'calls').available
   const notices = useQuery(now, () =>
     hasNotices
-      ? window.nifrs.contracts({ mode: 'notices', text: '', cpv: '', from: now, to: '' })
+      ? window.nifrs.contracts({ mode: 'notices', text: '', cpv: '', from: now, to: '' }, 'agenda')
       : Promise.resolve([]),
   )
   const dates =
@@ -385,206 +384,6 @@ export function Home({ plan }: { plan: Remote<Plan> }) {
         </div>
         <Agenda plan={plan} />
       </div>
-    </>
-  )
-}
-
-function period(seed: string): ContractFilter {
-  const month = /^\d{4}-\d{2}$/.test(seed)
-  const mode = seed.startsWith('notices') ? 'notices' : seed === 'ending' ? 'ending' : 'published'
-  return {
-    mode,
-    cpv: '',
-    text: seed.startsWith('contract:') ? '#' + seed.slice('contract:'.length) : '',
-    from: month ? seed + '-01' : mode === 'published' ? '' : today(),
-    to: month
-      ? new Date(Date.UTC(+seed.slice(0, 4), +seed.slice(5), 0)).toISOString().slice(0, 10)
-      : '',
-  }
-}
-export function Contracts({ initial = '' }: { initial?: string }) {
-  const { db } = useDesk()
-  const [filter, change] = useState(() => period(initial))
-  const [selected, pick] = useState(initial.split(':')[1] || '')
-  const key = JSON.stringify(filter)
-  const { value, error } = useQuery(key, () => window.nifrs.contracts(filter), 300)
-  const notices = filter.mode === 'notices',
-    ending = filter.mode === 'ending'
-  const enabled = coverage(db, notices ? 'calls' : 'contracts').available
-  const rows = value?.slice(0, 100)
-  const item = rows?.find((r) => r.id === selected) || rows?.[0]
-  const list = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (selected && item?.id === selected)
-      list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [selected, item])
-  const label = notices ? 'Prazo para propostas' : ending ? 'Fim estimado' : 'Publicação'
-  const page = filter.page ?? 0
-  const edit = (patch: Partial<ContractFilter>) => {
-    change({ ...filter, page: 0, ...patch })
-    pick('')
-  }
-  return (
-    <>
-      <PageTitle title="Contratos">
-        <SearchBox
-          hint="Objeto, número ou NIF"
-          value={filter.text}
-          change={(text) => edit({ text })}
-        />
-      </PageTitle>
-      <div className="toolbar">
-        <Toggle
-          label="Portal BASE"
-          options={{ published: 'Publicados', notices: 'Anúncios', ending: 'A terminar' }}
-          value={filter.mode}
-          change={(mode) => edit({ ...period(mode), text: filter.text, cpv: filter.cpv })}
-        />
-        <input
-          className="control short"
-          placeholder="CPV"
-          aria-label="Prefixo CPV"
-          value={filter.cpv}
-          onChange={(e) => edit({ cpv: e.target.value.replace(/\D/g, '').slice(0, 8) })}
-        />
-        <label>
-          De{' '}
-          <input
-            className="control"
-            type="date"
-            value={filter.from}
-            onChange={(e) => edit({ from: e.target.value })}
-          />
-        </label>
-        <label>
-          até{' '}
-          <input
-            className="control"
-            type="date"
-            value={filter.to}
-            onChange={(e) => edit({ to: e.target.value })}
-          />
-        </label>
-        <button className="link" onClick={() => edit(period(filter.mode))}>
-          Repor
-        </button>
-      </div>
-      {!enabled ? (
-        <Notice>Esta edição não inclui a fonte do Portal BASE selecionada.</Notice>
-      ) : !rows ? (
-        <Notice error={error} />
-      ) : !item ? (
-        <Notice>Sem registos para estes filtros.</Notice>
-      ) : (
-        <div className="workspace">
-          <div className="explorer">
-            <div className="list-tools row spread">
-              <span className="subtle">{label}</span>
-              <strong>{notices ? 'Preço base' : 'Preço contratual'}</strong>
-            </div>
-            <div key={key} ref={list} className="plan-list">
-              {rows.map((c) => (
-                <button
-                  key={c.id}
-                  className="plan-row"
-                  aria-pressed={c === item}
-                  onClick={() => pick(c.id)}
-                >
-                  <span className="row-title">
-                    <strong>{c.description}</strong>
-                    <span className="row-meta">
-                      {c.date ? date(c.date) : 'Sem prazo indicado'} · {c.procedure || c.id}
-                    </span>
-                  </span>
-                  <span className="amount" title={money(c.price)}>
-                    {compact(c.price)}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <div className="source-line row spread">
-              <span>
-                {page > 0 || value!.length > 100
-                  ? 'Registos ' + count(page * 100 + 1) + '–' + count(page * 100 + rows.length)
-                  : count(rows.length) + (rows.length === 1 ? ' registo' : ' registos')}
-              </span>
-              {(page > 0 || value!.length > 100) && (
-                <div className="row">
-                  <button
-                    className="link"
-                    disabled={!page}
-                    onClick={() => edit({ page: page - 1 })}
-                  >
-                    <ChevronLeft size={14} />
-                    Anterior
-                  </button>
-                  <button
-                    className="link"
-                    disabled={value!.length <= 100}
-                    onClick={() => edit({ page: page + 1 })}
-                  >
-                    Seguinte
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-          <aside className="inspector contract-info" key={item.id}>
-            <div className="eyebrow">
-              BASE · {notices ? 'Anúncio' : 'Contrato'} {item.id}
-            </div>
-            <h2>{item.description}</h2>
-            <p className="muted">{item.procedure}</p>
-            <dl className="facts">
-              <div>
-                <dt>{label}</dt>
-                <dd>{item.date ? date(item.date) : 'Sem prazo indicado'}</dd>
-              </div>
-              <div>
-                <dt>{notices ? 'Preço base' : 'Preço contratual'}</dt>
-                <dd>{money(item.price)}</dd>
-              </div>
-              {!notices && (
-                <>
-                  <div>
-                    <dt>Assinatura</dt>
-                    <dd>{date(item.signed)}</dd>
-                  </div>
-                  <div>
-                    <dt>Prazo inicial</dt>
-                    <dd>{item.days ? item.days + ' dias' : '—'}</dd>
-                  </div>
-                </>
-              )}
-              <div>
-                <dt>CPV</dt>
-                <dd>{item.cpv || '—'}</dd>
-              </div>
-            </dl>
-            {item.parties.map((p, i) => (
-              <div className="party" key={i}>
-                <small>
-                  {p.role === 'adjudicante' ? 'Comprador' : 'Fornecedor'} · {p.nif}
-                </small>
-                <EntityLink nif={p.nif}>{p.name}</EntityLink>
-              </div>
-            ))}
-            {ending && (
-              <p className="caution">
-                Estimativa pela assinatura mais o prazo inicial, sem prorrogações. Apenas contratos
-                de pelo menos 180 dias sem data de fecho registada.
-              </p>
-            )}
-            {notices && (
-              <p className="caution">
-                Verifica o prazo no anúncio publicado. Limpa as duas datas para incluir anúncios sem
-                prazo indicado.
-              </p>
-            )}
-          </aside>
-        </div>
-      )}
     </>
   )
 }

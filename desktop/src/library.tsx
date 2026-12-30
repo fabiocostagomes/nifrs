@@ -1,3 +1,4 @@
+import { asNif } from './identifiers'
 import { useState } from 'react'
 import {
   ArrowLeft,
@@ -36,8 +37,9 @@ export function Library({ initial = '' }: { initial?: string }) {
     show(value.id)
   }
   const value = current.value
-  const rows = value?.list.parties.filter((p) => matches(p.name + ' ' + p.nif, query))
-  const missing = value?.list.missing.filter((n) => matches(n, query))
+  const term = asNif(query) ?? query
+  const rows = value?.list.parties.filter((p) => matches(p.name + ' ' + p.nif, term))
+  const missing = value?.list.missing.filter((n) => matches(n, term))
   const visible = books.value?.filter((b) => matches(b.name, text))
   const cross = (b: Book) => visit('watch', 'book:' + b.id)
   return (
