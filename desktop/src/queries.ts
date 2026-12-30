@@ -1,3 +1,4 @@
+import { historyArgs, type ChangePage, type ChangeFilter } from './change-history.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { filters, sources } from './types.ts'
@@ -6,7 +7,6 @@ import type {
   Call,
   Catalog,
   CatalogRow,
-  Change,
   Compared,
   Criteria,
   Entity,
@@ -178,17 +178,8 @@ export function queries(binary: string, database?: string) {
     watchList: () => read<Watch[]>('watch', 'list'),
     follow: async (nif: string) => read<{ added: boolean }>('watch', 'add', identifier(nif)),
     remove: async (nif: string) => read<{ removed: boolean }>('watch', 'remove', identifier(nif)),
-    async changes(days: number, nif: string) {
-      if (![7, 30, 90, 365].includes(days)) throw new Error('Período inválido.')
-      return read<Change[]>(
-        'changes',
-        '--limit',
-        '200',
-        '--days',
-        String(days),
-        ...(nif === '' ? [] : ['--nif', identifier(nif)]),
-      )
-    },
+    syncWatch: () => read<{ changes: number }>('watch', 'sync'),
+    changes: async (filter: ChangeFilter) => read<ChangePage>(...historyArgs(filter)),
     async notifications(mode: Notifications | 'status') {
       if (!['on', 'off', 'weekly', 'status'].includes(mode)) throw new Error('Opção inválida.')
       return read<{ mode: Notifications }>('watch', 'notify', mode)

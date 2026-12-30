@@ -16,7 +16,8 @@ import { filters } from './types'
 import { SavedList } from './saved-list'
 import type { Origin } from './books'
 import { PortfolioView, PasteList, crossingIssue } from './crossings'
-import type { Change, Criteria, Entity, Figures, Fund, Notifications } from './types'
+import { Changes } from './changes'
+import type { Criteria, Entity, Figures, Fund, Notifications } from './types'
 import {
   Choice,
   Toggle,
@@ -527,161 +528,9 @@ export function Comparison() {
   )
 }
 
-const labels: Record<string, string> = {
-  award: 'Nova adjudicação',
-  purchase: 'Nova compra',
-  contract: 'Novo contrato',
-  contract_changed: 'Contrato alterado',
-  amendment: 'Modificação',
-  indicator_added: 'Novo indicador',
-  indicator_changed: 'Indicador alterado',
-  changed: 'Registo alterado',
-  added: 'Novo registo',
-}
-const propertyNames: Record<string, string> = {
-  preco: 'Preço',
-  preco_final: 'Preço final',
-  publicacao: 'Publicação',
-  inicio: 'Início',
-  adjudicatario: 'Fornecedor',
-  adjudicante: 'Comprador',
-  cae: 'CAE',
-  pme: 'PME',
-  retgs: 'RETGS',
-  aprovado_operacao: 'Aprovado na operação',
-  executado_operacao: 'Executado na operação',
-  pais_comprador: 'País do comprador',
-  requisicoes: 'Requisições',
-  bic: 'BIC',
-}
-function formatField(key: string, value: unknown) {
-  if (value == null) return '—'
-  if (typeof value === 'number') {
-    if (
-      [
-        'preco',
-        'preco_final',
-        'contratado',
-        'pago',
-        'aprovado',
-        'executado',
-        'aprovado_operacao',
-        'executado_operacao',
-        'consumido',
-        'valor',
-      ].includes(key)
-    )
-      return money(value)
-    if (['adjudicante', 'adjudicatario', 'pme'].includes(key)) return value ? 'Sim' : 'Não'
-    if (key !== 'ano') return count(value)
-  }
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return date(value)
-  return String(value)
-}
-function recordKey(raw: string) {
-  if (raw.startsWith('[')) {
-    try {
-      const values = JSON.parse(raw)
-      if (Array.isArray(values)) return values.filter((x) => x != null).join(' · ')
-    } catch {
-      /* Identificador literal. */
-    }
-  }
-  return raw
-}
-function ChangeFields({ item }: { item: Change }) {
-  // Pode haver vários registos para a mesma chave. Não presumir que a ordem se mantém.
-  const before = item.previous ?? []
-  const after = item.current
-  const keys = Array.from(new Set([...before, ...after].flatMap((row) => Object.keys(row))))
-  const values = (rows: Change['current'], key: string) =>
-    rows
-      .map((row) => formatField(key, row[key]))
-      .sort()
-      .join(' · ') || '—'
-  return (
-    <table>
-      <thead>
-        <tr>
-          <th>Campo</th>
-          <th>Antes</th>
-          <th>Agora</th>
-        </tr>
-      </thead>
-      <tbody>
-        {keys.map((key) => {
-          const previous = values(before, key)
-          const current = values(after, key)
-          if (current === '—' && previous === '—') return null
-          return (
-            <tr key={key}>
-              <td>
-                {propertyNames[key] || key[0].toUpperCase() + key.slice(1).replaceAll('_', ' ')}
-              </td>
-              <td>{previous}</td>
-              <td>{current !== previous ? <strong>{current}</strong> : current}</td>
-            </tr>
-          )
-        })}
-      </tbody>
-    </table>
-  )
-}
-function Changes() {
-  const { watched } = useDesk()
-  const [days, range] = useState('30')
-  const [nif, setNif] = useState('')
-  const [revision, reload] = useState(0)
-  const { value, error } = useQuery([nif, days, revision].join(), () =>
-    window.nifrs.changes(+days, nif),
-  )
-  return (
-    <>
-      <div className="toolbar">
-        <Choice
-          label="Entidade acompanhada"
-          value={nif}
-          options={{
-            '': 'Todas as entidades',
-            ...Object.fromEntries(watched.value?.map((e) => [e.nif, e.name]) ?? []),
-          }}
-          change={setNif}
-        />
-        <Choice
-          label="Período"
-          value={days}
-          options={{ 7: '7 dias', 30: '30 dias', 90: '90 dias', 365: '1 ano' }}
-          change={range}
-        />
-        <button className="control" onClick={() => reload((v) => v + 1)}>
-          Sincronizar
-        </button>
-      </div>
-      {!value ? (
-        <Notice error={error} />
-      ) : !value.length ? (
-        <Notice>Sem novidades detetadas neste período.</Notice>
-      ) : (
-        <div className="page-scroll">
-          <p className="muted">Até 200 alterações por data de deteção.</p>
-          {value.map((c, i) => (
-            <details key={i} className="change">
-              <summary>
-                <ChevronRight size={15} />
-                {date(c.detected_at)} · {watched.value?.find((w) => w.nif === c.nif)?.name || c.nif}{' '}
-                · {labels[c.kind] || c.kind} · {c.source.toUpperCase().replaceAll('_', ' ')}
-                {c.key !== c.nif && ' · ' + recordKey(c.key)}
-              </summary>
-              <ChangeFields item={c} />
-            </details>
-          ))}
-        </div>
-      )}
-    </>
-  )
-}
 export function Watching({ initial }: { initial?: string }) {
   const { db, watched, updateWatch, visit, plan, temporary, setTemporary } = useDesk()
+  const [changeNif, setChangeNif] = useState('')
   const [mode, pick] = useState<'list' | 'changes' | 'notices' | 'crossings'>(
     initial === 'reminders'
       ? 'notices'
@@ -707,7 +556,10 @@ export function Watching({ initial }: { initial?: string }) {
         <Toggle
           label="Acompanhamento"
           value={mode}
-          change={pick}
+          change={(next) => {
+            if (next !== 'changes') setChangeNif('')
+            pick(next)
+          }}
           options={{
             list: 'Entidades',
             notices: 'Avisos',
@@ -752,7 +604,7 @@ export function Watching({ initial }: { initial?: string }) {
       ) : mode === 'notices' ? (
         <SavedList plan={plan} reminders={initial === 'reminders'} />
       ) : mode === 'changes' ? (
-        <Changes />
+        <Changes initial={changeNif} />
       ) : (
         <div className="page-scroll">
           <div className="row spread">
@@ -795,6 +647,7 @@ export function Watching({ initial }: { initial?: string }) {
                   <th>Entidade</th>
                   <th>NIF</th>
                   <th>Desde</th>
+                  <th>Histórico</th>
                   <th />
                 </tr>
               </thead>
@@ -808,6 +661,18 @@ export function Watching({ initial }: { initial?: string }) {
                       <Nif value={w.nif} />
                     </td>
                     <td>{date(w.since)}</td>
+                    <td>
+                      <button
+                        className="link"
+                        aria-label={'Ver alterações de ' + w.nif}
+                        onClick={() => {
+                          setChangeNif(w.nif)
+                          pick('changes')
+                        }}
+                      >
+                        Ver alterações
+                      </button>
+                    </td>
                     <td>
                       <button
                         className="link"

@@ -178,9 +178,12 @@ nifrs watch add 506811913
 nifrs watch list
 nifrs watch summary
 nifrs changes --nif 506811913 --days 30 --limit 10 --json
+nifrs watch history --source base --kind award --min-cents 100000 --limit 50 --json
 ```
 
 A primeira leitura guarda uma referência local. Depois, o nifrs compara as edições e distingue adjudicações como fornecedor, compras, alterações de contratos e adendas do BASE. Também acompanha os indicadores públicos da ACSS, do CORDIS e do TED e as restantes fontes descritas no [guia de acompanhamento](https://github.com/fabiocostagomes/nifrs/blob/main/docs/acompanhamento.md). A data indica quando o nifrs detetou a novidade. Uma ampliação da cobertura pode trazer registos antigos.
+
+`nifrs watch history` lê o histórico já guardado sem o alterar. Usa `nifrs watch sync` para incorporar uma nova edição primeiro. O exemplo seleciona adjudicações de pelo menos 1 000 € nos últimos 30 dias. `--offset 50` passa à segunda página. O resumo abrange todas as páginas da seleção. Na aplicação, [Acompanhar → Alterações](docs/desktop.md#histórico-de-alterações) permite guardar esse resumo em CSV.
 
 `nifrs watch summary` resume os últimos sete dias. Para receber avisos locais opcionais usa `nifrs watch notify weekly` ou `nifrs watch notify on`. Os avisos começam desligados. Experimenta `nifrs watch notify test` e consulta a [entrega automática](https://github.com/fabiocostagomes/nifrs/blob/main/docs/acompanhamento.md#entregar-avisos-sem-atualizar-a-base) para receber o resumo semanal mesmo quando a próxima atualização ainda demora.
 

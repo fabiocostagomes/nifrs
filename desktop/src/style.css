@@ -1040,3 +1040,68 @@ td meter {
 .deadline-tools select {
   max-width: 100%;
 }
+
+.history-tools > select:first-child {
+  min-width: 180px;
+  max-width: 100%;
+  flex: 1;
+}
+.history-filters {
+  width: 100%;
+  flex-wrap: wrap;
+}
+.history-count {
+  padding: 8px var(--gutter);
+  font-size: 13px;
+  border-bottom: var(--line);
+}
+.change-list.page-scroll {
+  padding-top: 12px;
+}
+.change-list > p {
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+.change summary {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 2px 0;
+  align-items: start;
+}
+.change summary svg {
+  margin-top: 3px;
+}
+.change-key {
+  min-width: 0;
+}
+.change-ref {
+  display: block;
+  font-size: 12px;
+}
+.change-amount {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.change td span.muted {
+  margin-top: 0;
+  display: inline;
+}
+.change-info {
+  flex-wrap: wrap;
+  margin: 10px 0;
+  font-size: 12px;
+}
+.change-info .muted {
+  margin-left: auto;
+}
+.change-lines {
+  overflow-x: auto;
+}
+.change-lines table {
+  table-layout: auto;
+}
+.change-lines td:first-child {
+  white-space: nowrap;
+}

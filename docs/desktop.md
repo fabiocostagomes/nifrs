@@ -28,7 +28,7 @@ A pesquisa mostra até cinco resultados por categoria, sem histórico de consult
 2. Em **Contratos**, alterna entre fornecedor, comprador, anúncios, modificações e análise. O resumo histórico pode abranger mais anos do que as listas de contratos. Em **AT e IGF**, consulta benefícios fiscais, subvenções e doações. **Relações**, **Mercado** e **Indicadores** mostram parceiros, grupos económicos, concentração por categoria, séries anuais e dados setoriais quando disponíveis.
 3. Usa **Dossiê** para guardar a ficha em Markdown ou HTML imprimível. Em **Entidades**, limpa os filtros e usa **Enriquecer lista** para ler NIFs de um TXT ou CSV e guardar os resultados em CSV.
 4. Adiciona a entidade à comparação e procura outra, por exemplo `500051070`. Em **Comparar**, as barras usam a mesma escala em cada linha e o valor absoluto de cada montante. Seleciona o período do indicador para ver as fontes que o sustentam. Os anos em falta interrompem o intervalo apresentado. A seleção de duas a dez entidades dura até fechares a aplicação ou releres a base.
-5. Escolhe **Acompanhar** na ficha. A primeira leitura guarda uma referência local. **Acompanhar → Alterações → Sincronizar** compara os dados com a última observação e mostra as diferenças por data de deteção. Podes filtrar por entidade e período. A remoção pede confirmação e elimina também o histórico local desse NIF.
+5. Escolhe **Acompanhar** na ficha. A primeira leitura guarda uma referência local. **Acompanhar → Alterações → Sincronizar** compara os dados com a última observação e mostra as diferenças por data de deteção. A lista de entidades também dá acesso ao histórico de cada NIF. A remoção pede confirmação e elimina também o histórico local desse NIF.
 
 A pesquisa mostra até 100 entidades por consulta. Refina os resultados por fonte, sede, CAE, estatuto PME, startup e CPV de fornecimento. A ficha apresenta até 200 registos detalhados por fonte. Os totais podem incluir mais registos. Na comparação, **Sem fonte** indica que faltam dados necessários à consulta. **Sem registos** indica que a fonte está presente e não há registos para a entidade nesse papel. Um total de zero com registos pode resultar da ausência de um montante discriminado. A cobertura de cada fonte pode ser parcial.
 
@@ -94,6 +94,15 @@ Uma previsão ultrapassada não prova atraso nem incumprimento. Confirma o calen
 Procura `502286296` em **Entidades**. Em **Fundos**, seleciona `COMPETE2030-FEDER-03125600` na secção Portugal 2030. Compara o total aprovado com a linha destacada da entidade. Os campos de datas e condições distinguem início previsto, início efetivo, conclusão e financiamento. Podes abrir o aviso original ou a ficha de outro participante e regressar com **Voltar**.
 
 A tabela pesquisa por nome, NIF ou papel. **Exportar CSV** inclui os registos filtrados com os montantes individuais, sem replicar o apoio global em cada linha. No PRR um NIF pode ter vários papéis. No Portugal 2020 e MAR 2020 os valores por entidade são estimativas. Consulta o [guia de operações](operacoes.md) para interpretar esses valores e a cobertura dos beneficiários.
+
+### Histórico de alterações
+
+Em **Acompanhar → Entidades**, usa **Ver alterações** na linha do NIF ou abre **Alterações** para consultar a lista inteira. Ao entrar e ao selecionar **Sincronizar**, a aplicação compara a edição local com a última observação. Esta ação não descarrega dados. A deteção usa a hora da observação, que pode ser posterior à data do ato publicado. Os filtros e a paginação consultam apenas o histórico guardado.
+
+- Seleciona o período de deteção, a entidade, a fonte, o tipo e o mínimo em euros. O mínimo é inclusivo e aceita até duas casas decimais. Zero inclui registos sem montante. O número de resultados abrange todas as páginas, com 50 alterações por página.
+- O valor de referência é o maior dos valores de referência das linhas de uma mesma chave. O BASE usa o preço final ou, se não existir, o contratual. O PRR usa o contratado ou o pago. O Portugal 2030 usa o aprovado, o executado ou o pago, por esta ordem. No Portugal 2020 e MAR, o valor corresponde ao apoio aprovado ou executado da operação inteira. Um aumento de 100 € num registo de 10 000 € passa um filtro de 5 000 €.
+- Abre uma alteração para ver a ficha e, quando aplicável, o contrato ou a operação na edição atual. Numa linha com dois valores conhecidos, o ecrã distingue o montante atual da variação. Uma chave com várias parcelas conserva cada linha de cada leitura separadamente, pois a fonte pode não fornecer uma correspondência entre parcelas.
+- **Resumo CSV** inclui nome, NIF, fonte, tipo, contagem, período e mínimo para todas as páginas dos filtros ativos. O ficheiro permite identificar as entidades acompanhadas. Guarda-o em local privado. As notas, as opções de notificação e o detalhe dos valores observados ficam de fora.
 
 ## Contratação e análise
 

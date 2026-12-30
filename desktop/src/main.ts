@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+import { changesCsv } from './change-history'
 import {
   app,
   BrowserWindow,
@@ -298,7 +300,14 @@ app.whenReady().then(() => {
     return choice.response === 1 && db === current && (await current.remove(nif)).removed
   })
   handle('notifications', (mode) => db.notifications(mode))
-  handle('changes', (days, nif) => db.changes(days, nif))
+  handle('syncWatch', () => db.syncWatch())
+  handle('changes', (filter) => db.changes(filter))
+  handle('exportChanges', async (filter, expected) => {
+    const { summary } = await db.changes(filter)
+    if (!isDeepStrictEqual(summary, expected))
+      throw new Error('O histórico mudou. Atualiza as alterações e volta a exportar.')
+    return save(changesCsv(filter, summary), 'nifrs-resumo-alteracoes', 'csv')
+  })
   handle('verify', (nif, service) => db.verify(nif, service))
   handle('report', async (nif, format) =>
     save(await db.report(nif, format), 'nifrs-' + nif, format),

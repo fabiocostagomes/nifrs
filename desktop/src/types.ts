@@ -1,3 +1,4 @@
+import type { ChangeFilter, ChangeSummary } from './change-history'
 import type { CompletionFilter, CompletionState } from './completion'
 import type { NoticeEdit, NoticeRef, SavedNotice } from './saved'
 import type { Book, BookEdit, OpenBook } from './books'
@@ -586,6 +587,7 @@ export type Change = {
   source: string
   key: string
   detected_at: string
+  snapshot: string | null
   kind: string
   current: Record<string, unknown>[]
   previous: Record<string, unknown>[] | null
@@ -663,6 +665,7 @@ export type Bridge = Omit<
   ): Promise<number | null>
   saveBook(edit: BookEdit): Promise<Book>
   removeBook(id: string, revision: string): Promise<boolean>
+  exportChanges(filter: ChangeFilter, summary: ChangeSummary): Promise<boolean>
   exportPortfolio(rows: (string | null)[][]): Promise<boolean>
   exportBrief(data: Brief): Promise<boolean>
   planCalendar(refs: NoticeRef[]): Promise<{ count: number; missing: number } | null>
