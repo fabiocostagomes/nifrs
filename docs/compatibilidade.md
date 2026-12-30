@@ -104,3 +104,15 @@ python3 -B scripts/audit_batch.py target/release/nifrs data/nifrs.sqlite
 ```
 
 Para uma amostra inicial, acrescenta `--limit 500`. A verificação completa pode demorar vários minutos. Mantém a base e o executável estáveis até terminar. A execução é local e em modo de leitura. Os NIFs seguem pela entrada padrão do processo. O relatório indica quantas entidades foram verificadas e quantas diferenças houve por indicador, sem listar NIFs ou montantes. O comando termina com erro se detetar diferenças. A concordância confirma a leitura da edição instalada e não certifica a cobertura das fontes oficiais.
+
+### Conferir as fichas detalhadas
+
+Para comparar a resposta da API com a base, executa a partir da raiz do projeto com o binário desta revisão e uma edição que inclua as fontes completas.
+
+```bash
+python3 -B scripts/audit_profiles.py target/release/nifrs data/nifrs.sqlite --limit 500
+```
+
+O verificador abre a API em `127.0.0.1` numa porta atribuída pelo sistema e termina o processo no fim. Confere o formato das respostas, 36 indicadores por NIF e o tamanho de nove listas. Procura repetições nas operações e nos contratos. Para o PRR, o mesmo projeto pode constar de dois papéis diferentes. A execução estimada do Portugal 2020 respeita as percentagens em falta. A parte histórica do BASE é comparada em separado do detalhe dos anos disponíveis.
+
+Retira `--limit` para percorrer todas as fichas. Para repartir o trabalho, usa por exemplo `--offset 50000 --limit 50000` para o segundo grupo de 50 mil NIFs, ordenados por identificador na mesma base. O parâmetro `--per-list` controla a dimensão pedida por lista, entre 1 e 200, com 30 por omissão. O relatório agrega divergências por categoria, sem reproduzir fichas, montantes ou identificadores. Mantém a base e o binário inalterados durante a leitura.
