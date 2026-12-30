@@ -61,9 +61,15 @@ Para voltar a ter a base descomprimida, corre `zstd -d data/bundle-full/nifrs.sq
 
 As compilações de desenvolvimento acumulam-se em `target/debug`. Se faltar espaço, `cargo clean --profile dev` apaga-as sem afetar o executável usado pelos temporizadores.
 
+## Plano Anual de Avisos
+
+As construções compacta e completa procuram automaticamente o [Excel do Portugal 2030](https://portugal2030.pt/plano-anual-de-avisos/). O ficheiro é pequeno e volta a ser validado mesmo que o endereço se mantenha. O conteúdo e a proveniência contam para a assinatura das entradas. A consulta de [avisos previstos](avisos.md#avisos-previstos-com-histórico) usa apenas a base local.
+
+O plano cobre um período móvel. Uma edição posterior com menos avisos gera um aviso de cobertura, mas pode avançar se todas as linhas tiverem sido importadas e o plano não estiver vazio. Mantêm-se os controlos habituais se faltar a fonte, se a data for desconhecida ou se a contagem diminuir na mesma edição.
+
 ## Validações e recuperação
 
-O script confirma os tamanhos e SHA-256 da base e do pacote, executa `PRAGMA quick_check` e verifica os metadados, os resumos BASE e as contagens de entidades e do índice FTS5. Recusa uma base vazia ou recursos repetidos. Uma descida nas contagens gera aviso. A ausência de uma fonte anterior ou uma queda superior a 10% nas entidades, linhas lidas ou linhas mantidas por recurso suspende a publicação. A mesma regra vale para o número de NIF elegíveis e com correspondência em cada extrato público. Usa `ALLOW_COVERAGE_LOSS=true` apenas após confirmar uma redução intencional na comparação dos manifestos. Esta opção mantém as verificações de integridade e o controlo independente da cache na preparação dos extratos.
+O script confirma os tamanhos e SHA-256 da base e do pacote, executa `PRAGMA quick_check` e verifica os metadados, os resumos BASE e as contagens de entidades e do índice FTS5. Recusa uma base vazia ou recursos repetidos. Uma descida nas contagens gera aviso. Salvo a exceção do plano descrita acima, a ausência de uma fonte anterior ou uma queda superior a 10% nas entidades, linhas lidas ou linhas mantidas por recurso suspende a publicação. A mesma regra vale para o número de NIF elegíveis e com correspondência em cada extrato público. Usa `ALLOW_COVERAGE_LOSS=true` apenas após confirmar uma redução intencional na comparação dos manifestos. Esta opção mantém as verificações de integridade e o controlo independente da cache na preparação dos extratos.
 
 O publicador procura também nomes principais com entidades HTML ou acentos corrompidos. Um único caso gera aviso. Mais de 100 suspendem a publicação, porque indicam uma mudança na origem que a importação ainda não sabe reparar. Usa `ALLOW_BAD_NAMES=true` apenas depois de conferires os exemplos do aviso.
 

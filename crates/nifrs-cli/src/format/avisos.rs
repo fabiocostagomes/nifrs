@@ -1,4 +1,6 @@
-use nifrs_core::query::{Aviso, AvisoResumo, FonteAviso, PesquisaAvisos};
+use nifrs_core::query::{
+    Aviso, AvisoResumo, CorrespondenciaAviso, FonteAviso, PesquisaAvisos, PlanoAvisos,
+};
 
 use super::{Palette, fmt_compact_eur, fmt_eur, fmt_int, fmt_pct};
 
@@ -96,6 +98,108 @@ const DESIGNACAO_PRR: &str =
     "Nos avisos do PRR, a designação é a do investimento. A fonte não publica o nome do aviso.";
 /// Avisos relacionados apresentados no texto. O JSON inclui todos.
 const MAX_RELACIONADOS: usize = 10;
+
+const SEM_REPARTICAO: &str =
+    "Há fundo aprovado nas operações, mas a base regista 0 € para cada entidade.";
+
+pub fn print_plano(plan: &PlanoAvisos) {
+    let pal = Palette::stdout();
+    println!(
+        "Plano Anual de Avisos do Portugal 2030 · {} · {}",
+        plan.edicao.as_deref().unwrap_or("edição sem data"),
+        plural(plan.total, "aviso previsto", "avisos previstos")
+    );
+    println!("{}", pal.dim(&plan.fonte));
+    println!(
+        "Datas previstas. Confirma a abertura em {}",
+        avisos_oficiais(FonteAviso::Pt2030)
+    );
+    if let Some(date) = &plan.edicao_operacoes {
+        println!("Histórico de aprovações publicado em {date}");
+    }
+    for item in &plan.avisos {
+        println!(
+            "\n{} · {} · ID {}",
+            pal.bold(&item.designacao),
+            item.programa,
+            item.id
+        );
+        let amount = item.dotacao_fundo.map_or_else(|| "—".into(), fmt_eur);
+        println!(
+            "  Previsão de {} a {} · Dotação {} {}",
+            item.inicio_previsto.as_deref().unwrap_or("—"),
+            item.fim_previsto.as_deref().unwrap_or("—"),
+            amount,
+            item.fundo.as_deref().unwrap_or("")
+        );
+        let fields = [
+            &item.natureza,
+            &item.tipo_beneficiario,
+            &item.modalidade,
+            &item.regioes,
+        ]
+        .into_iter()
+        .filter_map(|s| s.as_deref())
+        .collect::<Vec<_>>();
+        if !fields.is_empty() {
+            println!("  {}", fields.join(" · "));
+        }
+        if let Some(obj) = &item.objetivo_especifico {
+            println!("  {obj}");
+        }
+        if item.historico.is_empty() {
+            println!("  {}", pal.dim("Sem histórico comparável na base."));
+        }
+        for entry in &item.historico {
+            let call = &entry.aviso;
+            let label = match entry.correspondencia {
+                CorrespondenciaAviso::MesmaDesignacao => "Mesma designação",
+                CorrespondenciaAviso::SugestaoProgramas => {
+                    "Sugestão · aprovações em parte dos programas"
+                }
+                CorrespondenciaAviso::Sugestao => "Sugestão a confirmar",
+            };
+            println!(
+                "  {label} · {} · {} · mediana {} por operação · {}",
+                pal.bold(&call.codigo),
+                plural(
+                    call.total_operacoes,
+                    "operação aprovada",
+                    "operações aprovadas"
+                ),
+                call.fundo_mediano.map_or_else(|| "—".into(), fmt_eur),
+                plural(entry.total_entidades, "entidade", "entidades")
+            );
+            if entry.correspondencia == CorrespondenciaAviso::Sugestao {
+                println!("    {}", call.designacao);
+            }
+            if call.fundo_aprovado > 0.
+                && entry
+                    .entidades
+                    .first()
+                    .is_some_and(|e| e.fundo_aprovado == 0.)
+            {
+                println!("    {}", pal.dim(SEM_REPARTICAO));
+            }
+            for entity in &entry.entidades {
+                println!("    {}  {}", entity.nif, pal.dim(&entity.nome));
+            }
+        }
+    }
+    if plan.avisos.len() < plan.total as usize {
+        println!(
+            "\nMostrados {} de {} avisos. Usa --limit para ver mais.",
+            plan.avisos.len(),
+            plan.total
+        );
+    }
+    if let Some(first) = plan.avisos.iter().flat_map(|a| &a.historico).next() {
+        println!(
+            "\nMostram-se até três entidades por edição. Para consultar o retrato, usa o código, por exemplo `nifrs aviso {}`.",
+            first.aviso.codigo
+        );
+    }
+}
 
 pub fn print_aviso(report: &Aviso) {
     let pal = Palette::stdout();
@@ -222,7 +326,12 @@ pub fn print_aviso(report: &Aviso) {
         }
     }
     if !report.entidades.is_empty() {
-        println!("\n{}", pal.bold("Entidades com mais fundo aprovado"));
+        if !prr && report.fundo_aprovado > 0. && report.entidades[0].fundo_aprovado == 0. {
+            println!("\n{}", pal.bold("Entidades beneficiárias"));
+            println!("{}", pal.dim(SEM_REPARTICAO));
+        } else {
+            println!("\n{}", pal.bold("Entidades com mais fundo aprovado"));
+        }
         for e in &report.entidades {
             println!(
                 "{} {:>18} {:>5} op.  {}",

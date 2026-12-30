@@ -341,6 +341,28 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         }
                     },
                     {
+                        "name": "planned_funding_calls",
+                        "description": "Pesquisa o Plano Anual de Avisos do Portugal 2030, incluindo previsões sem histórico. As datas são indicativas e não confirmam candidaturas abertas. Cada aviso anterior tem a sua mediana por operação e até três beneficiários. Confirma as sugestões e consulta o retrato pelo código em funding_call.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "aviso": {
+                                    "type": "string",
+                                    "description": "ID do plano ou termos como tema, programa, região ou tipo de beneficiário."
+                                },
+                                "desde": {
+                                    "type": "string",
+                                    "description": "Data de início prevista mínima, inclusive (AAAA-MM-DD)."
+                                },
+                                "limit": {
+                                    "type": "integer",
+                                    "description": "Número máximo de previsões a devolver (máximo 200).",
+                                    "default": 10
+                                }
+                            }
+                        }
+                    },
+                    {
                         "name": "region_summary",
                         "description": "Análise agregada por concelho/sede (ex.: 'Lisboa', 'Porto', 'Braga'): total de entidades, PME, startups, contratação BASE, fundos PRR/PT2030/EU FTS, benefícios fiscais AT, subvenções IGF, principais divisões CAE, top entidades e Finanças Municipais do INE do respetivo município. Se 'sede' for omitido, lista os maiores concelhos.",
                         "inputSchema": {
@@ -603,6 +625,15 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 }
             }
         }
+        "planned_funding_calls" => {
+            let text = optional_str(args, "aviso")?.filter(|t| !t.trim().is_empty());
+            let desde = optional_str(args, "desde")?;
+            let limit = optional_u64(args, "limit")?.unwrap_or(10).clamp(1, 200) as usize;
+            let plan = db
+                .avisos_previstos(text.as_deref(), desde.as_deref(), limit)
+                .map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())
+        }
         "funding_call" => {
             let text = optional_str(args, "aviso")?.filter(|t| !t.trim().is_empty());
             let limit = optional_u64(args, "limit")?.unwrap_or(10).clamp(1, 200) as usize;
@@ -698,6 +729,8 @@ mod tests {
             "INSERT INTO entidades (nif, kind, nome_principal)
                  VALUES ('506811913', 'pessoa_coletiva', 'Teste');
              INSERT INTO fontes_sync VALUES ('startup','','','','','','2026-01-01',NULL,1,1,0,0,'');
+             INSERT INTO fontes_sync VALUES ('pt2030_plano','','','','','','2026-01-01',NULL,1,1,0,0,'');
+             INSERT INTO pt2030_plano (id, designacao, programa) VALUES ('12','Teste','CENTRO2030');
              INSERT INTO pt2030_operacoes (codigo_operacao, aviso_codigo, fundo_aprovado)
                  VALUES ('1', 'MPr-2024-2', 100);",
         )
@@ -766,6 +799,7 @@ mod tests {
                     "lookup_nif" => assert_eq!(value["nome_principal"], "Teste"),
                     "search_entities" => assert_eq!(value[0]["nif"], "506811913"),
                     "funding_call" => assert_eq!(value["avisos"][0]["codigo"], "MPr-2024-2"),
+                    "planned_funding_calls" => assert_eq!(value["avisos"][0]["id"], "12"),
                     _ => {}
                 }
             }

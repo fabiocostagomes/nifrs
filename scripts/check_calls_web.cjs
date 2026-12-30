@@ -129,6 +129,52 @@ async function main(base) {
     await name.waitFor();
     assert.ok(await fits() && await whole());
 
+    // O plano não substitui a pesquisa histórica. Abrir o retrato de uma
+    // edição deve conservar o ID e a data de início ao voltar.
+    const hasPlan = (await (await page.request.get(base + "/api/v1/status")).json())
+      .sources.some(s => s.fonte === "pt2030_plano");
+    await page.selectOption("#call-mode", "planned");
+    if (hasPlan) {
+      const plan = await get("/planned?limit=200");
+      await body.locator(".planned-call").first().waitFor();
+      await clean();
+      assert.ok(await fits() && await whole());
+      // Uma edição pode ter apoios aprovados e todos os valores individuais a zero.
+      const noAmounts = h => h.aviso.fundo_aprovado > 0 && h.entidades.length &&
+        h.entidades.every(e => e.fundo_aprovado === 0);
+      const noShares = plan.avisos.find(p => p.historico.some(noAmounts));
+      const item = noShares || plan.avisos.find(p => p.historico.length);
+      if (item) {
+        await page.fill("#call-from", item.inicio_previsto);
+        await search(item.id);
+        const code = (item.historico.find(noAmounts) || item.historico[0]).aviso.codigo;
+        const link = body.locator(`[data-open-call="${code}"]`).first();
+        await link.waitFor();
+        if (noShares) assert.match(await body.innerText(), /0 € para cada entidade/);
+        assert.ok(await fits() && await whole());
+        await link.click();
+        await name.waitFor();
+        assert.equal(await body.locator(".meta code").textContent(), code);
+        if (noShares) assert.match(await body.innerText(), /0 € para cada entidade/);
+        await page.click("[data-call-list]");
+        await link.waitFor();
+        assert.equal(await page.inputValue("#call-from"), item.inicio_previsto);
+        assert.equal(await page.inputValue("#call-query"), item.id);
+      }
+      await page.click("#call-recent");
+      const unmatched = plan.avisos.find(p => !p.historico.length);
+      if (unmatched) {
+        await search(unmatched.id);
+        await body.getByText("Sem histórico comparável na base.").first().waitFor();
+      }
+      await page.click("#call-recent");
+      await body.locator(".planned-call").first().waitFor();
+    } else {
+      await page.getByText(/nifrs update/).filter({ visible: true }).first().waitFor();
+    }
+    await page.selectOption("#call-mode", "history");
+    await rows.first().waitFor();
+
     // Um servidor anterior a esta vista não tem a rota.
     await page.route("**/api/v1/funding-calls**", route =>
       route.fulfill({ status: 404, json: { error: "Rota inexistente." } }));

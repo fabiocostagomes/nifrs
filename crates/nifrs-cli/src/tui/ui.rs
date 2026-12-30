@@ -30,6 +30,16 @@ fn clean(s: &str) -> Cow<'_, str> {
 }
 
 pub fn render(frame: &mut Frame<'_>, app: &App) {
+    if let Some(plan) = app.planner.as_ref().filter(|plan| plan.visible) {
+        plan.render(
+            frame,
+            app.status
+                .sources
+                .iter()
+                .any(|s| s.fonte == "pt2020_beneficiarios"),
+        );
+        return;
+    }
     let root = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -132,7 +142,7 @@ fn render_results_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
 
     if app.hits.is_empty() {
         let msg = if app.query.trim().is_empty() {
-            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos principais:\n  /        Pesquisar\n  1..9, 0  Separadores\n  a        Papel Portal BASE\n  g / G    Topo / Fundo\n  e / c / r JSON / CSV / Relatório HTML\n  ?        Ver todos os atalhos"
+            "Introduza um NIF de 9 dígitos ou nome de empresa/entidade pública.\n\nAtalhos principais:\n  F2       Avisos previstos\n  /        Pesquisar\n  1..9, 0  Separadores\n  a        Papel Portal BASE\n  g / G    Topo / Fundo\n  e / c / r JSON / CSV / Relatório HTML\n  ?        Ver todos os atalhos"
         } else {
             "Nenhuma entidade coletiva ou pública encontrada."
         };
@@ -539,9 +549,9 @@ fn render_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     };
 
     let help = if app.focus == Focus::Search {
-        " [PESQUISA] Enter/Esc: ir para resultados · Tab: separador seguinte · Ctrl+C: sair"
+        " F2 Avisos previstos · Enter/Esc Resultados · Tab Separador · Ctrl+C Sair"
     } else {
-        " /: pesquisar · ↑/↓/PgUp/PgDn: navegar · g/G: topo/fundo · Enter: scroll · 1-9,0/←/→: abas · a: papel BASE · e/c/r: JSON/CSV/HTML · ?: ajuda · q: sair"
+        " F2 Avisos previstos · / Pesquisar · ↑/↓ Navegar · Enter Detalhe · ? Ajuda · q Sair"
     };
     let line2 = Line::from(Span::styled(help, Style::default().fg(Color::Cyan)));
 
@@ -570,6 +580,7 @@ fn render_help_modal(frame: &mut Frame<'_>) {
                 .add_modifier(Modifier::BOLD),
         )),
         Line::from("  /                  Focar pesquisa por NIF ou nome (FTS5)"),
+        Line::from("  F2                 Alternar entre avisos previstos e entidades"),
         Line::from("  Enter              Alternar foco entre Resultados e Detalhe (scroll)"),
         Line::from("  ↑/↓  ou  j/k       Mover seleção (Resultados) ou rolar (Detalhe)"),
         Line::from("  PgUp / PgDn        Saltar 10 resultados ou 12 linhas no detalhe"),

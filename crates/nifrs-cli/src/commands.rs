@@ -360,10 +360,21 @@ pub(super) fn cmd_market(
 pub(super) fn cmd_aviso(
     path: &Path,
     text: Option<&str>,
+    previstos: bool,
+    desde: Option<&str>,
     limit: usize,
     as_json: bool,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(path)?;
+    if previstos {
+        let plan = db.avisos_previstos(text, desde, limit)?;
+        if as_json {
+            println!("{}", serde_json::to_string_pretty(&plan)?);
+        } else {
+            format::print_plano(&plan);
+        }
+        return Ok(());
+    }
     let Some((text, code)) = text.and_then(|t| Some((t, normalizar_aviso(t)?))) else {
         let found = db.pesquisar_avisos(text, limit)?;
         if as_json {

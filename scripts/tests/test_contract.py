@@ -113,14 +113,17 @@ class ContractTests(unittest.TestCase):
             for name in [names] if isinstance(names, str) else names:
                 self.assertIn(name, self.spec["components"]["schemas"])
 
-        commands = json.loads((ROOT / CLI).read_text())["commands"]
+        cli = json.loads((ROOT / CLI).read_text())
         for label in self.spec["x-cli"]:
-            level = commands
+            level = cli
             for word in label.split():
                 if word.startswith("<"):
                     break
-                self.assertIn(word, level)
-                level = level[word]["commands"]
+                if word.startswith("--"):
+                    self.assertIn(word[2:], {name for o in level["options"] for name in o.get("long", [])})
+                else:
+                    self.assertIn(word, level["commands"])
+                    level = level["commands"][word]
 
 
 class CliTests(unittest.TestCase):

@@ -132,6 +132,25 @@
           "type": "string"
         }
       },
+      "planoDesde": {
+        "description": "Início previsto a partir desta data, inclusive. Sem data, as previsões futuras aparecem primeiro.",
+        "in": "query",
+        "name": "desde",
+        "required": false,
+        "schema": {
+          "format": "date",
+          "type": "string"
+        }
+      },
+      "planoTexto": {
+        "description": "ID no plano ou termos a procurar no tema, programa, data de início, fundo, região, beneficiários, natureza, modalidade ou objetivo.",
+        "in": "query",
+        "name": "q",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
       "pme": {
         "in": "query",
         "name": "pme",
@@ -452,6 +471,106 @@
           "estados",
           "entidades",
           "avisos_relacionados"
+        ],
+        "type": "object"
+      },
+      "AvisoPrevisto": {
+        "properties": {
+          "designacao": {
+            "type": "string"
+          },
+          "dotacao_fundo": {
+            "description": "Dotação prevista em euros para o aviso inteiro.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fim_previsto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fundo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "historico": {
+            "items": {
+              "$ref": "#/components/schemas/HistoricoAviso"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "ID no plano desta edição. Não é um código de aviso publicado.",
+            "type": "string"
+          },
+          "inicio_previsto": {
+            "description": "Previsão do plano. Não confirma a abertura de candidaturas.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "modalidade": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "natureza": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "objetivo_especifico": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "programa": {
+            "type": "string"
+          },
+          "quadrimestre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "regioes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tipo_beneficiario": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "designacao",
+          "programa",
+          "inicio_previsto",
+          "fim_previsto",
+          "quadrimestre",
+          "dotacao_fundo",
+          "fundo",
+          "regioes",
+          "tipo_beneficiario",
+          "natureza",
+          "modalidade",
+          "objetivo_especifico",
+          "historico"
         ],
         "type": "object"
       },
@@ -2294,6 +2413,25 @@
         ],
         "type": "object"
       },
+      "CorrespondenciaAviso": {
+        "oneOf": [
+          {
+            "const": "mesma_designacao",
+            "description": "Mesma designação normalizada e mesmos programas.",
+            "type": "string"
+          },
+          {
+            "const": "sugestao_programas",
+            "description": "Mesma designação, mas só parte dos programas tem aprovações identificadas.",
+            "type": "string"
+          },
+          {
+            "const": "sugestao",
+            "description": "Designação semelhante nos mesmos programas.",
+            "type": "string"
+          }
+        ]
+      },
       "Diagnosis": {
         "description": "Resultado de `doctor` e da ferramenta MCP `database_diagnostics`.",
         "properties": {
@@ -3452,6 +3590,36 @@
         ],
         "type": "object"
       },
+      "HistoricoAviso": {
+        "properties": {
+          "aviso": {
+            "$ref": "#/components/schemas/AvisoResumo",
+            "description": "Código para consultar o retrato completo e estatísticas desta edição."
+          },
+          "correspondencia": {
+            "$ref": "#/components/schemas/CorrespondenciaAviso"
+          },
+          "entidades": {
+            "description": "Até três beneficiários por fundo aprovado individual decrescente, com desempate por NIF.",
+            "items": {
+              "$ref": "#/components/schemas/EntidadeAviso"
+            },
+            "type": "array"
+          },
+          "total_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "correspondencia",
+          "aviso",
+          "total_entidades",
+          "entidades"
+        ],
+        "type": "object"
+      },
       "Hits": {
         "items": {
           "$ref": "#/components/schemas/SearchHit"
@@ -3977,6 +4145,51 @@
         },
         "required": [
           "edicoes",
+          "total",
+          "avisos"
+        ],
+        "type": "object"
+      },
+      "PlannedFundingCalls": {
+        "$ref": "#/components/schemas/PlanoAvisos"
+      },
+      "PlanoAvisos": {
+        "properties": {
+          "avisos": {
+            "items": {
+              "$ref": "#/components/schemas/AvisoPrevisto"
+            },
+            "type": "array"
+          },
+          "edicao": {
+            "description": "Data da edição do Excel, quando identificada.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edicao_operacoes": {
+            "description": "Data de publicação das operações aprovadas, independente da data do plano.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fonte": {
+            "description": "Endereço do ficheiro oficial ou da página do plano numa importação manual.",
+            "type": "string"
+          },
+          "total": {
+            "description": "Previsões encontradas antes de aplicar o limite, incluindo as sem histórico.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "edicao",
+          "fonte",
+          "edicao_operacoes",
           "total",
           "avisos"
         ],
@@ -5823,6 +6036,39 @@
         "summary": "Avisos do Portugal 2030 e do PRR com operações aprovadas"
       }
     },
+    "/api/v1/funding-calls/planned": {
+      "get": {
+        "description": "As previsões não confirmam candidaturas abertas. Cada código histórico permite consultar o respetivo retrato. Uma base sem o plano devolve 503.",
+        "operationId": "plannedFundingCalls",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/planoTexto"
+          },
+          {
+            "$ref": "#/components/parameters/planoDesde"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannedFundingCalls"
+                }
+              }
+            },
+            "description": "Previsões do Plano Anual de Avisos do Portugal 2030 com aprovações de anos anteriores"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Previsões do Plano Anual de Avisos do Portugal 2030 com aprovações de anos anteriores"
+      }
+    },
     "/api/v1/funding-calls/{codigo}": {
       "get": {
         "operationId": "fundingCall",
@@ -6171,6 +6417,7 @@
     "<NIF>": "Entity",
     "analyze": "Analytics",
     "aviso": "FundingCalls",
+    "aviso --previstos": "PlannedFundingCalls",
     "aviso <CÓDIGO>": "FundingCall",
     "aviso <TEXTO>": "FundingCalls",
     "batch": "Batch",
@@ -6228,6 +6475,9 @@
     "lookup_nif": [
       "Entity",
       "NotFound"
+    ],
+    "planned_funding_calls": [
+      "PlannedFundingCalls"
     ],
     "region_summary": [
       "Region",

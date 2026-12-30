@@ -26,6 +26,20 @@
       "commands": {},
       "options": [
         {
+          "long": [
+            "previstos"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "desde"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
           "default": [
             "10"
           ],
@@ -581,7 +595,22 @@
     },
     "tui": {
       "commands": {},
-      "options": [],
+      "options": [
+        {
+          "long": [
+            "previstos"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "desde"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
       "positionals": [
         {
           "max": 1,

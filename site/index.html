@@ -320,11 +320,22 @@
       <div id="agg-body"></div>
     </section>
 
-    <section id="view-calls" class="panel-box" hidden aria-label="Histórico dos avisos do Portugal 2030 e do PRR">
+    <section id="view-calls" class="panel-box" hidden aria-label="Previsões e histórico dos avisos">
       <div class="filters-grid">
+        <div class="field">
+          <label for="call-mode">Consulta</label>
+          <select id="call-mode">
+            <option value="history">Aprovações</option>
+            <option value="planned">Avisos previstos</option>
+          </select>
+        </div>
         <div class="field" style="flex:1;min-width:220px">
-          <label for="call-query">Código ou tema do aviso</label>
+          <label id="call-query-label" for="call-query">Código ou tema do aviso</label>
           <input id="call-query" type="text" placeholder="ex.: MPr-2024-2 ou inovação produtiva (vazio lista os mais recentes)">
+        </div>
+        <div class="field" id="call-date" hidden>
+          <label for="call-from">Início previsto desde</label>
+          <input id="call-from" type="date">
         </div>
         <div class="field" style="width:84px;min-width:74px">
           <label for="call-limit">Limite</label>

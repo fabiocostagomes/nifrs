@@ -162,6 +162,23 @@ pub fn init_tables(conn: &Connection) -> Result<()> {
             fundo_pago              REAL
         );
 
+        -- O ID do plano identifica a previsão, não o código do aviso publicado.
+        CREATE TABLE IF NOT EXISTS pt2030_plano (
+            id                    TEXT PRIMARY KEY NOT NULL,
+            designacao            TEXT NOT NULL,
+            programa              TEXT NOT NULL,
+            inicio_previsto       TEXT,
+            fim_previsto          TEXT,
+            quadrimestre          TEXT,
+            dotacao_fundo         REAL,
+            fundo                 TEXT,
+            regioes               TEXT,
+            tipo_beneficiario     TEXT,
+            natureza              TEXT,
+            modalidade            TEXT,
+            objetivo_especifico   TEXT
+        ) WITHOUT ROWID;
+
         -- 2.3 PT2020 + MAR2020 (AD&C)
         CREATE TABLE IF NOT EXISTS pt2020_operacoes (
             codigo_operacao         TEXT PRIMARY KEY,
@@ -574,6 +591,7 @@ pub fn create_indexes(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_pt2030_ent_nif ON pt2030_entidades(nif, fundo_aprovado, fundo_pago);
         CREATE INDEX IF NOT EXISTS idx_pt2030_ent_op  ON pt2030_entidades(codigo_operacao);
+        CREATE INDEX IF NOT EXISTS idx_pt2030_aviso   ON pt2030_operacoes(aviso_codigo);
 
         CREATE INDEX IF NOT EXISTS idx_pt2020_op_nif  ON pt2020_operacoes(nif_principal);
         CREATE INDEX IF NOT EXISTS idx_pt2020_ben_nif ON pt2020_beneficiarios(nif, codigo_operacao, percentagem);

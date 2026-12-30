@@ -56,6 +56,17 @@ class SnapshotTests(unittest.TestCase):
             with patch.dict(os.environ, ALLOW_BAD_NAMES="true"):
                 sync.check_names(conn)
 
+    def test_plano_aceita_menos_avisos_apenas_numa_nova_edicao_completa(self):
+        old = dict(sources=[source("pt2030_plano")], total_entities=100)
+        next_plan = source("pt2030_plano", 74, "2027-01-03")
+        with patch.object(sync, "warn") as warn:
+            sync.check_coverage(old, dict(sources=[next_plan], total_entities=100))
+            self.assertTrue(warn.called)
+            for record in [dict(next_plan, last_modified="2026-12-01"),
+                           dict(next_plan, rows_kept=60), dict(next_plan, rows_total=0, rows_kept=0)]:
+                with self.assertRaises(RuntimeError):
+                    sync.check_coverage(old, dict(sources=[record], total_entities=100))
+
     def test_validate_rejects_damaged_bundle_and_incomplete_index(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

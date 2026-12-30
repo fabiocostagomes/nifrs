@@ -181,3 +181,108 @@ pub fn ingest_pt2030_entidades(conn: &mut Connection, path: &Path) -> Result<Ing
     stats.orphans = orphans as u64;
     Ok(stats)
 }
+
+/// O plano tem uma linha de título acima do cabeçalho e pode repetir a
+/// designação em vários programas. Só o ID identifica a linha da edição.
+pub(super) fn plano(conn: &Connection, path: &Path) -> Result<IngestStats> {
+    use crate::ingest::common::cell_to_string;
+    use crate::texto::words;
+    use chrono::NaiveDate;
+
+    let sheet = read_first_xlsx_sheet(path)?;
+    let mut rows = sheet.rows();
+    let headers = rows
+        .by_ref()
+        .take(10)
+        .map(|r| {
+            r.iter()
+                .map(|c| words(&cell_to_string(c)))
+                .collect::<Vec<_>>()
+        })
+        .find(|h| h.iter().any(|s| s == "id") && h.iter().any(|s| s == "programa"))
+        .ok_or_else(|| NifrsError::Excel("Falta o cabeçalho do Plano Anual de Avisos".into()))?;
+    let col = |name: &str| {
+        let key = words(name);
+        headers
+            .iter()
+            .position(|v| *v == key)
+            .ok_or_else(|| NifrsError::Excel(format!("Falta a coluna «{name}» no plano")))
+    };
+    let id = col("ID")?;
+    let name = col("Designação do Aviso")?;
+    let program = col("Programa")?;
+    let start = col("Data Início Prevista")?;
+    let end = col("Data Fim Prevista")?;
+    let period = col("Quadrimestre")?;
+    let budget = col("Dotação Fundo")?;
+    let fund = col("Fundo")?;
+    let regions = col("NUTS II")?;
+    let beneficiaries = col("Tipo Ent. Beneficiária")?;
+    let nature = col("Natureza Aviso")?;
+    let mode = col("Modalidade Apresentação Candidatura")?;
+    let objective = col("Objetivo Específico")?;
+
+    let mut insert = conn.prepare(
+        "INSERT INTO pt2030_plano(id, designacao, programa, inicio_previsto, fim_previsto,
+            quadrimestre, dotacao_fundo, fundo, regioes, tipo_beneficiario, natureza,
+            modalidade, objetivo_especifico)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+    )?;
+    let mut stats = IngestStats::default();
+    for row in rows {
+        if row.iter().any(|c| matches!(c, calamine::Data::Error(_))) {
+            return Err(NifrsError::Excel(
+                "Célula com erro no plano de avisos".into(),
+            ));
+        }
+        if row.iter().all(|c| cell_to_string(c).is_empty()) {
+            continue;
+        }
+        stats.rows_total += 1;
+        let text = |i| {
+            cell_to_opt_string(row, Some(i))
+                .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+        };
+        let invalid = |i: usize| {
+            NifrsError::Excel(format!(
+                "Valor inválido em «{}» no registo {} do plano",
+                headers[i], stats.rows_total
+            ))
+        };
+        let required = |i| text(i).ok_or_else(|| invalid(i));
+        let date = |i| -> Result<Option<String>> {
+            if text(i).is_none() {
+                return Ok(None);
+            }
+            cell_to_opt_date(row, Some(i))
+                .and_then(|s| s.parse::<NaiveDate>().ok())
+                .map(|d| Some(d.to_string()))
+                .ok_or_else(|| invalid(i))
+        };
+        let (from, to) = (date(start)?, date(end)?);
+        if matches!((&from, &to), (Some(a), Some(b)) if a > b) {
+            return Err(invalid(end));
+        }
+        let amount = cell_to_opt_f64(row, Some(budget)).filter(|n| n.is_finite() && *n >= 0.);
+        if amount.is_none() && text(budget).is_some() {
+            return Err(invalid(budget));
+        }
+        insert.execute(params![
+            required(id)?,
+            required(name)?,
+            required(program)?,
+            from,
+            to,
+            text(period),
+            amount,
+            text(fund),
+            text(regions),
+            text(beneficiaries),
+            text(nature),
+            text(mode),
+            text(objective),
+        ])?;
+        stats.rows_kept += 1;
+    }
+    Ok(stats)
+}

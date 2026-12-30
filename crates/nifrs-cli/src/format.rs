@@ -15,7 +15,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 pub use analytics::print_analytics_report;
-pub use avisos::{print_aviso, print_aviso_ausente, print_avisos};
+pub use avisos::{print_aviso, print_aviso_ausente, print_avisos, print_plano};
 pub use batch::{format_batch_csv, print_batch_table};
 pub use comparison::print_comparison;
 pub use market::print_market;

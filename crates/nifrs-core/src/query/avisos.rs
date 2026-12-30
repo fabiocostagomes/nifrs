@@ -1,11 +1,13 @@
 //! Retrato dos avisos do Portugal 2030 e do PRR, a partir das operações aprovadas.
 //!
-//! As fontes não incluem candidaturas recusadas nem avisos sem aprovações. As
+//! As fontes históricas não incluem candidaturas recusadas nem avisos sem aprovações. As
 //! operações sem uma entidade identificada contam para os totais, mas não são
 //! associadas a ninguém.
 //!
 //! O PRR não tem uma coluna com o aviso. O código de cada projeto começa pelo
 //! do aviso, como em `01/C05-i14.01/2025.P123`, e o nome é o do investimento.
+pub(super) mod plano;
+
 use rusqlite::OptionalExtension;
 use serde::Serialize;
 use std::cmp::Reverse;
@@ -297,9 +299,16 @@ fn chave_relacao(aviso: &AvisoResumo) -> (String, String) {
         return (String::new(), investimento(&aviso.codigo));
     }
     let program = aviso.codigo.split('-').next().unwrap_or_default();
-    let text = words(&aviso.designacao);
+    (
+        program.to_ascii_uppercase(),
+        chave_designacao(&aviso.designacao),
+    )
+}
+
+fn chave_designacao(designacao: &str) -> String {
+    let text = words(designacao);
     let kept: Vec<_> = text.split(' ').filter(|w| !LIGACOES.contains(w)).collect();
-    (program.to_ascii_uppercase(), kept.join(" "))
+    kept.join(" ")
 }
 
 /// Ano e número do aviso, para ordenar os mais recentes primeiro.
@@ -325,6 +334,21 @@ fn contem_termos(text: &str, terms: &[String]) -> bool {
         let short = term.rsplit(' ').next().is_some_and(|w| w.len() < 3);
         text.contains(&format!(" {term}{}", if short { " " } else { "" }))
     })
+}
+
+fn termos_pesquisa(text: Option<&str>) -> Result<Vec<String>> {
+    let terms: Vec<_> = text
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(words)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if text.is_some() && terms.is_empty() {
+        return Err(NifrsError::Other(
+            "Indica o código de um aviso ou parte da designação".into(),
+        ));
+    }
+    Ok(terms)
 }
 
 #[derive(Default)]
@@ -699,17 +723,7 @@ impl Database {
     /// seu aviso. Sem texto, devolve todos.
     pub fn pesquisar_avisos(&self, text: Option<&str>, limit: usize) -> Result<PesquisaAvisos> {
         let code = text.and_then(normalizar_aviso);
-        let terms: Vec<_> = text
-            .unwrap_or_default()
-            .split_whitespace()
-            .map(words)
-            .filter(|t| !t.is_empty())
-            .collect();
-        if text.is_some() && terms.is_empty() {
-            return Err(NifrsError::Other(
-                "Indica o código de um aviso ou parte da designação".into(),
-            ));
-        }
+        let terms = termos_pesquisa(text)?;
         let _read = self.read_snapshot()?;
         let mut found = self.resumos_avisos(FonteAviso::Pt2030)?;
         found.extend(self.resumos_avisos(FonteAviso::Prr)?);

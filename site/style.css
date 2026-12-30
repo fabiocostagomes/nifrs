@@ -591,6 +591,13 @@ dd { font-size: 13.5px; font-weight: 500; color: var(--text); font-variant-numer
 .record h4 { margin: 6px 0 4px; font-size: 14.5px; font-weight: 500; line-height: 1.4; overflow-wrap: break-word; color: var(--text) }
 .record .values { margin-top: 12px; padding: 10px 0 0; border-top: 1px solid var(--line) }
 .record strong { font-size: 14px; font-weight: 500; margin-left: auto; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums }
+.planned-call .table-wrap, .planned-call > .note:last-child { margin: 16px 0 0 }
+.planned-call td { vertical-align: top }
+.planned-call td:last-child { max-width: 24rem }
+.planned-call ul { padding-left: 14px; color: var(--muted) }
+.planned-call li + li { margin-top: 6px }
+.planned-call td:last-child button { font-size: 12px; overflow-wrap: anywhere }
+.planned-call ul + button { margin-top: 8px; color: var(--secondary) }
 .tag {
   font-size: 10.5px;
   font-weight: 500;

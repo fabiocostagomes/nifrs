@@ -9,6 +9,7 @@ use nifrs_core::query::{
     Database, DatabaseStatus, EntityProfile, SearchFilter, SearchHit, SearchSourceFilter,
 };
 
+use super::plano::{PlanAction, Planner};
 use crate::tui::export::{export_csv, export_json, export_report_html};
 
 const PROFILE_CACHE_CAPACITY: usize = 64;
@@ -101,6 +102,7 @@ pub enum BaseRoleFilter {
 }
 
 pub struct App {
+    pub(super) planner: Option<Planner>,
     pub query: String,
     pub focus: Focus,
     pub tab: DetailTab,
@@ -128,6 +130,7 @@ impl App {
     pub fn new(db: &Database, initial_query: Option<String>) -> nifrs_core::error::Result<Self> {
         let status = db.sources_status()?;
         let mut app = Self {
+            planner: None,
             query: initial_query.unwrap_or_default(),
             focus: Focus::Search,
             tab: DetailTab::Resumo,
@@ -423,6 +426,29 @@ impl App {
             return;
         }
 
+        if key.code == KeyCode::F(2) {
+            if let Some(planner) = &mut self.planner {
+                planner.visible = !planner.visible;
+            } else {
+                self.planner = Some(Planner::new(db, String::new(), String::new()));
+            }
+            return;
+        }
+        if let Some(plan) = self.planner.as_mut().filter(|p| p.visible) {
+            match plan.handle_key(key, db) {
+                PlanAction::Continue => {}
+                PlanAction::Quit => self.should_quit = true,
+                PlanAction::Entity(nif) => {
+                    plan.visible = false;
+                    self.query = nif;
+                    self.run_search(db, true);
+                    self.focus = Focus::Results;
+                    self.set_tab(DetailTab::Pt2030);
+                }
+            }
+            return;
+        }
+
         if self.focus == Focus::Search {
             match key.code {
                 KeyCode::Esc => {
@@ -670,6 +696,7 @@ impl App {
         status: DatabaseStatus,
     ) -> Self {
         let mut app = Self {
+            planner: None,
             query,
             focus: Focus::Results,
             tab: DetailTab::Resumo,

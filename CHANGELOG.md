@@ -2,6 +2,11 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## Por publicar
+
+- [Avisos previstos com histórico](docs/avisos.md#avisos-previstos-com-histórico) no Portugal 2030. A CLI (`nifrs aviso --previstos`), a Web, a API e o MCP mostram previsões do Plano Anual e aprovações comparáveis por edição. As bases anteriores mantêm as consultas históricas. Para consultar as previsões é necessária uma base que inclua o plano.
+- Na TUI, `F2` alterna entre o plano e a pesquisa de entidades. `nifrs tui --previstos` aceita uma pesquisa e a opção `--desde`.
+
 ## [0.19.0] — 2026-12-28
 
 Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir.

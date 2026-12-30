@@ -21,7 +21,7 @@ fn schemas() -> Map<String, Value> {
         .for_serialize()
         .with(|s| s.definitions_path = "/components/schemas".into())
         .into_generator();
-    let roots: [(&str, Schema); 25] = [
+    let roots: [(&str, Schema); 26] = [
         ("Entity", root::<EntityProfile>(&mut g)),
         ("Analytics", root::<EntityAnalyticsReport>(&mut g)),
         ("Market", root::<Mercado>(&mut g)),
@@ -47,6 +47,7 @@ fn schemas() -> Map<String, Value> {
         ("Concentration", root::<Concentracao>(&mut g)),
         ("FundingCall", root::<Aviso>(&mut g)),
         ("FundingCalls", root::<PesquisaAvisos>(&mut g)),
+        ("PlannedFundingCalls", root::<PlanoAvisos>(&mut g)),
     ];
     let mut all = g.take_definitions(true);
     for (name, schema) in roots {

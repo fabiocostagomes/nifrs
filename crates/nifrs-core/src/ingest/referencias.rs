@@ -3,7 +3,7 @@ use std::{fs, path::Path, time::Duration};
 
 use reqwest::{Url, blocking::Client};
 use rusqlite::{Connection, params};
-use scraper::{Html, Selector};
+use scraper::{Element, Html, Selector};
 
 use super::{
     BuildOptions, PlannedFile, SourceJob, common::*, municipios_pt::lookup_municipio_by_dico,
@@ -11,7 +11,7 @@ use super::{
 use crate::{
     catalog::ResolvedResource,
     error::{NifrsError, Result},
-    http::{download_with_client, sha256_file},
+    http::{download_to_unique_temp, sha256_file},
     nif::{NifParseOutcome, parse_collective_nif, redact_personal_nifs_in_text},
 };
 
@@ -19,6 +19,7 @@ use crate::{
 pub(super) enum Referencia {
     Formas,
     Freguesias,
+    PlanoAvisos,
 }
 
 impl Referencia {
@@ -28,6 +29,7 @@ impl Referencia {
                 "https://www.gleif.org/en/lei-data/code-lists/iso-20275-entity-legal-forms-code-list"
             }
             Self::Freguesias => "https://portalautarquico.dgal.gov.pt/pt-PT/freguesias/",
+            Self::PlanoAvisos => "https://portugal2030.pt/plano-anual-de-avisos/",
         }
     }
 
@@ -35,33 +37,72 @@ impl Referencia {
         let page = Url::parse(self.page()).unwrap();
         let doc = Html::parse_document(html);
         let links = Selector::parse("a[href]").unwrap();
-        doc.select(&links)
-            .filter_map(|a| {
-                let url = page.join(a.attr("href")?).ok()?;
-                if url.origin() != page.origin() {
-                    return None;
-                }
-                let valid = match self {
-                    Self::Formas => {
-                        url.path().contains("-elf-code-list-v") && url.path().ends_with(".csv")
-                    }
-                    Self::Freguesias => {
-                        url.query_pairs()
-                            .any(|(k, v)| k == "filetype" && v == "xlsx")
-                            && a.text()
-                                .collect::<String>()
-                                .to_lowercase()
-                                .contains("freguesias")
-                    }
-                };
-                valid.then_some(url)
-            })
-            .next()
+        let mut official = doc.select(&links).filter_map(|a| {
+            let url = page.join(a.attr("href")?).ok()?;
+            (url.origin() == page.origin()).then_some((a, url))
+        });
+        let found = match self {
+            Self::PlanoAvisos => {
+                // Preferir o parágrafo de transferência a ligações para edições antigas.
+                return official
+                    .filter_map(|(a, mut url)| {
+                        url.set_fragment(None);
+                        let file = url.path_segments()?.next_back()?.to_ascii_lowercase();
+                        if !file.ends_with(".xlsx") {
+                            return None;
+                        }
+                        let principal = a.parent_element().is_some_and(|p| {
+                            p.value().name() == "p"
+                                && crate::texto::words(&p.text().collect::<String>())
+                                    .contains("plano anual de avisos")
+                        });
+                        (principal
+                            || (file.contains("plano") && file.contains("aviso"))
+                            || file.starts_with("paa"))
+                        .then_some((principal, url))
+                    })
+                    .max_by_key(|(principal, url)| (*principal, self.edition_date(url)))
+                    .map(|(_, url)| url)
+                    .ok_or_else(|| {
+                        NifrsError::Other(
+                            "Falta a ligação ao Excel do Plano Anual de Avisos".into(),
+                        )
+                    });
+            }
+            Self::Formas => official.find(|(_, url)| {
+                url.path().contains("-elf-code-list-v") && url.path().ends_with(".csv")
+            }),
+            Self::Freguesias => official.find(|(a, url)| {
+                url.query_pairs()
+                    .any(|(k, v)| k == "filetype" && v == "xlsx")
+                    && a.text()
+                        .collect::<String>()
+                        .to_lowercase()
+                        .contains("freguesias")
+            }),
+        };
+        found
+            .map(|(_, url)| url)
             .ok_or_else(|| NifrsError::ResourceNotFound(self.page().into()))
     }
 
     fn edition_date(self, url: &Url) -> Option<String> {
         let stamp = match self {
+            Self::PlanoAvisos => {
+                // A data no nome é DDMMAA, por vezes seguida de um sufixo do WordPress.
+                return url
+                    .path_segments()?
+                    .next_back()?
+                    .split(|c: char| !c.is_ascii_digit())
+                    .find_map(|s| match s.len() {
+                        6 => chrono::NaiveDate::parse_from_str(s, "%d%m%y").ok(),
+                        8 => chrono::NaiveDate::parse_from_str(s, "%Y%m%d")
+                            .ok()
+                            .or_else(|| chrono::NaiveDate::parse_from_str(s, "%d%m%Y").ok()),
+                        _ => None,
+                    })
+                    .map(|d| d.to_string());
+            }
             Self::Formas => url.path_segments()?.next_back()?.to_owned(),
             Self::Freguesias => url
                 .query_pairs()
@@ -79,6 +120,7 @@ impl Referencia {
 
     fn plan(self, opts: &BuildOptions) -> Result<Option<PlannedFile>> {
         let (key, org, file) = match self {
+            Self::PlanoAvisos => ("pt2030_plano", "Portugal 2030", "pt2030_plano.xlsx"),
             Self::Formas => ("gleif_elf", "GLEIF (ISO 20275)", "gleif_elf.csv"),
             Self::Freguesias => (
                 "dgal_freguesias",
@@ -100,7 +142,7 @@ impl Referencia {
             etag: None,
             filesize: None,
         };
-        // Tanto a versão do ELF como a edição DGAL estão identificadas na ligação.
+        // A proveniência só vale para o ficheiro cujo conteúdo foi validado.
         let cached = fs::read(&sidecar)
             .ok()
             .and_then(|b| serde_json::from_slice::<(String, String, Option<String>)>(&b).ok());
@@ -118,30 +160,33 @@ impl Referencia {
                 .build()?;
             let html = client.get(self.page()).send()?.error_for_status()?.text()?;
             let url = self.discover(&html)?;
-            if meta.resource_url == url.as_str() {
+            let date = self.edition_date(&url);
+            let is_plan = matches!(self, Self::PlanoAvisos);
+            if is_plan && date.is_some() && date < meta.last_modified {
+                return Err(NifrsError::Other(
+                    "O plano encontrado é anterior ao da cache".into(),
+                ));
+            }
+            // O plano pode ser corrigido sem mudar de endereço.
+            if !is_plan && meta.resource_url == url.as_str() {
                 return Ok(());
             }
-            let pending = path.with_extension("pending");
-            let hash = download_with_client(&client, url.as_str(), &pending)?;
-            let validate = || -> Result<()> {
-                let next = self.ingest(&mut validation_db()?, &pending)?;
-                if path.is_file()
-                    && let Ok(old) = self.ingest(&mut validation_db()?, &path)
-                    && next.rows_kept * 10 < old.rows_kept * 9
-                {
-                    return Err(NifrsError::Other(format!(
-                        "Queda de cobertura em {key} de {} para {} registos",
-                        old.rows_kept, next.rows_kept
-                    )));
-                }
-                Ok(())
-            };
-            if let Err(e) = validate() {
-                let _ = fs::remove_file(pending);
-                return Err(e);
+            let (pending, hash, _) =
+                download_to_unique_temp(&client, url.as_str(), &opts.cache_dir, key, None)?;
+            let next = self.ingest(&mut validation_db()?, pending.path())?;
+            // O plano é uma janela móvel. Uma nova edição pode ter menos avisos.
+            let renewed_plan = is_plan && meta.last_modified.is_some() && date > meta.last_modified;
+            if !renewed_plan
+                && path.is_file()
+                && let Ok(old) = self.ingest(&mut validation_db()?, &path)
+                && next.rows_kept * 10 < old.rows_kept * 9
+            {
+                return Err(NifrsError::Other(format!(
+                    "Queda de cobertura em {key} de {} para {} registos",
+                    old.rows_kept, next.rows_kept
+                )));
             }
-            let date = self.edition_date(&url);
-            fs::rename(&pending, &path)?;
+            pending.persist_to(&path)?;
             meta.resource_url = url.to_string();
             meta.last_modified = date;
             fs::write(
@@ -178,6 +223,7 @@ impl Referencia {
     pub(super) fn ingest(self, conn: &mut Connection, path: &Path) -> Result<IngestStats> {
         let tx = conn.transaction()?;
         let stats = match self {
+            Self::PlanoAvisos => super::pt2030::plano(&tx, path)?,
             Self::Freguesias => freguesias(&tx, path)?,
             Self::Formas => formas(&tx, path)?,
         };
@@ -201,11 +247,15 @@ fn validation_db() -> Result<Connection> {
 }
 
 pub(super) fn plan(opts: &BuildOptions, out: &mut Vec<PlannedFile>) -> Result<()> {
-    // A edição dos dois ficheiros não especifica uma licença própria.
+    // Os ficheiros não especificam uma licença própria.
     if opts.only_explicit_licenses {
         return Ok(());
     }
-    for r in [Referencia::Formas, Referencia::Freguesias] {
+    for r in [
+        Referencia::Formas,
+        Referencia::Freguesias,
+        Referencia::PlanoAvisos,
+    ] {
         if matches!(r, Referencia::Formas) && !opts.include_gleif {
             continue;
         }
@@ -391,7 +441,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "contacta os portais oficiais e valida as duas listas"]
+    #[ignore = "contacta os portais oficiais e valida as listas"]
     fn listas_oficiais() {
         let opts = BuildOptions {
             cache_dir: std::env::var_os("NIFRS_TEST_CACHE")
@@ -401,7 +451,7 @@ mod tests {
         };
         let mut files = vec![];
         plan(&opts, &mut files).unwrap();
-        assert_eq!(files.len(), 2);
+        assert_eq!(files.len(), 3);
         for f in files {
             if let SourceJob::Referencia(r) = f.job {
                 let stats = r.ingest(&mut validation_db().unwrap(), &f.path).unwrap();
@@ -411,3 +461,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod plano_tests;

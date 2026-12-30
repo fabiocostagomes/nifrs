@@ -18,6 +18,7 @@ mod watch;
 pub use avisos::{
     AtividadeAviso, Aviso, AvisoRelacionado, AvisoResumo, DistribuicaoAviso, EdicoesAvisos,
     EntidadeAviso, EstadoAviso, FonteAviso, PesquisaAvisos, normalizar_aviso,
+    plano::{AvisoPrevisto, CorrespondenciaAviso, HistoricoAviso, PlanoAvisos},
 };
 pub use enriquecimento::*;
 pub use health::{Diagnosis, StatusReport};
@@ -86,6 +87,7 @@ struct SchemaCaps {
     has_base_v4_tipo_contrato: bool,
     has_base_mod_subcontratados: bool,
     has_pt2030_cofin: bool,
+    has_pt2030_plano: bool,
     has_pt2020_natureza: bool,
     has_prr_nota: bool,
     use_sede_fold: bool,
@@ -181,6 +183,7 @@ impl SchemaCaps {
             has_base_v4_tipo_contrato: has_col("base_contratos", "tipo_contrato")?,
             has_base_mod_subcontratados: has_col("base_modificacoes", "subcontratados")?,
             has_pt2030_cofin: has_col("pt2030_operacoes", "cofinanciamento_pct")?,
+            has_pt2030_plano: tables.contains("pt2030_plano"),
             has_pt2020_natureza: has_col("pt2020_operacoes", "natureza_investimento")?,
             has_prr_nota: has_col("prr_projetos", "nota_final_candidatura")?,
             use_sede_fold: has_sede_fold_col && sede_fold_ready,

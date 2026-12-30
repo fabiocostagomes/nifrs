@@ -1,5 +1,6 @@
 pub mod app;
 pub mod export;
+mod plano;
 pub mod ui;
 
 use std::path::Path;
@@ -10,9 +11,24 @@ use nifrs_core::query::Database;
 use crate::tui::app::App;
 
 /// Lança a interface terminal interativa (`ratatui`) sobre a base de dados local.
-pub fn run_tui(db_path: &Path, initial_query: Option<String>) -> nifrs_core::error::Result<()> {
+pub fn run_tui(
+    db_path: &Path,
+    query: Option<String>,
+    previstos: bool,
+    desde: Option<String>,
+) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(db_path)?;
-    let mut app = App::new(&db, initial_query)?;
+    let mut app = if previstos {
+        let mut app = App::new(&db, None)?;
+        app.planner = Some(plano::Planner::new(
+            &db,
+            query.unwrap_or_default(),
+            desde.unwrap_or_default(),
+        ));
+        app
+    } else {
+        App::new(&db, query)?
+    };
 
     let mut terminal = ratatui::init();
     let res = run_event_loop(&mut terminal, &mut app, &db);

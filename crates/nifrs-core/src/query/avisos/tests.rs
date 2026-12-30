@@ -517,3 +517,177 @@ fn entity_projects_name_their_call() {
     let codes: Vec<_> = projects.map(|p| p.aviso_codigo.as_deref()).collect();
     assert_eq!(codes, [Some("01/C05-i14/2025"), None, None]);
 }
+
+fn plano_base() -> Connection {
+    let c = base();
+    c.execute_batch(
+        "INSERT INTO fontes_sync VALUES
+         ('pt2030_plano','','','','https://portugal2030.pt/p.xlsx','','2026-09-14',NULL,2,2,0,0,''),
+         ('pt2030_operacoes','','','','','','2026-12-15T10:00:00Z',NULL,3,3,0,0,'');",
+    )
+    .unwrap();
+    c
+}
+
+#[test]
+fn plano_separa_edicoes_programas_e_operacoes_com_varios_beneficiarios() {
+    use plano::CorrespondenciaAviso::*;
+    let c = plano_base();
+    c.execute_batch(
+        "INSERT INTO pt2030_plano(id,designacao,programa,inicio_previsto,regioes,tipo_beneficiario)
+         VALUES ('83','Reforço da gestão de resíduos','SUSTENTAVEL2030','2027-01-04','Centro','Pública'),
+                ('85','Reforço da gestão de resíduos','NORTE2030','2027-02-01','Norte','Pública');"
+    ).unwrap();
+    let name = "REFORÇO – Gestão dos Resíduos";
+    operacao(
+        &c,
+        "a",
+        ("PACS-2025-01", name),
+        100.,
+        None,
+        "",
+        &[(A, 60.), (B, 40.)],
+    );
+    operacao(&c, "b", ("pacs-2025-1", name), 400., None, "", &[]);
+    for (code, title) in [
+        ("PACS-2024-2", name),
+        ("PACS-2026-1", "Reforço da gestão de resíduos urbanos"),
+        ("PACS-2027-1", name),
+        ("PACS-2028-3", name),
+        ("CENTRO2030-2025-1", name),
+        ("PACS-2024-4", "Gestão de transportes"),
+    ] {
+        operacao(&c, code, (code, title), 900., None, "", &[(C, 900.)]);
+    }
+    let db = open(c);
+    let list = db
+        .avisos_previstos(Some("gestao publica"), Some("2027-01-04"), 1)
+        .unwrap();
+    assert_eq!((list.total, list.avisos.len()), (2, 1));
+    assert_eq!(list.edicao.as_deref(), Some("2026-09-14"));
+    assert_eq!(list.edicao_operacoes.as_deref(), Some("2026-12-15"));
+    assert_eq!(list.fonte, "https://portugal2030.pt/p.xlsx");
+    let item = &list.avisos[0];
+    assert_eq!(item.id, "83");
+    let history = &item.historico;
+    assert_eq!(history.len(), 3);
+    let first = &history[0];
+    assert_eq!(first.correspondencia, MesmaDesignacao);
+    assert_eq!(first.aviso.total_operacoes, 2);
+    assert_eq!(first.aviso.fundo_mediano, Some(250.));
+    assert_eq!(first.aviso.fundo_aprovado, 500.);
+    assert_eq!(first.total_entidades, 2);
+    let full = db.aviso(&first.aviso.codigo, 3).unwrap().unwrap();
+    assert_eq!(first.entidades, full.entidades);
+    assert_eq!(first.entidades[0].fundo_aprovado, 60.);
+    assert_eq!(history[1].aviso.codigo, "PACS-2024-2");
+    assert_eq!(history[2].correspondencia, Sugestao);
+    assert_eq!(history[2].aviso.codigo, "PACS-2026-1");
+    assert!(!serde_json::to_string(&list).unwrap().contains("Fulano"));
+    let later = db.avisos_previstos(None, Some("2027-01-05"), 10).unwrap();
+    assert_eq!(later.total, 1);
+    assert_eq!(later.avisos[0].id, "85");
+    assert!(later.avisos[0].historico.is_empty());
+    assert_eq!(
+        db.avisos_previstos(Some("83 sustentavel 2030 centro"), None, 10)
+            .unwrap()
+            .total,
+        1
+    );
+    assert_eq!(
+        db.avisos_previstos(Some("desconhecido"), None, 10)
+            .unwrap()
+            .total,
+        0
+    );
+    assert!(db.avisos_previstos(None, Some("2027-02-29"), 10).is_err());
+    assert!(db.avisos_previstos(Some("---"), None, 10).is_err());
+}
+
+#[test]
+fn plano_mpr_exige_programas_compativeis_e_distingue_sugestoes() {
+    use plano::CorrespondenciaAviso::*;
+    let c = plano_base();
+    c.execute_batch(
+        "INSERT INTO pt2030_plano(id,designacao,programa,inicio_previsto)
+         VALUES ('1','SICE Internacionalização das PME em conjunto','LISBOA2030 | COMPETE2030','2027-03-01');"
+    ).unwrap();
+    let name = "SICE - Internacionalização das PME em conjunto";
+    let compete = "Programa Inovação e Transição Digital";
+    let lisboa = "Programa Regional de Lisboa";
+    for (id, code, title, program) in [
+        ("a", "MPr-2024-5", name, compete),
+        ("b", "MPr-2024-05", name, lisboa),
+        ("c", "MPr-2023-1", name, lisboa),
+        ("d", "MPr-2025-4", name, compete),
+        ("e", "MPr-2025-4", name, "Programa Regional do Centro"),
+        ("f", "COMPETE2030-2024-1", name, compete),
+        (
+            "g",
+            "MPr-2025-2",
+            "SICE Internacionalização das PME individuais",
+            compete,
+        ),
+        (
+            "h",
+            "MPr-2025-2",
+            "SICE Internacionalização das PME individuais",
+            lisboa,
+        ),
+    ] {
+        operacao(&c, id, (code, title), 100., None, "", &[]);
+        c.execute(
+            "UPDATE pt2030_operacoes SET programa=?1 WHERE codigo_operacao=?2",
+            [program, id],
+        )
+        .unwrap();
+    }
+    let plan = open(c).avisos_previstos(None, None, 10).unwrap();
+    let matches = &plan.avisos[0].historico;
+    assert_eq!(matches.len(), 2);
+    assert_eq!(matches[0].correspondencia, MesmaDesignacao);
+    assert_eq!(matches[0].aviso.total_operacoes, 2);
+    assert_eq!(matches[1].correspondencia, SugestaoProgramas);
+    assert_eq!(matches[1].aviso.codigo, "MPr-2023-1");
+}
+
+#[test]
+fn plano_sem_aprovacoes_sem_data_e_bases_anteriores() {
+    let c = plano_base();
+    c.execute_batch(
+        "INSERT INTO pt2030_plano(id,designacao,programa,inicio_previsto)
+         VALUES ('1','Cursos','PESSOAS2030',NULL),('2','Cursos','PESSOAS2030','2023-02-01'),
+                ('3','Cursos','PESSOAS2030','2099-01-01');",
+    )
+    .unwrap();
+    let db = open(c);
+    let result = db.avisos_previstos(None, None, 10).unwrap();
+    assert_eq!(
+        result
+            .avisos
+            .iter()
+            .map(|p| p.id.as_str())
+            .collect::<Vec<_>>(),
+        ["3", "2", "1"]
+    );
+    assert!(result.avisos.iter().all(|p| p.historico.is_empty()));
+    assert_eq!(
+        db.avisos_previstos(None, Some("2020-01-01"), 10)
+            .unwrap()
+            .total,
+        2
+    );
+    for legacy in [true, false] {
+        let c = base();
+        if legacy {
+            c.execute_batch("DROP TABLE pt2030_plano").unwrap();
+        }
+        operacao(&c, "1", ("PESSOAS-2023-1", "Cursos"), 30., None, "", &[]);
+        let db = open(c);
+        assert!(matches!(
+            db.avisos_previstos(None, None, 10),
+            Err(NifrsError::PlanoIndisponivel)
+        ));
+        assert_eq!(db.pesquisar_avisos(None, 10).unwrap().total, 1);
+    }
+}

@@ -66,6 +66,8 @@ def check_errors(command, base, opener):
             ("/api/v1/rankings?ano=x", 400), ("/api/v1/sectors/62010/ine/x", 400), ("/api/v1/sectors/x", 400),
             ("/api/v1/compare?nifs=506811913", 400), (entity + "506811913/market?cpv=x", 400),
             ("/api/v1/funding-calls?q=---", 400), ("/api/v1/funding-calls/xpto", 400),
+            ("/api/v1/funding-calls/planned?q=---", 400),
+            ("/api/v1/funding-calls/planned?desde=2026-02-29", 400),
             ("/api/v1/funding-calls/XPTO-2000-1", 404),
             *[(entity + MISSING + suffix, 404) for suffix in ("", "/analytics", "/indicators", "/market", "/report")]]:
         try:
@@ -211,6 +213,46 @@ def check_calls(command, db, get):
     return samples[-1][1]
 
 
+def check_plan(command, get, sources):
+    """Compara as previsões nas três interfaces e abre uma edição do histórico."""
+    route = "/api/v1/funding-calls/planned"
+    args = [*command, "aviso", "--previstos", "--json"]
+    plan = next((s for s in sources if s["fonte"] == "pt2030_plano"), None)
+    if not plan:
+        result = subprocess.run(args, capture_output=True, text=True)
+        assert result.returncode == 1 and "nifrs update" in json.loads(result.stderr)["error"]
+        try:
+            get(route)
+        except urllib.error.HTTPError as error:
+            assert error.code == 503 and "nifrs update" in json.load(error)["error"]
+        else:
+            raise AssertionError("Plano disponível numa base sem o recurso")
+        print("OK · Base sem plano indica como atualizar")
+        return
+    result = json.loads(subprocess.check_output([*args, "--limit", "200"]))
+    check_contract(SPEC, SPEC["x-cli"]["aviso --previstos"], result, "aviso --previstos")
+    assert result["total"] == plan["rows_kept"] and result["fonte"] == plan["resource_url"]
+    assert len({p["id"] for p in result["avisos"]}) == min(200, result["total"])
+    item = next((p for p in result["avisos"] if p["historico"]), result["avisos"][0])
+    query = {"q": item["id"], "limit": 1}
+    if item["inicio_previsto"]:
+        query["desde"] = item["inicio_previsto"]
+        args += ["--desde", query["desde"]]
+    answer = get(route + "?" + urllib.parse.urlencode(query))
+    assert answer["avisos"] == [item]
+    assert answer == json.loads(subprocess.check_output([*args, item["id"], "--limit", "1"]))
+    query["aviso"] = query.pop("q")
+    assert [answer] == call_tools(command, [("planned_funding_calls", query)])
+    if item["historico"]:
+        history = item["historico"][0]
+        call = history["aviso"]
+        full = get("/api/v1/funding-calls/" + call["codigo"] + "?limit=3")
+        assert call["total_operacoes"] == full["total_operacoes"]
+        assert call["fundo_mediano"] == (full["fundo_por_operacao"] or {}).get("mediana")
+        assert history["entidades"] == full["entidades"]
+    print("OK · Plano Anual de Avisos na CLI, na API e no MCP")
+
+
 def check(binary, db, previous=None, web=False):
     command = [binary, "--db", db]
     nif = "506811913"
@@ -239,6 +281,7 @@ def check(binary, db, previous=None, web=False):
         check_market(command, get, nif, market)
         check_outputs(command, get, nif)
         call = check_calls(command, db, get)
+        check_plan(command, get, status["sources"])
         check_errors(command, base, opener)
         if status.get("indicator_coverage"):
             with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
@@ -258,6 +301,9 @@ def check(binary, db, previous=None, web=False):
             else:
                 raise AssertionError(f"Histórico exposto em {path}")
         for path, meta in spec["paths"].items():
+            if path.endswith("/funding-calls/planned") and not any(
+                    s["fonte"] == "pt2030_plano" for s in status["sources"]):
+                continue  # check_plan já confirmou a resposta 503 nesta base.
             if path.endswith(("/vies", "/ine-cae", "/ine/{revisao}")):
                 continue
             url = path.replace("{nif}", nif).replace("{cae}", "62").replace("{sede}", "Lisboa")

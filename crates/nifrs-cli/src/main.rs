@@ -204,10 +204,16 @@ enum Commands {
         #[arg(long)]
         cpv: Option<String>,
     },
-    /// Mostra o que foi aprovado num aviso do Portugal 2030 ou do PRR ou pesquisa avisos por texto
+    /// Consulta aprovações do Portugal 2030 e PRR ou o plano do Portugal 2030 com --previstos
     Aviso {
         /// Código (ex.: MPr-2024-2 ou 01/C05-i14.01/2025) ou texto (ex.: "inovação produtiva"). Por omissão, lista os avisos mais recentes
         aviso: Option<String>,
+        /// Pesquisa o Plano Anual de Avisos por ID, tema, programa ou região e compara aprovações anteriores
+        #[arg(long)]
+        previstos: bool,
+        /// Início previsto a partir desta data, inclusive
+        #[arg(long, requires = "previstos", value_name = "AAAA-MM-DD")]
+        desde: Option<String>,
         /// Número máximo de entidades do aviso ou de avisos encontrados
         #[arg(long, default_value_t = 10)]
         limit: usize,
@@ -296,10 +302,16 @@ enum Commands {
     },
     /// Arranca o servidor MCP (Model Context Protocol) via stdio
     Mcp,
-    /// Abre a interface terminal interativa (TUI) para pesquisar e explorar entidades
+    /// Abre a interface de terminal para consultar entidades e avisos previstos (F2)
     Tui {
-        /// Termo de pesquisa ou NIF inicial opcional
+        /// NIF ou pesquisa inicial. Com --previstos, ID, tema, programa ou região
         query: Option<String>,
+        /// Começar no Plano Anual de Avisos do Portugal 2030
+        #[arg(long)]
+        previstos: bool,
+        /// Início previsto a partir desta data, inclusive
+        #[arg(long, requires = "previstos", value_name = "AAAA-MM-DD")]
+        desde: Option<String>,
     },
     /// Arranca uma API HTTP JSON local / self-hosted (axum)
     Serve {
@@ -388,9 +400,19 @@ fn main() -> ExitCode {
         ),
         Some(Commands::Indicators { nif }) => cmd_indicators(&db_path, &nif, cli.json),
         Some(Commands::Market { nif, cpv }) => cmd_market(&db_path, &nif, cpv.as_deref(), cli.json),
-        Some(Commands::Aviso { aviso, limit }) => {
-            cmd_aviso(&db_path, aviso.as_deref(), limit, cli.json)
-        }
+        Some(Commands::Aviso {
+            aviso,
+            previstos,
+            desde,
+            limit,
+        }) => cmd_aviso(
+            &db_path,
+            aviso.as_deref(),
+            previstos,
+            desde.as_deref(),
+            limit,
+            cli.json,
+        ),
         Some(Commands::Watch { action }) => watch::run(&db_path, action, cli.json),
         Some(Commands::Changes { nif, days, limit }) => {
             watch::changes(&db_path, nif.as_deref(), days, limit as usize, cli.json)
@@ -442,7 +464,11 @@ fn main() -> ExitCode {
             cmd_build(&opts, bundle_dir, if_changed_from, cli.json)
         }
         Some(Commands::Mcp) => mcp::run_mcp_stdio(&db_path),
-        Some(Commands::Tui { query }) => tui::run_tui(&db_path, query),
+        Some(Commands::Tui {
+            query,
+            previstos,
+            desde,
+        }) => tui::run_tui(&db_path, query, previstos, desde),
         Some(Commands::Serve {
             host,
             port,

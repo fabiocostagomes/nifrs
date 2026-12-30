@@ -27,6 +27,7 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 | :--- | :--- | :--- |
 | **PRR** | Recuperar Portugal | Projetos, entidades (separa *Beneficiário Final*, *Intermediário* e *Fornecedor*), contratualização, CAE, sede e ligação ao Portal BASE (`cd_base_gov`) |
 | **PT2030** | AD&C | Operações e entidades com valores individuais por beneficiário em consórcios |
+| **[Plano Anual de Avisos](https://portugal2030.pt/plano-anual-de-avisos/)** | Portugal 2030 | Datas e dotações previstas, programas, regiões, destinatários e comparação com edições anteriores (`notspecified`) |
 | **PT2020 + MAR2020** | AD&C | Operações aprovadas e quota proporcional por beneficiário |
 | **Fundos UE (EU FTS)** | Comissão Europeia | Fundos europeus de gestão direta (`2019–2025` em `data-latest`; `2007–2025` em `--full`): Horizonte Europa, Horizonte 2020, Erasmus+, CEF, LIFE, Digital Europe (`CC BY 4.0`) |
 | **Portal BASE** | IMPIC | Totais históricos acumulados de sempre + contratos detalhados (`2024–2026` no snapshot compacto; **`2012–2026`** em `--full`) como adjudicatário e adjudicante |
@@ -133,16 +134,21 @@ nifrs market 500051070 --cpv 452
 
 O comando mostra a concentração por ano e compara a entidade com outras de valor próximo na mesma categoria de contratos. Na interface Web, a ficha inclui também uma rede interativa de relações. O [guia de relações e comparação](https://github.com/fabiocostagomes/nifrs/blob/main/docs/mercado.md) explica os critérios e as limitações.
 
-## Histórico de um aviso do Portugal 2030 ou do PRR
+## Avisos previstos e histórico de aprovações
 
 ```bash
 nifrs aviso MPr-2024-2
 nifrs aviso 01/C05-i14.01/2025
 nifrs aviso "inovação produtiva"
 nifrs aviso
+nifrs aviso --previstos "internacionalização PME" --desde 2027-01-01
 ```
 
 O comando mostra as operações aprovadas num aviso, com o fundo habitual por projeto, as notas, as atividades, a parte já paga e as entidades com mais apoio. Com texto, procura avisos pela designação. Sem argumentos, lista os mais recentes. No PRR, a designação é a do investimento, porque a fonte não publica o nome do aviso. Não indica que avisos estão abertos. Os mesmos dados estão na API, no MCP e no separador **Avisos** da interface Web. O [guia dos avisos](https://github.com/fabiocostagomes/nifrs/blob/main/docs/avisos.md) explica as limitações.
+
+Com `--previstos` ou em **Avisos → Avisos previstos**, consulta o Plano Anual do Portugal 2030. Cada previsão mostra as edições comparáveis, o número de operações aprovadas, a mediana do fundo por operação e exemplos de beneficiários. As sugestões precisam de confirmação. As datas são indicativas. O plano é atualizado na construção das bases e chega através de `nifrs update`.
+
+Na TUI, usa **F2** ou arranca com `nifrs tui --previstos "SICE"`. As setas escolhem a previsão e a edição. **Enter** abre o retrato e, a partir dele, a ficha de uma entidade.
 
 ## Acompanhar entidades
 
@@ -167,6 +173,7 @@ Cada base tem o seu próprio histórico, guardado ao lado do ficheiro principal 
 # Interface terminal interativa (TUI com 10 separadores, debounce + cache LRU, ajuda '?', micro-barras e export JSON/CSV/HTML)
 nifrs tui
 nifrs tui "agua fastio"
+nifrs tui --previstos "SICE" --desde 2027-01-01
 
 # Consulta direta por NIF (2–40 ms, 100% offline) e validação IVA UE opcional (--vies)
 nifrs 500391670
@@ -217,7 +224,7 @@ nifrs doctor --deep --json   # Inclui PRAGMA quick_check
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as 16 ferramentas `database_diagnostics`, `entity_indicators`, `entity_market`, `funding_call`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as 17 ferramentas `database_diagnostics`, `entity_indicators`, `entity_market`, `funding_call`, `planned_funding_calls`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`.
 
 ```json
 {
@@ -256,6 +263,7 @@ Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas n
 - `GET /api/v1/sectors?limit=20` & `GET /api/v1/sectors/{cae}?top=15`
 - `GET /api/v1/regions?limit=20` & `GET /api/v1/regions/{sede}?top=15`
 - `GET /api/v1/funding-calls?q={termo}` & `GET /api/v1/funding-calls/{codigo}?limit=10`
+- `GET /api/v1/funding-calls/planned?q={termo}&desde={AAAA-MM-DD}&limit=10`
 - `GET /api/v1/search?q={termo}&sede={sede}&startup=true&limit=20`
 - `GET /api/v1/rankings?fonte=bf&ano=2025&imposto=IRC&limit=20`
 - `GET /api/v1/compare?nifs=500391670,504615947`

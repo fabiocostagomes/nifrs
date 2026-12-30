@@ -99,6 +99,13 @@ struct FundingCallsQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct PlannedCallsQuery {
+    q: Option<String>,
+    desde: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
 struct CompareQuery {
     nifs: Option<String>,
 }
@@ -137,7 +144,7 @@ impl From<NifrsError> for ApiError {
                 Self::new(StatusCode::BAD_REQUEST, err.to_string())
             }
             NifrsError::EntityNotFound => Self::new(StatusCode::NOT_FOUND, err.to_string()),
-            NifrsError::DatabaseNotFound(_) => {
+            NifrsError::DatabaseNotFound(_) | NifrsError::PlanoIndisponivel => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, err.to_string())
             }
             other => Self::new(StatusCode::INTERNAL_SERVER_ERROR, other.to_string()),
@@ -234,6 +241,7 @@ pub fn build_router(db_path: PathBuf) -> Router {
         .route("/api/v1/regions", get(list_regions))
         .route("/api/v1/regions/{sede}", get(region_summary))
         .route("/api/v1/funding-calls", get(funding_calls))
+        .route("/api/v1/funding-calls/planned", get(planned_funding_calls))
         .route("/api/v1/funding-calls/{codigo}", get(funding_call))
         .route("/api/v1/search", get(search_entities))
         .route("/api/v1/rankings", get(rankings))
@@ -400,6 +408,7 @@ async fn index() -> impl IntoResponse {
             "/api/v1/regions?limit=20",
             "/api/v1/regions/{sede}?top=15",
             "/api/v1/funding-calls?q={termo}&limit=10",
+            "/api/v1/funding-calls/planned?q={termo}&desde={AAAA-MM-DD}&limit=10",
             "/api/v1/funding-calls/{codigo}?limit=10",
             "/api/v1/search?q={termo}&limit=20",
             "/api/v1/rankings?fonte=bf&ano=2025&limit=20",
@@ -735,6 +744,23 @@ async fn funding_calls(
     };
     cached_json_query(&state, key, false, move |db| {
         db.pesquisar_avisos(text.as_deref(), limit)
+    })
+    .await
+}
+
+async fn planned_funding_calls(
+    State(state): State<AppState>,
+    Query(q): Query<PlannedCallsQuery>,
+) -> Result<Response, ApiError> {
+    let text = q.q.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+    let limit = q.limit.unwrap_or(10).clamp(1, 200);
+    let key = CacheKey::PlannedFundingCalls {
+        text: text.clone(),
+        desde: q.desde.clone(),
+        limit,
+    };
+    cached_json_query(&state, key, true, move |db| {
+        db.avisos_previstos(text.as_deref(), q.desde.as_deref(), limit)
     })
     .await
 }
