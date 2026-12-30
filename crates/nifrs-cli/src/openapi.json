@@ -1855,6 +1855,160 @@
         ],
         "type": "object"
       },
+      "CohortMeasure": {
+        "description": "Uma medida só existe quando a entidade tem registos nessa fonte.\nSem valores conhecidos o total é nulo. Parcial inclui qualquer parcela em falta.",
+        "properties": {
+          "parcial": {
+            "type": "boolean"
+          },
+          "registos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valor_eur": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "registos",
+          "valor_eur",
+          "parcial"
+        ],
+        "type": "object"
+      },
+      "CohortMember": {
+        "properties": {
+          "base_comprador": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "base_fornecedor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "beneficios_fiscais": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cae": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eu_fts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "igf_recebido": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_startup": {
+            "type": "boolean"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome_principal": {
+            "type": "string"
+          },
+          "pme": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "prr_final": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pt2020": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pt2030": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sede": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nif",
+          "nome_principal",
+          "sede",
+          "cae",
+          "pme",
+          "is_startup",
+          "base_fornecedor",
+          "base_comprador",
+          "prr_final",
+          "pt2030",
+          "pt2020",
+          "eu_fts",
+          "beneficios_fiscais",
+          "igf_recebido"
+        ],
+        "type": "object"
+      },
       "CohortTotals": {
         "properties": {
           "base_adjudicante_contratos": {
@@ -2847,6 +3001,55 @@
           "sede",
           "cae",
           "analise"
+        ],
+        "type": "object"
+      },
+      "EntityCohort": {
+        "properties": {
+          "built_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "com_cae": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "com_sede": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "com_sede_e_cae": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "concelhos_normalizados": {
+            "type": "boolean"
+          },
+          "entidades": {
+            "items": {
+              "$ref": "#/components/schemas/CohortMember"
+            },
+            "type": "array"
+          },
+          "total_na_base": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "built_at",
+          "concelhos_normalizados",
+          "total_na_base",
+          "com_sede",
+          "com_cae",
+          "com_sede_e_cae",
+          "entidades"
         ],
         "type": "object"
       },
@@ -6884,6 +7087,7 @@
     "changes": "Changes",
     "compare": "Comparison",
     "doctor": "Doctor",
+    "grupo": "EntityCohort",
     "indicators": "Indicators",
     "lookup": "Entity",
     "market": "Market",

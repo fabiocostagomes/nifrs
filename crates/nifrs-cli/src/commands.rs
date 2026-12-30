@@ -125,6 +125,38 @@ pub(super) fn cmd_report(
     Ok(())
 }
 
+pub(super) fn cmd_group(
+    db_path: &Path,
+    cae: Option<&str>,
+    region: Option<&str>,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let group = Database::open_readonly(db_path)?.cohort_members(cae, region)?;
+    if as_json {
+        println!("{}", serde_json::to_string(&group)?);
+    } else {
+        println!(
+            "{} entidades · NIF · CAE · {} · Nome",
+            group.entidades.len(),
+            if group.concelhos_normalizados {
+                "Concelho"
+            } else {
+                "Sede"
+            }
+        );
+        for r in group.entidades {
+            println!(
+                "{}  {}  {}  {}",
+                r.nif,
+                r.cae.as_deref().unwrap_or("—"),
+                r.sede.as_deref().unwrap_or("—"),
+                r.nome_principal
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn cmd_sector(
     db_path: &Path,
     cae: Option<String>,

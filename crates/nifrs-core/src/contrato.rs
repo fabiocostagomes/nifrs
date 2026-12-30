@@ -43,6 +43,7 @@ fn schemas() -> Map<String, Value> {
         ("Build", root::<BuildReport>(&mut g)),
         ("WatchList", root::<Vec<Watched>>(&mut g)),
         ("Changes", root::<Vec<Change>>(&mut g)),
+        ("EntityCohort", root::<EntityCohort>(&mut g)),
         ("WatchPage", root::<WatchPage>(&mut g)),
         ("WatchSummary", root::<WatchSummary>(&mut g)),
         ("Concentration", root::<Concentracao>(&mut g)),

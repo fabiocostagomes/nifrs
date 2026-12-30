@@ -7,6 +7,7 @@ mod funding;
 mod health;
 mod indicators;
 mod market;
+mod members;
 mod operacoes;
 mod rankings;
 mod search;
@@ -48,12 +49,13 @@ pub use source_types::{
     Pt2020Summary, Pt2030Operation, Pt2030Summary, StartupInfo, SubvencaoItem, SubvencoesSummary,
 };
 pub use types::{
-    BaseProcurementSignals, BatchEntityRow, BatchStatus, BucketCount, CohortTotals,
-    CompareEntityItem, ConcentrationAlert, DatabaseStatus, DirectAwardThresholdCluster,
-    EntityAnalytics, EntityAnalyticsReport, EntityCompactSummary, EntityProfile, PartnerSummary,
-    ProcurementIndicators, RankingEntry, RankingFilter, RankingResult, RankingSource,
-    RegionRankEntry, RegionSummary, SearchFilter, SearchHit, SearchSourceFilter, SectorRankEntry,
-    SectorSummary, SignificantModificationAlert, SingleBidderStats, SourceSyncInfo,
+    BaseProcurementSignals, BatchEntityRow, BatchStatus, BucketCount, CohortMeasure, CohortMember,
+    CohortTotals, CompareEntityItem, ConcentrationAlert, DatabaseStatus,
+    DirectAwardThresholdCluster, EntityAnalytics, EntityAnalyticsReport, EntityCohort,
+    EntityCompactSummary, EntityProfile, PartnerSummary, ProcurementIndicators, RankingEntry,
+    RankingFilter, RankingResult, RankingSource, RegionRankEntry, RegionSummary, SearchFilter,
+    SearchHit, SearchSourceFilter, SectorRankEntry, SectorSummary, SignificantModificationAlert,
+    SingleBidderStats, SourceSyncInfo,
 };
 pub use watch::{
     Change, ChangeGroup, MAX_WATCH_CENTS, WatchFilter, WatchList, WatchPage, WatchSummary, Watched,

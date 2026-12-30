@@ -120,6 +120,13 @@ def check_outputs(command, get, nif):
         check_contract(SPEC, SPEC["x-cli"][name], value, name)
         assert value == answer, tool
         assert value == get(path), path
+    group = json.loads(subprocess.check_output(
+        [*command, "grupo", "--cae", "62", "--concelho", "Porto", "--json"]))
+    check_contract(SPEC, "EntityCohort", group, "grupo")
+    members = group["entidades"]
+    assert [r["nif"] for r in members] == sorted(set(r["nif"] for r in members))
+    assert all(r["cae"].startswith("62") and r["sede"].casefold() == "porto" for r in members)
+    assert len(members) <= group["com_sede_e_cae"] <= min(group["com_cae"], group["com_sede"])
     doctor = json.loads(subprocess.check_output([*command, "doctor", "--json"]))
     check_contract(SPEC, "Doctor", doctor, "doctor")
     batch = json.loads(subprocess.check_output([*command, "batch", "--json"], text=True,

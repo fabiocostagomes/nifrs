@@ -499,6 +499,47 @@ pub struct RankingEntry {
     pub valor_secundario: Option<f64>,
 }
 
+/// Uma medida só existe quando a entidade tem registos nessa fonte.
+/// Sem valores conhecidos o total é nulo. Parcial inclui qualquer parcela em falta.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct CohortMeasure {
+    pub registos: u64,
+    pub valor_eur: Option<f64>,
+    pub parcial: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct CohortMember {
+    pub nif: String,
+    pub nome_principal: String,
+    pub sede: Option<String>,
+    pub cae: Option<String>,
+    pub pme: Option<bool>,
+    pub is_startup: bool,
+    pub base_fornecedor: Option<CohortMeasure>,
+    pub base_comprador: Option<CohortMeasure>,
+    pub prr_final: Option<CohortMeasure>,
+    pub pt2030: Option<CohortMeasure>,
+    pub pt2020: Option<CohortMeasure>,
+    pub eu_fts: Option<CohortMeasure>,
+    pub beneficios_fiscais: Option<CohortMeasure>,
+    pub igf_recebido: Option<CohortMeasure>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct EntityCohort {
+    pub built_at: Option<String>,
+    pub concelhos_normalizados: bool,
+    pub total_na_base: u64,
+    pub com_sede: u64,
+    pub com_cae: u64,
+    pub com_sede_e_cae: u64,
+    pub entidades: Vec<CohortMember>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CohortTotals {

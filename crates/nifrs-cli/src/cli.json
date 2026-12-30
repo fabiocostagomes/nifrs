@@ -265,6 +265,26 @@
       ],
       "positionals": []
     },
+    "grupo": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "cae"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "concelho"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
+      "positionals": []
+    },
     "indicators": {
       "commands": {},
       "options": [],

@@ -465,6 +465,49 @@ fn aggregates_sector_and_region_summaries_with_bpstat_and_ine_finances() {
     let regions = db.list_regions(10).unwrap();
     assert_eq!(regions[0].total_entidades, 2); // Lisboa + LISBOA agrupados
 
+    let members = db.cohort_members(Some("62"), Some("lísboa")).unwrap();
+    assert_eq!(members.entidades.len(), 2);
+    assert_eq!(members.entidades[0].nif, "500391670");
+    assert!(members.entidades[0].is_startup);
+    assert_eq!(
+        members.entidades[0]
+            .base_fornecedor
+            .as_ref()
+            .unwrap()
+            .valor_eur,
+        Some(500000.0)
+    );
+    assert!(members.entidades[0].base_comprador.is_none());
+    assert_eq!(
+        members.entidades[1]
+            .base_fornecedor
+            .as_ref()
+            .unwrap()
+            .registos,
+        2
+    );
+    assert_eq!(
+        db.cohort_members(Some("62010"), Some("Lisboa"))
+            .unwrap()
+            .entidades
+            .len(),
+        1
+    );
+    assert!(
+        db.cohort_members(None, Some("Lis"))
+            .unwrap()
+            .entidades
+            .is_empty()
+    );
+    assert_eq!(
+        db.cohort_members(Some("62"), None).unwrap().entidades[3]
+            .pt2020
+            .as_ref()
+            .unwrap()
+            .valor_eur,
+        Some(800000.0)
+    );
+
     // Sector summary `62`
     let sec = db.sector_summary("62", 5).unwrap();
     assert_eq!(sec.cae_prefixo, "62");
@@ -777,4 +820,57 @@ fn incomplete_pt2020_shares_are_not_assigned_to_the_whole_consortium() {
             (3, 100., Some(80.))
         );
     }
+}
+
+#[test]
+fn cohort_members_preserve_unknown_quotas_and_distinguish_zero_from_no_activity() {
+    let conn = Connection::open_in_memory().unwrap();
+    init_schema(&conn).unwrap();
+    register_sql_helpers(&conn).unwrap();
+    conn.execute_batch(r#"
+        INSERT INTO entidades (nif,kind,nome_principal,cae,sede) VALUES
+          ('500391670','pessoa_coletiva','ALFA','62010','Évora'),
+          ('501373357','pessoa_coletiva','BETA','62020','EVORA'),
+          ('504615947','pessoa_coletiva','OUTRA','62020',NULL),
+          ('516010085','pessoa_coletiva','SEM CAE',NULL,'Setúbal');
+        INSERT INTO pt2020_operacoes (codigo_operacao, programa_fonte, apoio_aprovado)
+          VALUES ('A','PT2020',500.0), ('B','PT2020',900.0), ('C','PT2020',NULL), ('D','MAR2020',0.0);
+        INSERT INTO pt2020_beneficiarios(codigo_operacao,nif,percentagem,principal)
+          VALUES ('A','500391670',NULL,1),('B','501373357',10,1),('C','501373357',20,0),
+                 ('D','504615947',100,1);
+    "#).unwrap();
+    let db = Database::from_connection(conn, ":memory:".into()).unwrap();
+    assert!(db.cohort_members(None, None).is_err());
+    assert!(db.cohort_members(Some("%"), None).is_err());
+    assert!(db.cohort_members(Some("62"), Some("  ")).is_err());
+    let group = db.cohort_members(Some("62"), None).unwrap();
+    assert_eq!(
+        (
+            group.total_na_base,
+            group.com_sede,
+            group.com_cae,
+            group.com_sede_e_cae
+        ),
+        (4, 3, 3, 2)
+    );
+    let rows = group.entidades;
+    assert_eq!(rows.len(), 3);
+    let unknown = rows[0].pt2020.as_ref().unwrap();
+    assert_eq!(
+        (unknown.registos, unknown.valor_eur, unknown.parcial),
+        (1, None, true)
+    );
+    let partial = rows[1].pt2020.as_ref().unwrap();
+    assert_eq!(
+        (partial.registos, partial.valor_eur, partial.parcial),
+        (2, Some(90.0), true)
+    );
+    let zero = rows[2].pt2020.as_ref().unwrap();
+    assert_eq!(
+        (zero.registos, zero.valor_eur, zero.parcial),
+        (1, Some(0.0), false)
+    );
+    assert!(rows[2].prr_final.is_none());
+    let evora = db.cohort_members(None, Some("evora")).unwrap();
+    assert_eq!(evora.entidades.len(), 2);
 }

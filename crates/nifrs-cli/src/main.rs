@@ -117,6 +117,15 @@ enum Commands {
         #[arg(long, default_value_t = 15)]
         top: usize,
     },
+    /// Lista todas as entidades de um setor, de um concelho ou de ambos, com valores por fonte em JSON
+    Grupo {
+        /// Prefixo CAE literal, com dois a cinco algarismos
+        #[arg(long, required_unless_present = "concelho")]
+        cae: Option<String>,
+        /// Nome completo do concelho, sem distinguir maiúsculas ou acentos
+        #[arg(long)]
+        concelho: Option<String>,
+    },
     /// Análise agregada por concelho/sede (incluindo Finanças Municipais INE); sem argumento lista os maiores concelhos
     Region {
         /// Nome do concelho ou sede (ex.: Lisboa, Porto, Braga). Se omitido, lista os maiores concelhos
@@ -381,6 +390,9 @@ fn main() -> ExitCode {
             top,
             ine_revisao,
         }) => cmd_sector(&db_path, cae, top, cli.json, ine_revisao),
+        Some(Commands::Grupo { cae, concelho }) => {
+            commands::cmd_group(&db_path, cae.as_deref(), concelho.as_deref(), cli.json)
+        }
         Some(Commands::Region { sede, top }) => cmd_region(&db_path, sede, top, cli.json),
         Some(Commands::Search {
             query,
