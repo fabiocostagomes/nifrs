@@ -80,7 +80,7 @@ export class BookStore {
   }
   requireVersion(id: string, revision: string) {
     if (typeof revision !== 'string') throw new Error(conflict)
-    this.memberList(id, revision)
+    return this.memberList(id, revision).nifs
   }
   async open(id: string, read: Read, revision?: string) {
     const { book, nifs } = this.memberList(id, revision)

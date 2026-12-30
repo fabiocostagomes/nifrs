@@ -24,7 +24,7 @@ import { BookStore } from './book-store'
 import type { BookQuery } from './book-funding'
 import { portfolioCsv } from './portfolio'
 import type { Request } from './local-reader'
-import type { Bridge } from './types'
+import type { Bridge, ContractFilter } from './types'
 
 const html = join(__dirname, 'index.html')
 const file = process.platform === 'win32' ? 'nifrs.exe' : 'nifrs'
@@ -316,11 +316,19 @@ app.whenReady().then(() => {
   handle('baseRecord', async (record) => localRead((await db.status()).db_path, { record }))
   let exporting: AbortController | undefined
   handle('cancelExport', () => exporting?.abort())
+  // O renderer só escolhe a carteira e a revisão. A lista válida é sempre
+  // relida no processo principal, incluindo depois do diálogo de gravação.
+  function contractMembers(filter: ContractFilter) {
+    return filter.book !== undefined
+      ? books.requireVersion(filter.book.id, filter.book.revision)
+      : undefined
+  }
   handle('exportContracts', (filter, expected) =>
     exportSelection(
       filter.mode === 'notices' ? 'nifrs-anuncios' : 'nifrs-contratos',
-      (output) => ({ filter, output }),
+      (output) => ({ filter, members: contractMembers(filter), output }),
       expected,
+      () => contractMembers(filter),
     ),
   )
   handle('exportOperations', (operations, expected) =>
@@ -395,8 +403,30 @@ app.whenReady().then(() => {
     return result
   })
   handle('operations', (operations) => projects({ operations }))
-  handle('contractTotals', (filter) => totals({ filter, totals: true }))
-  handle('contracts', (filter, origin) => (origin === 'agenda' ? agenda : search)({ filter }))
+  const contractsForBook = latest()
+  handle('bookContracts', async (book) => {
+    const current = db
+    const members = books.requireVersion(book.id, book.revision)
+    const result = await contractsForBook({ contractBook: book, members })
+    books.requireVersion(book.id, book.revision)
+    if (current !== db) throw new Error('A base mudou. Volta a consultar a carteira.')
+    return result
+  })
+  async function contractQuery(
+    run: ReturnType<typeof latest>,
+    filter: ContractFilter,
+    totals = false,
+  ) {
+    const current = db
+    const result = await run({ filter, members: contractMembers(filter), totals })
+    contractMembers(filter)
+    if (current !== db) throw new Error('A base mudou. Volta a consultar os contratos.')
+    return result
+  }
+  handle('contractTotals', (filter) => contractQuery(totals, filter, true))
+  handle('contracts', (filter, origin) =>
+    contractQuery(origin === 'agenda' ? agenda : search, filter),
+  )
   handle('palette', palette)
   handle('open', (page) => {
     if (page === 'plan') return shell.openExternal('https://portugal2030.pt/plano-anual-de-avisos/')

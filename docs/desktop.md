@@ -38,6 +38,15 @@ Em **Carteiras**, abre uma lista e escolhe **Financiamento**. Se indicares um no
 3. Experimenta outras fontes. No PRR escolhe entre **Beneficiário Final** e **Beneficiário Direto**. O resumo da carteira exclui contratos de fornecimento, parcerias e intermediação. Na ficha da entidade encontras os outros papéis. Portugal 2020 e MAR 2020 apresentam [estimativas individuais](operacoes.md#como-interpretar) em separado. Um travessão significa ausência de valor. Um zero publicado continua visível.
 4. **Exportar CSV** em **Por entidade** cria uma linha por entidade, com o número de projetos e a cobertura dos valores. Em **Por projeto** cria uma linha por NIF e projeto, mesmo que haja vários pagamentos ou parcelas no mesmo papel. Cada exportação inclui a seleção completa, com os nomes e NIFs. O nome da carteira e as notas privadas ficam de fora. Se a carteira mudar durante a consulta, atualiza-a antes de exportar.
 
+### Contratação da carteira
+
+1. Em **Carteiras**, cria uma lista com `600011712`, `500649995` e `503257400`. Escolhe **Contratação**. **Fornecimentos** mostra contratos com membros da carteira como fornecedores. **Compras** faz a pesquisa do lado dos compradores.
+2. **Vários membros no mesmo papel** exige pelo menos dois NIFs diferentes da lista no lado escolhido. **Entre membros da carteira** exige um comprador e um fornecedor diferentes, ambos da carteira. Em qualquer caso, o contrato também pode incluir entidades externas.
+3. Na edição de dezembro de 2026, os três NIFs dão 47 contratos de fornecimento, dos quais 10 com as duas fornecedoras. Em **Entre membros da carteira**, o contrato `10540136` vale 13 527,54 € e conta uma vez. O preço por entidade é o do contrato completo. Somar as linhas duplicaria esse preço.
+4. Alterna entre **Membros da carteira** e a outra parte dos contratos. A pesquisa por NIF ou nome filtra a tabela visível. O cabeçalho continua a descrever toda a seleção. As partes só incluem NIFs coletivos identificados na edição local.
+5. Seleciona o número ao lado de uma entidade ou **Ver contratos** para toda a carteira. A lista mantém os critérios enquanto ajustas o CPV, as datas e as partes. **Totais** agrega os contratos por ano e **Exportar CSV** inclui toda a seleção, sem repetir o preço por participante. O ficheiro contém os NIFs e nomes públicos dos intervenientes e omite o nome privado da carteira.
+6. Seleciona o nome da carteira para regressar à análise. O **×** retira o filtro da carteira. Se alguém editar ou remover a lista durante a consulta, a aplicação pede que a voltes a abrir.
+
 ### Operações de financiamento
 
 1. Em **Operações**, escolhe Portugal 2030, PRR ou PT e MAR 2020. Pesquisa parte do código, aviso ou título. Para procurar o código completo, usa `#COMPETE2030-FEDER-03125600` ou `#01/C15-i05/2021.P25`. Combina a pesquisa com o programa, investimento ou estado, consoante a fonte. **Repor** limpa os filtros dessa fonte.

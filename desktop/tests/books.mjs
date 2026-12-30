@@ -1,3 +1,4 @@
+import { checkBookContracts } from './book-contracts.mjs'
 import { checkBookFunding } from './book-funding.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { _electron } from 'playwright-core'
@@ -219,6 +220,7 @@ try {
     .waitFor()
   await nav('Carteiras')
   await checkBookFunding({ app, w, button, editor, control, main, work, size, shot })
+  await checkBookContracts({ app, w, button, editor, control, main, work, size, shot })
   assert.deepEqual(faults, [])
   console.log(
     'Carteiras · cancelamento, privacidade, reinício, cruzamentos, perfis, edição e remoção confirmados.',

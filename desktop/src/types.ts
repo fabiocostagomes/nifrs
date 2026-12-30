@@ -1,6 +1,7 @@
 import type { NoticeEdit, NoticeRef, SavedNotice } from './saved'
 import type { Book, BookEdit, OpenBook } from './books'
 import type { BookQuery, FundingFilter, BookFunding, FundingView } from './book-funding'
+import type { ContractBook, BookContracts } from './book-contracts'
 import type { Brief } from './brief'
 import type { ReminderSelection } from './calendar'
 import type { BaseKey, BaseRecord } from './base-record'
@@ -587,6 +588,7 @@ export type Change = {
 export type Notifications = 'on' | 'off' | 'weekly'
 export type Palette = { name: string; bg: string; fg: string; accent: string; dark: boolean }
 export type ContractFilter = {
+  book?: ContractBook
   mode: 'published' | 'ending' | 'notices'
   announcement?: string
   supplier?: string
@@ -642,6 +644,7 @@ export type Bridge = Omit<
   books(): Promise<Book[]>
   openBook(id: string): Promise<OpenBook>
   bookFunding(query: BookQuery): Promise<BookFunding>
+  bookContracts(book: ContractBook): Promise<BookContracts>
   exportBookFunding(
     query: BookQuery,
     filter: FundingFilter,

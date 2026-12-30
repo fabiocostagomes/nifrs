@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parsePalette } from '../src/appearance.ts'
 import { atomicExport } from '../src/export-file.ts'
+import { contractOrigin, contractSeed } from '../src/book-contracts.ts'
 import { procurement } from '../src/procurement.ts'
 import { includesSource } from '../src/model.ts'
 import { queries } from '../src/queries.ts'
@@ -326,4 +327,97 @@ test('O CSV de participantes protege o texto e conserva apenas as quotas individ
   )
   const prr = participationsCsv({ ...item, fonte: 'prr' }, '', 2)
   assert.ok(prr.includes('Parcelas') && prr.includes('188024,75') && !prr.includes('159821'))
+})
+
+test('Carteiras distinguem o papel, outros membros e relações internas sem repetir contratos', async (t) => {
+  const file = fixture(t)
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`
+      INSERT INTO base_contrato_partes VALUES
+        ('101','500051070','adjudicante'),('101','500051070','adjudicatario'),
+        ('102','508085888','adjudicatario'), ('102','508085888','adjudicatario'),
+        ('103','508085888','adjudicatario'),('103','500000000','adjudicatario'),
+        ('103','500051070','adjudicante'), ('103','500051070','adjudicante'),
+        ('104','508085888','adjudicatario'), ('104','500051070','adjudicante'),
+        ('104','500391670','adjudicatario'),('105','500391670','adjudicante');
+      INSERT INTO base_contratos (id_contrato,preco_contratual, data_publicacao)
+        VALUES('103',NULL,NULL), ('104',100,'2026-03-01'),('105',99999,'2026-03-02');
+    `)
+  } finally {
+    db.close()
+  }
+  const members = ['500051070', '508085888', '500000000', '500391670']
+  const book = { id: 'ab', revision: 'cd', side: 'supplier', scope: 'all' }
+  const summary = (patch = {}) =>
+    procurement(file, { contractBook: { ...book, ...patch }, members })
+  const base = { mode: 'published', from: '', to: '', cpv: '', text: '', book }
+  const list = (patch = {}, extra = {}) =>
+    procurement(file, { filter: { ...base, book: { ...book, ...patch }, ...extra }, members })
+  const all = summary()
+  assert.deepEqual(all.totals, { count: 5, priced: 4, value: 410, latest: '2026-03-01' })
+  assert.equal(all.members.length, 3)
+  assert.equal(all.members.find((x) => x.nif === '508085888').count, 4)
+  assert.equal(all.others.find((x) => x.nif === '500051070').count, 4)
+  const examples = [
+    ['supplier', 'all', 5, 410],
+    ['supplier', 'shared', 2, 100],
+    ['supplier', 'internal', 3, 200],
+    ['buyer', 'all', 4, 400],
+    ['buyer', 'shared', 0, null],
+    ['buyer', 'internal', 3, 200],
+  ]
+  for (const [side, scope, n, value] of examples) {
+    const group = { ...book, side, scope }
+    const result = summary(group)
+    assert.equal(result.totals.count, n)
+    assert.equal(result.totals.value, value)
+    const items = list(group)
+    assert.equal(items.length, n)
+    assert.equal(new Set(items.map((x) => x.id)).size, n)
+    for (const [rows, opposite] of [
+      [result.members, false],
+      [result.others, true],
+    ]) {
+      for (const row of rows) {
+        const seed = contractSeed(group, row.nif, opposite)
+        const target = contractOrigin(seed)
+        assert.deepEqual(target.book, group)
+        const details = list(group, target)
+        assert.equal(details.length, row.count)
+        assert.equal(details.filter((c) => c.price != null).length, row.priced)
+        assert.equal(
+          details.reduce((s, c) => s + (c.price || 0), 0),
+          row.value ?? 0,
+        )
+      }
+    }
+  }
+  assert.equal(list({ scope: 'shared' }, { cpv: '22', supplier: '500000000' }).length, 1)
+  assert.equal(list({ scope: 'shared' }, { mode: 'ending' }).length, 1)
+  assert.deepEqual(
+    list({ scope: 'internal' }, { from: '2026-03-01' }).map((x) => x.id),
+    ['104'],
+  )
+  const filter = { ...base, book: { ...book, scope: 'shared' } }
+  const totals = procurement(file, { filter, members, totals: true })
+  assert.equal(
+    totals.reduce((n, x) => n + x.count, 0),
+    2,
+  )
+  const output = file + '.csv'
+  const exported = await atomicExport(output, async (fd) =>
+    procurement(file, { filter, members, output: fd.fd }),
+  )
+  assert.equal(exported, 2)
+  assert.equal(readFileSync(output, 'utf8').trim().split(/\r?\n/).length, 3)
+  assert.throws(() => procurement(file, { filter }), /inválido/)
+  assert.throws(() => list({ scope: 'constructor' }), /inválido/)
+  assert.throws(() => list({ side: 'toString' }), /inválido/)
+  assert.throws(() => list({}, { mode: 'notices' }), /anúncios/)
+  assert.throws(() => procurement(file, { filter, members: ['215123140'] }), /inválido/)
+  assert.throws(
+    () => procurement(file, { filter, members: members.concat(Array(500).fill('500051070')) }),
+    /inválido/,
+  )
 })

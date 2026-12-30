@@ -11,6 +11,8 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react'
+import { contractOrigin } from './book-contracts'
+import { BookContractReport } from './book-contract-report'
 import { BookReport } from './book-report'
 import { BookEditor } from './book-editor'
 import { Pick } from './entities'
@@ -30,10 +32,13 @@ import type { Book } from './books'
 
 export function Library({ initial = '' }: { initial?: string }) {
   const { books, reloadBooks, visit, selection } = useDesk()
-  const [id, choose] = useState(initial)
+  const group = contractOrigin(initial)?.book
+  const [id, choose] = useState(group?.id ?? initial)
   const [text, change] = useState('')
   const [query, filter] = useState('')
-  const [section, view] = useState<'members' | 'funding'>('members')
+  const [section, view] = useState<'members' | 'funding' | 'contracts'>(
+    group ? 'contracts' : 'members',
+  )
   const [editing, edit] = useState(false)
   const { start, feedback, pending, clear } = useTask()
   const book = books.value?.find((b) => b.id === id)
@@ -204,7 +209,11 @@ export function Library({ initial = '' }: { initial?: string }) {
             <div className="row spread book-switch">
               <Toggle
                 label="Vista da carteira"
-                options={{ members: 'Entidades', funding: 'Financiamento' }}
+                options={{
+                  members: 'Entidades',
+                  funding: 'Financiamento',
+                  contracts: 'Contratação',
+                }}
                 value={section}
                 change={view}
               />
@@ -224,7 +233,15 @@ export function Library({ initial = '' }: { initial?: string }) {
                 novamente quando mudares de base.
               </p>
             )}
-            {section === 'funding' ? (
+            {section === 'contracts' ? (
+              <BookContractReport
+                initial={group?.revision === book.revision ? group : undefined}
+                key={book.revision}
+                value={value}
+                text={query}
+                change={filter}
+              />
+            ) : section === 'funding' ? (
               <BookReport key={book.revision} value={value} text={query} change={filter} />
             ) : !rows?.length && !missing?.length ? (
               <Notice>Sem entidades para esta pesquisa.</Notice>

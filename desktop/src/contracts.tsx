@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Users, ArrowLeftRight, ChevronLeft, ChevronRight, ChartColumn, X } from 'lucide-react'
+import { bookCaption, contractOrigin, contractSeed } from './book-contracts'
 import { ContractTotals } from './contract-totals'
 import { BaseDetails } from './base-details'
 import { asNif } from './identifiers'
@@ -10,6 +11,7 @@ import type { ContractFilter } from './types'
 
 function period(seed: string): ContractFilter {
   const month = /^\d{4}-\d{2}$/.test(seed)
+  const group = contractOrigin(seed)
   const [origin, first, second] = seed.split(':')
   const buyer = origin === 'parties' || origin === 'notices-by' ? first : ''
   const supplier = origin === 'parties' ? second : ''
@@ -20,8 +22,9 @@ function period(seed: string): ContractFilter {
     announcement: '',
     cpv: '',
     text: direct ? '#' + first : '',
-    buyer: buyer || '',
-    supplier: supplier || '',
+    book: group?.book,
+    buyer: group?.buyer || buyer || '',
+    supplier: group?.supplier || supplier || '',
     from: month ? seed + '-01' : mode === 'published' || direct || buyer ? '' : today(),
     to: month
       ? new Date(Date.UTC(+seed.slice(0, 4), +seed.slice(5), 0)).toISOString().slice(0, 10)
@@ -29,8 +32,11 @@ function period(seed: string): ContractFilter {
   }
 }
 export function Contracts({ initial = '' }: { initial?: string }) {
-  const { db } = useDesk()
+  const { db, books, visit } = useDesk()
   const [filter, change] = useState(() => period(initial))
+  const group = filter.book
+  const bookName =
+    group && books.value?.find((b) => b.id === group.id && b.revision === group.revision)?.name
   const [selected, pick] = useState('')
   const [summary, totals] = useState(false)
   const [detail, inspect] = useState(false)
@@ -51,6 +57,7 @@ export function Contracts({ initial = '' }: { initial?: string }) {
   const exact = /^#\d+$/.test(filter.text.trim())
   const constrained = Boolean(
     ending ||
+    group ||
     filter.buyer ||
     filter.supplier ||
     filter.announcement ||
@@ -63,6 +70,28 @@ export function Contracts({ initial = '' }: { initial?: string }) {
     change({ ...filter, page: 0, ...patch })
     pick('')
   }
+  function chooseMode(mode: ContractFilter['mode']) {
+    edit({
+      ...period(mode),
+      book: group,
+      buyer: filter.buyer,
+      supplier: mode === 'notices' ? '' : filter.supplier,
+      text: filter.text.startsWith('#') && (mode === 'notices') !== notices ? '' : filter.text,
+      cpv: filter.cpv,
+    })
+  }
+  if (group && !bookName && (books.value || books.error))
+    return (
+      <Notice>
+        <p>A carteira foi alterada ou removida. Volta a escolher a seleção.</p>
+        <button className="link" onClick={() => visit('books', '')}>
+          Voltar às carteiras
+        </button>
+        <button className="control" onClick={() => visit('contracts', '')}>
+          Limpar a pesquisa
+        </button>
+      </Notice>
+    )
   return (
     <>
       <PageTitle title="Contratos">
@@ -114,6 +143,25 @@ export function Contracts({ initial = '' }: { initial?: string }) {
             )
           }}
         />
+      )}
+      {group && (
+        <div className="toolbar related-notice contract-group">
+          <button
+            className="link"
+            onClick={() => visit('books', contractSeed(group))}
+            title={bookName || 'Voltar à carteira'}
+          >
+            {bookName || 'Carteira'}
+          </button>
+          <span>{bookCaption(group)}</span>
+          <button
+            className="icon"
+            aria-label="Retirar filtro de carteira"
+            onClick={() => edit({ book: undefined })}
+          >
+            <X size={14} />
+          </button>
+        </div>
       )}
       {filter.announcement && (
         <div className="toolbar related-notice">
@@ -192,21 +240,21 @@ export function Contracts({ initial = '' }: { initial?: string }) {
         </div>
       )}
       <div className="toolbar">
-        <Toggle
-          label="Portal BASE"
-          options={{ published: 'Publicados', notices: 'Anúncios', ending: 'A terminar' }}
-          value={filter.mode}
-          change={(mode) =>
-            edit({
-              ...period(mode),
-              buyer: filter.buyer,
-              supplier: mode === 'notices' ? '' : filter.supplier,
-              text:
-                filter.text.startsWith('#') && (mode === 'notices') !== notices ? '' : filter.text,
-              cpv: filter.cpv,
-            })
-          }
-        />
+        {group && filter.mode !== 'notices' ? (
+          <Toggle<'published' | 'ending'>
+            label="Portal BASE"
+            options={{ published: 'Publicados', ending: 'A terminar' }}
+            value={filter.mode}
+            change={chooseMode}
+          />
+        ) : (
+          <Toggle
+            label="Portal BASE"
+            options={{ published: 'Publicados', notices: 'Anúncios', ending: 'A terminar' }}
+            value={filter.mode}
+            change={chooseMode}
+          />
+        )}
         <input
           className="control short"
           placeholder="CPV"
@@ -235,7 +283,7 @@ export function Contracts({ initial = '' }: { initial?: string }) {
         <button
           className="link"
           onClick={() => {
-            edit(period(filter.mode))
+            edit({ ...period(filter.mode), book: group })
             showParties(false)
           }}
         >
@@ -281,7 +329,8 @@ export function Contracts({ initial = '' }: { initial?: string }) {
                   <span className="row-title">
                     <strong>{c.description}</strong>
                     <span className="row-meta">
-                      {c.date ? date(c.date) : 'Sem prazo indicado'} · {c.procedure || c.id}
+                      #{c.id} · {c.date ? date(c.date) : 'Sem data'}
+                      {c.procedure && ' · ' + c.procedure}
                     </span>
                   </span>
                   <span className="amount" title={money(c.price)}>

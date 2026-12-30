@@ -4,6 +4,7 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- [Contratação por carteira](docs/desktop.md#contratação-da-carteira) no desktop, com compras, fornecimentos, contratos partilhados e relações entre membros. O total conta cada contrato uma vez e abre a mesma seleção no Portal BASE local.
 - A Web local liga a ficha de cada entidade às operações de financiamento. Permite consultar um código exato, filtrar os participantes e seguir o aviso de origem.
 - **F4** no terminal abre as operações da ficha ou um código exato, com acesso aos participantes, valores individuais e respetivas entidades.
 - [Quotas do Portugal 2020](docs/operacoes.md#quotas-e-montantes-em-falta-no-quadro-2020) com cobertura do aprovado e do executado em separado. Uma participação incompleta deixa de receber o total da operação. Linhas do mesmo NIF numa operação contam uma vez nas fichas, rankings, setores e comparações.

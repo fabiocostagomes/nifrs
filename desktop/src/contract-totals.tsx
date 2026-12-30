@@ -1,3 +1,4 @@
+import { bookCaption } from './book-contracts'
 import { useExport } from './use-export'
 import { useLayoutEffect, useRef } from 'react'
 import { ChartColumn, Download, X } from 'lucide-react'
@@ -34,6 +35,7 @@ export function ContractTotals({
       ? 'Fim estimado'
       : 'Publicação'
   const description = [
+    filter.book && 'Carteira · ' + bookCaption(filter.book),
     filter.announcement && 'Anúncio #' + filter.announcement,
     filter.buyer && 'Comprador ' + filter.buyer,
     filter.supplier && 'Fornecedor ' + filter.supplier,

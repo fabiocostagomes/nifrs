@@ -1,4 +1,6 @@
 import { publicText, matcher } from './public-text.ts'
+import type { ContractBook, BookContracts } from './book-contracts'
+import { bookContracts, contractIds } from './book-contract-reader.ts'
 import { baseRecord, type BaseKey, type BaseRecord } from './base-record.ts'
 import { contractCsv } from './contract-csv.ts'
 import { asNif } from './identifiers.ts'
@@ -8,7 +10,8 @@ import type { Contract, ContractFilter, ContractTotal, Month, Party } from './ty
 export type Request =
   | { record: BaseKey }
   | { year: string }
-  | { filter: ContractFilter; totals?: boolean; output?: number }
+  | { contractBook: ContractBook; members: string[] }
+  | { filter: ContractFilter; members?: string[]; totals?: boolean; output?: number }
 
 // Um código CPV tem oito algarismos e um dígito separado por hífen. Há
 // coincidências com o dígito de controlo do NIF. Só o código estruturado no
@@ -50,11 +53,12 @@ export function procurement(
   file: string,
   req: Request,
   progress?: (total: number) => void,
-): Month[] | Contract[] | ContractTotal[] | number | BaseRecord {
+): Month[] | Contract[] | ContractTotal[] | number | BaseRecord | BookContracts {
   const db = new DatabaseSync(file, { readOnly: true, allowExtension: false })
   try {
     db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;')
     if ('record' in req) return baseRecord(db, req.record)
+    if ('contractBook' in req) return bookContracts(db, req.contractBook, req.members)
     if ('year' in req) {
       if (typeof req.year !== 'string' || !/^\d{4}$/.test(req.year))
         throw new Error('Ano inválido.')
@@ -91,6 +95,12 @@ export function procurement(
     const where = [!ending && !f.from && !f.to ? '(' + dated + ' OR ' + when + ' IS NULL)' : dated]
     if (ending)
       where.unshift('prazo_execucao>=180 AND data_fecho IS NULL AND data_celebracao IS NOT NULL')
+    if (f.book !== undefined) {
+      if (notices) throw new Error('Uma carteira de contratos não se aplica a anúncios.')
+      const ids = contractIds(f.book, req.members)
+      where.push('id_contrato IN (' + ids.sql + ')')
+      params.push(ids.members)
+    }
     if (f.announcement !== undefined && f.announcement !== '') {
       if (notices || typeof f.announcement !== 'string' || !/^\d{1,20}$/.test(f.announcement))
         throw new Error('ID de anúncio inválido.')
