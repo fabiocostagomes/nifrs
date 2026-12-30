@@ -225,3 +225,65 @@ test('Totais e CSV atravessam todas as páginas, distinguem preços em falta e n
   )
   assert.equal(readFileSync(out, 'utf8'), csv)
 })
+test('Histórico separa valores finais, aditamentos e referências explícitas ao PRR', (t) => {
+  const file = fixture(t)
+  const record = (id, kind = 'contract') => procurement(file, { record: { id, kind } })
+  // A edição anterior continua consultável sem as tabelas complementares.
+  assert.equal(record('100').changes, null)
+  assert.equal(record('100').prr, null)
+  assert.equal(record('33333', 'notice').contracts, null)
+  assert.throws(() => record('100 OR 1'), /inválido/)
+  assert.throws(() => record('909'), /ausente/)
+  assert.throws(() => lookup(file, { announcement: 'abc' }), /anúncio inválido/)
+  assert.throws(() => lookup(file, { announcement: '33333', mode: 'notices' }), /anúncio inválido/)
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`
+      ALTER TABLE base_contratos ADD COLUMN id_anuncio TEXT;
+      ALTER TABLE base_contratos ADD COLUMN n_anuncio TEXT;
+      ALTER TABLE base_contratos ADD COLUMN preco_total_efetivo REAL;
+      UPDATE base_contratos SET id_anuncio='33333', n_anuncio='120/2026' WHERE id_contrato IN ('100','101');
+      UPDATE base_contratos SET id_anuncio='35000', n_anuncio='120/2026' WHERE id_contrato='102';
+      UPDATE base_contratos SET preco_total_efetivo=210 WHERE id_contrato='101';
+      CREATE TABLE base_modificacoes(id INTEGER PRIMARY KEY,id_contrato TEXT,data_modificacao TEXT,preco_alterado REAL,prazo_alterado INTEGER,fundamento TEXT);
+      INSERT INTO base_modificacoes VALUES
+      (3,'100','2026-03-01',NULL,410,'Correção 215123140'),
+      (4,'100','2026-03-01',NULL,420,NULL),
+      (5,'100','2026-02-01',123,390,NULL),
+      (6,'100',NULL,180,395,NULL),
+      (7,'101','2026-02-01',0,0,NULL);
+      CREATE TABLE prr_contratos_publicos(cd_base_gov TEXT,cd_contrato TEXT,cd_projeto TEXT,montante_contratualizado REAL,ds_projeto TEXT);
+      INSERT INTO prr_contratos_publicos VALUES
+      ('100','a','C1',90,'Equipas 215123140'),
+      ('100','b','C1',80,'Outras'),
+      ('1000','c','C1',80,'Ignorar');
+    `)
+  } finally {
+    db.close()
+  }
+  const detail = record('100')
+  assert.equal(detail.notice.number, '120/2026')
+  assert.equal(record('102').notice, null)
+  assert.equal(record('33333', 'notice').contracts, 2)
+  assert.equal(record('33334', 'notice').contracts, 0)
+  assert.deepEqual(
+    lookup(file, { announcement: '33333' }).map((x) => x.id),
+    ['101', '100'],
+  )
+  assert.deepEqual(
+    lookup(file, { announcement: '33333', buyer: '500051070' }).map((x) => x.id),
+    ['100'],
+  )
+  assert.equal(detail.changes.length, 4)
+  assert.deepEqual([detail.lastPrice, detail.lastDays], [123, 420])
+  assert.deepEqual([detail.priceConflict, detail.daysConflict], [false, true])
+  assert.deepEqual(
+    detail.prr.map((x) => x.value),
+    [90, 80],
+  )
+  assert.equal(detail.changes[1].reason, 'Correção [NIF-RGPD]')
+  assert.equal(detail.prr[0].description, 'Equipas [NIF-RGPD]')
+  assert.ok(!JSON.stringify(detail).includes('215123140'))
+  const closed = record('101')
+  assert.deepEqual([closed.effective, closed.lastPrice, closed.lastDays], [210, 0, 0])
+})

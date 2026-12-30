@@ -405,3 +405,54 @@ meter::-webkit-meter-optimum-value {
   color: var(--secondary);
   font-size: 12px;
 }
+.contract-info .row .eyebrow {
+  margin-bottom: 0;
+}
+.contract-info > .row + h2 {
+  margin-top: 10px;
+}
+.contract-info > .row .link {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.toolbar.related-notice {
+  padding-block: 5px;
+  background: var(--shade);
+}
+.record-dates {
+  display: grid;
+  grid-template-columns: 134px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.record-dates dt {
+  color: var(--secondary);
+}
+.base-detail .stats {
+  margin-block: 14px;
+}
+.base-detail article h2 {
+  font-size: 17px;
+  line-height: 1.45;
+  letter-spacing: -0.25px;
+}
+.base-detail article h3 .small {
+  font-weight: 400;
+}
+.base-detail td,
+.base-detail th {
+  font-size: 12px;
+  padding: 10px;
+}
+.base-detail table {
+  width: 100%;
+}
+.base-detail article {
+  overflow-wrap: anywhere;
+}
+.base-detail article footer {
+  border-top: var(--line);
+  padding-top: 16px;
+  margin-top: 20px;
+}

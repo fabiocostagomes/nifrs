@@ -1,3 +1,5 @@
+import { publicText } from './public-text.ts'
+import { baseRecord, type BaseKey, type BaseRecord } from './base-record.ts'
 import { contractCsv } from './contract-csv.ts'
 import { asNif } from './identifiers.ts'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
@@ -5,22 +7,9 @@ import { parentPort, workerData } from 'node:worker_threads'
 import type { Contract, ContractFilter, ContractTotal, Month, Party } from './types'
 
 export type Request =
-  { year: string } | { filter: ContractFilter; totals?: boolean; output?: number }
-
-// Mesmos prefixos pessoais, separadores e dígito de controlo de nifrs-core/src/nif.rs.
-function publicText(text: string) {
-  return text.replace(
-    /(?<!\d)\d(?:[ .\u00a0\u2000-\u200a\u2010-\u2014\u202f-]?\d){8}(?!\d)/gu,
-    (token) => {
-      const digits = token.replace(/\D/g, '')
-      if (!/^(?:[1238]|45|7[^12789])/.test(digits)) return token
-      let sum = 0
-      for (let i = 0; i < 8; i++) sum += Number(digits[i]) * (9 - i)
-      const check = 11 - (sum % 11)
-      return (check >= 10 ? 0 : check) === Number(digits[8]) ? '[NIF-RGPD]' : token
-    },
-  )
-}
+  | { record: BaseKey }
+  | { year: string }
+  | { filter: ContractFilter; totals?: boolean; output?: number }
 
 // Um código CPV tem oito algarismos e um dígito separado por hífen. Há
 // coincidências com o dígito de controlo do NIF. Só o código estruturado no
@@ -81,10 +70,11 @@ function dateSpan(f: ContractFilter) {
 export function procurement(
   file: string,
   req: Request,
-): Month[] | Contract[] | ContractTotal[] | number {
+): Month[] | Contract[] | ContractTotal[] | number | BaseRecord {
   const db = new DatabaseSync(file, { readOnly: true, allowExtension: false })
   try {
     db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;')
+    if ('record' in req) return baseRecord(db, req.record)
     if ('year' in req) {
       if (typeof req.year !== 'string' || !/^\d{4}$/.test(req.year))
         throw new Error('Ano inválido.')
@@ -121,6 +111,12 @@ export function procurement(
     const where = [!ending && !f.from && !f.to ? '(' + dated + ' OR ' + when + ' IS NULL)' : dated]
     if (ending)
       where.unshift('prazo_execucao>=180 AND data_fecho IS NULL AND data_celebracao IS NOT NULL')
+    if (f.announcement !== undefined && f.announcement !== '') {
+      if (notices || typeof f.announcement !== 'string' || !/^\d{1,20}$/.test(f.announcement))
+        throw new Error('ID de anúncio inválido.')
+      where.push('id_anuncio=?')
+      params.push(f.announcement)
+    }
     const indexed =
       !notices &&
       db

@@ -2,6 +2,7 @@ import type { NoticeEdit, NoticeRef, SavedNotice } from './saved'
 import type { Book, BookEdit, OpenBook } from './books'
 import type { Brief } from './brief'
 import type { ReminderSelection } from './calendar'
+import type { BaseKey, BaseRecord } from './base-record'
 
 // Subconjunto utilizado pela janela dos resultados JSON do nifrs.
 export type Source = {
@@ -491,6 +492,7 @@ export type Notifications = 'on' | 'off' | 'weekly'
 export type Palette = { name: string; bg: string; fg: string; accent: string; dark: boolean }
 export type ContractFilter = {
   mode: 'published' | 'ending' | 'notices'
+  announcement?: string
   supplier?: string
   buyer?: string
   page?: number
@@ -531,6 +533,7 @@ export type Bridge = Omit<
   palette(): Promise<Palette | null>
   months(year: string): Promise<Month[]>
   contracts(filter: ContractFilter, origin?: 'agenda'): Promise<Contract[]>
+  baseRecord(key: BaseKey): Promise<BaseRecord>
   exportContracts(filter: ContractFilter, expected: number): Promise<number | null>
   cancelContractsExport(): Promise<void>
   onContractProgress(listener: (completed: number) => void): () => void

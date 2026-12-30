@@ -299,6 +299,7 @@ app.whenReady().then(() => {
     return save(await current.batch(result.filePaths[0]), 'nifrs-entidades', 'csv')
   })
   handle('months', async (year) => procurement((await db.status()).db_path, { year }))
+  handle('baseRecord', async (record) => procurement((await db.status()).db_path, { record }))
   let exporting: AbortController | undefined
   handle('cancelContractsExport', () => exporting?.abort())
   handle('exportContracts', async (filter, expected) => {

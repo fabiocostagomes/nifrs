@@ -36,6 +36,7 @@ const api: Bridge = {
   market: (nif, cpv) => ipcRenderer.invoke('market', nif, cpv),
   indicators: (nif) => ipcRenderer.invoke('indicators', nif),
   months: (year) => ipcRenderer.invoke('months', year),
+  baseRecord: (record) => ipcRenderer.invoke('baseRecord', record),
   exportContracts: (filter, expected) => ipcRenderer.invoke('exportContracts', filter, expected),
   cancelContractsExport: () => ipcRenderer.invoke('cancelContractsExport'),
   onContractProgress: (listener) => {

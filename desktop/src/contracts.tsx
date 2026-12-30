@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Users, ArrowLeftRight, ChevronLeft, ChevronRight, ChartColumn, X } from 'lucide-react'
 import { ContractTotals } from './contract-totals'
+import { BaseDetails } from './base-details'
 import { asNif } from './identifiers'
 import { compact, count, date, money, today } from './model'
 import { coverage } from './coverage'
@@ -16,6 +17,7 @@ function period(seed: string): ContractFilter {
   const mode = seed.startsWith('notices') ? 'notices' : seed === 'ending' ? 'ending' : 'published'
   return {
     mode,
+    announcement: '',
     cpv: '',
     text: direct ? '#' + first : '',
     buyer: buyer || '',
@@ -31,6 +33,7 @@ export function Contracts({ initial = '' }: { initial?: string }) {
   const [filter, change] = useState(() => period(initial))
   const [selected, pick] = useState('')
   const [summary, totals] = useState(false)
+  const [detail, inspect] = useState(false)
   const [parties, showParties] = useState(Boolean(filter.buyer || filter.supplier))
   const key = JSON.stringify(filter)
   const { value, error } = useQuery(key, () => window.nifrs.contracts(filter), 300)
@@ -45,6 +48,16 @@ export function Contracts({ initial = '' }: { initial?: string }) {
       list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [selected, item])
   const label = notices ? 'Prazo para propostas' : ending ? 'Fim estimado' : 'Publicação'
+  const exact = /^#\d+$/.test(filter.text.trim())
+  const constrained = Boolean(
+    ending ||
+    filter.buyer ||
+    filter.supplier ||
+    filter.announcement ||
+    filter.from ||
+    filter.to ||
+    filter.cpv,
+  )
   const page = filter.page ?? 0
   const edit = (patch: Partial<ContractFilter>) => {
     change({ ...filter, page: 0, ...patch })
@@ -85,6 +98,45 @@ export function Contracts({ initial = '' }: { initial?: string }) {
           close={() => totals(false)}
           narrow={(from, to) => edit({ from, to })}
         />
+      )}
+      {detail && item && (
+        <BaseDetails
+          item={item}
+          kind={notices ? 'notice' : 'contract'}
+          close={() => inspect(false)}
+          jump={(target, id) => {
+            inspect(false)
+            showParties(false)
+            edit(
+              target === 'notice'
+                ? period('notices:' + id)
+                : { ...period('published'), announcement: id },
+            )
+          }}
+        />
+      )}
+      {filter.announcement && (
+        <div className="toolbar related-notice">
+          <span>
+            Contratos do anúncio{' '}
+            <button
+              className="link"
+              onClick={() => {
+                edit(period('notices:' + filter.announcement))
+                showParties(false)
+              }}
+            >
+              #{filter.announcement}
+            </button>
+          </span>
+          <button
+            className="icon"
+            aria-label="Retirar filtro de anúncio"
+            onClick={() => edit({ announcement: '' })}
+          >
+            <X size={14} />
+          </button>
+        </div>
       )}
       {parties && (
         <div className="toolbar party-filters">
@@ -195,7 +247,22 @@ export function Contracts({ initial = '' }: { initial?: string }) {
       ) : !rows ? (
         <Notice error={error} />
       ) : !item ? (
-        <Notice>Sem registos para estes filtros.</Notice>
+        <Notice>
+          <div>
+            <p>Sem registos para estes filtros.</p>
+            {exact && constrained && (
+              <button
+                className="link"
+                onClick={() => {
+                  showParties(false)
+                  edit(period((notices ? 'notices:' : 'contract:') + filter.text.trim().slice(1)))
+                }}
+              >
+                Procurar {filter.text.trim()} sem os outros filtros
+              </button>
+            )}
+          </div>
+        </Notice>
       ) : (
         <div className="workspace">
           <div className="explorer">
@@ -252,8 +319,13 @@ export function Contracts({ initial = '' }: { initial?: string }) {
             </div>
           </div>
           <aside className="inspector contract-info" key={item.id}>
-            <div className="eyebrow">
-              BASE · {notices ? 'Anúncio' : 'Contrato'} {item.id}
+            <div className="row spread">
+              <div className="eyebrow">
+                BASE · {notices ? 'Anúncio' : 'Contrato'} {item.id}
+              </div>
+              <button className="link" onClick={() => inspect(true)}>
+                {notices ? 'Ver procedimento' : 'Ver histórico'}
+              </button>
             </div>
             <h2>{item.description}</h2>
             <p className="muted">{item.procedure}</p>

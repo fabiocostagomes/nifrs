@@ -45,6 +45,7 @@ export function ContractTotals({
       ? 'Fim estimado'
       : 'Publicação'
   const description = [
+    filter.announcement && 'Anúncio #' + filter.announcement,
     filter.buyer && 'Comprador ' + filter.buyer,
     filter.supplier && 'Fornecedor ' + filter.supplier,
     filter.cpv && 'CPV ' + filter.cpv,
