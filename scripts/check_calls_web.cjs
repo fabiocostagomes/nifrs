@@ -169,10 +169,51 @@ async function main(base) {
       }
       await page.click("#call-recent");
       await body.locator(".planned-call").first().waitFor();
+      const exact = plan.avisos.flatMap(p => p.historico).find(h =>
+        h.correspondencia === "mesma_designacao" && h.entidades.length);
+      if (exact) {
+        const nif = exact.entidades[0].nif;
+        const subset = await get(`/planned?beneficiario=${nif}&limit=20`);
+        const field = page.locator("#call-nif");
+        const formatted = "PT " + nif.match(/.../g).join(" ");
+        await field.fill(formatted);
+        await field.press("Enter");
+        const selected = body.getByText("NIF " + nif + " · Apenas edições", { exact: false });
+        await selected.waitFor();
+        assert.ok(subset.total > 0);
+        assert.equal(await body.locator(".planned-call").count(), subset.avisos.length);
+        assert.equal(await body.locator(`[data-open-nif]:not([data-open-nif="${nif}"])`).count(), 0);
+        assert.doesNotMatch(await body.innerText(), /Sugestão|0 € para cada entidade/);
+        assert.ok(await fits() && await whole());
+        await body.locator("[data-open-call]").first().click();
+        await name.waitFor();
+        await page.click("[data-call-list]");
+        await selected.waitFor();
+        assert.equal(await field.inputValue(), formatted);
+        await body.locator("[data-open-nif]").first().click();
+        await page.locator("#meta", { hasText: nif }).waitFor();
+        await page.locator("#tabs [role=tab]", { hasText: /^PT2030/ }).locator("visible=true").click();
+        await page.locator(`#content [data-entity-plan="${nif}"]`).click();
+        await selected.waitFor();
+        assert.equal(await field.inputValue(), nif);
+        const calls = [];
+        const record = req => calls.push(req.url());
+        page.on("request", record);
+        await field.fill("215123140");
+        await field.press("Enter");
+        await page.locator("#call-error:not([hidden])").waitFor();
+        page.off("request", record);
+        assert.ok(calls.every(url => !url.includes("215123140")));
+        assert.doesNotMatch(await body.innerText(), /215123140/);
+        await page.click("#call-recent");
+        await body.locator(".planned-call").first().waitFor();
+        assert.equal(await field.inputValue(), "");
+      }
     } else {
       await page.getByText(/nifrs update/).filter({ visible: true }).first().waitFor();
     }
     await page.selectOption("#call-mode", "history");
+    assert.ok(await page.locator("#call-nif").isHidden());
     await rows.first().waitFor();
 
     // Um servidor anterior a esta vista não tem a rota.

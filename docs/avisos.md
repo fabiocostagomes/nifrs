@@ -49,6 +49,8 @@ Com este filtro, `historico[].entidades` mostra apenas a entidade pedida. O camp
 
 Para processar várias entidades localmente, a CLI também aceita `--todos-beneficiarios`. Esta opção devolve todas as entidades de cada entrada do histórico, inclusive nas sugestões. Usa `correspondencia == "mesma_designacao"` para limitar um cruzamento a edições comparáveis. As duas opções são mutuamente exclusivas. Sem ambas, mantêm-se os três exemplos habituais.
 
+O filtro por NIF precisa das fontes de operações e de entidades do Portugal 2030. Se faltar uma delas, o nifrs explica a limitação e mantém disponível o plano sem o filtro. Uma consulta vazia com as fontes presentes significa apenas que não se encontrou uma participação comparável nessa edição.
+
 ### Dados e atualização
 
 O plano e as aprovações são publicações independentes. O resultado indica a origem do plano e as duas datas quando conhecidas. Segue os IDs do Excel, cuja contagem pode diferir da página. A consulta é local. As bases anteriores continuam a servir para o histórico. Para obter o plano, instala uma base que já o inclua com `nifrs update` ou `nifrs update --full`.
@@ -59,10 +61,12 @@ Na construção de ambas as bases, `nifrs build --from-source` descobre o Excel 
 
 Abre `nifrs tui --previstos "SICE" --desde 2027-01-01` ou usa **F2** em `nifrs tui`. Se o terminal intercetar as teclas de função, o comando permite entrar diretamente no plano. O campo de pesquisa das entidades continua a aceitar NIF e nomes.
 
+Para partir de uma entidade, abre `nifrs tui 502286296`. Na lista de resultados ou na ficha, usa **F3** para iniciar uma consulta das previsões com participações anteriores desse NIF. **Enter** abre a edição com o beneficiário já selecionado. Os totais e a mediana referem-se à edição inteira. Usa **Esc** para recuar ou **F2** para alternar entre a ficha e a consulta.
+
 | Teclas | No plano |
 |---|---|
 | `/` e `d` | Editar a pesquisa ou a data mínima de início. Usa `Ctrl+U` para apagar o campo, `Enter` para aplicar ou `Esc` para cancelar. |
-| `x` | Limpar ambos os filtros. |
+| `x` | Limpar a pesquisa, a data e o filtro por beneficiário. |
 | `↑` e `↓` | Escolher a previsão ou, dentro do retrato, a entidade. |
 | `←` e `→` | Percorrer as edições anteriores da previsão. |
 | `PgUp` e `PgDn` | Percorrer o detalhe quando excede a altura da janela. |
@@ -77,6 +81,8 @@ Na ficha de uma entidade, `3` mostra os projetos do Portugal 2030 e `4` mostra o
 Corre `nifrs serve` e abre **Avisos** em [`/ui`](http://127.0.0.1:8080/ui). O campo de pesquisa aceita os mesmos códigos e textos. Seleciona um aviso para abrir o retrato e uma entidade para abrir a sua ficha. Na ficha, cada projeto do Portugal 2030 e do PRR tem uma ligação para o aviso em que foi aprovado. A [demonstração pública](https://fabiocostagomes.github.io/nifrs/) inclui apenas os avisos das entidades de exemplo.
 
 Com a API local ligada, escolhe **Avisos previstos** em **Consulta**. Indica o tema e, se quiseres, a data mínima de início previsto. Abre o código de uma edição para ver o retrato ou o nome de uma entidade para consultar a ficha. A ligação **Plano Anual de Avisos** no retrato devolve-te aos resultados com os mesmos filtros.
+
+Para restringir as edições ao histórico de uma entidade, preenche **NIF do beneficiário** ou usa **Avisos previstos com histórico deste NIF** no separador **PT2030** da ficha. A coluna **Participação da entidade** mostra as operações desse NIF. A coluna **Operações da edição** inclui todos os beneficiários. **Limpar** recupera o plano completo.
 
 ## Conteúdo do retrato
 

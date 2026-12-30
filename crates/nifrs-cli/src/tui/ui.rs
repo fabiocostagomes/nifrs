@@ -551,7 +551,7 @@ fn render_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let help = if app.focus == Focus::Search {
         " F2 Avisos previstos · Enter/Esc Resultados · Tab Separador · Ctrl+C Sair"
     } else {
-        " F2 Avisos previstos · / Pesquisar · ↑/↓ Navegar · Enter Detalhe · ? Ajuda · q Sair"
+        " F2 Plano · F3 Avisos do NIF · / Pesquisar · ↑↓ · Enter Detalhe · ? · q Sair"
     };
     let line2 = Line::from(Span::styled(help, Style::default().fg(Color::Cyan)));
 
@@ -581,6 +581,7 @@ fn render_help_modal(frame: &mut Frame<'_>) {
         )),
         Line::from("  /                  Focar pesquisa por NIF ou nome (FTS5)"),
         Line::from("  F2                 Alternar entre avisos previstos e entidades"),
+        Line::from("  F3                 Cruzar a entidade selecionada com o plano"),
         Line::from("  Enter              Alternar foco entre Resultados e Detalhe (scroll)"),
         Line::from("  ↑/↓  ou  j/k       Mover seleção (Resultados) ou rolar (Detalhe)"),
         Line::from("  PgUp / PgDn        Saltar 10 resultados ou 12 linhas no detalhe"),

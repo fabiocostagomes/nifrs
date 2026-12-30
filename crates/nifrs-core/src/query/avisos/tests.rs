@@ -609,7 +609,9 @@ fn plano_por_nif_filtra_antes_do_limite_e_inclui_entidades_fora_dos_exemplos() {
     use plano::BeneficiariosPlano::*;
     let c = plano_base();
     c.execute_batch(
-        "INSERT INTO pt2030_plano(id,designacao,programa,inicio_previsto) VALUES
+        "INSERT INTO fontes_sync VALUES
+          ('pt2030_entidades','','','','','','2026-12-15',NULL,8,8,0,0,'');
+         INSERT INTO pt2030_plano(id,designacao,programa,inicio_previsto) VALUES
          ('10','Apoio local','NORTE2030','2027-01-01'),
          ('11','Cursos técnicos','NORTE2030','2027-01-02'),
          ('12','Cursos técnicos','NORTE2030','2027-03-01');",
@@ -683,6 +685,26 @@ fn plano_por_nif_filtra_antes_do_limite_e_inclui_entidades_fora_dos_exemplos() {
             Err(NifrsError::InvalidOrFilteredNif(_))
         ));
     }
+}
+
+#[test]
+fn plano_parcial_informa_que_falta_a_fonte_ao_filtrar_por_nif() {
+    let c = plano_base();
+    c.execute_batch(
+        "INSERT INTO pt2030_plano(id,designacao,programa,inicio_previsto) VALUES
+        ('10','Apoio local','NORTE2030','2027-01-01');",
+    )
+    .unwrap();
+    let db = open(c);
+    assert_eq!(db.avisos_previstos(None, None, 10).unwrap().total, 1);
+    let error = db
+        .avisos_previstos_com_beneficiarios(None, None, 10, plano::BeneficiariosPlano::Nif(A))
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("exige uma base com operações e beneficiários")
+    );
 }
 
 #[test]

@@ -31,6 +31,7 @@ pub(super) struct Planner {
     pub visible: bool,
     query: String,
     since: String,
+    beneficiary: Option<String>,
     editing: Option<Editing>,
     plan: Option<PlanoAvisos>,
     selected: usize,
@@ -42,11 +43,12 @@ pub(super) struct Planner {
 }
 
 impl Planner {
-    pub fn new(db: &Database, query: String, since: String) -> Self {
+    pub fn new(db: &Database, query: String, since: String, beneficiary: Option<String>) -> Self {
         let mut state = Self {
             visible: true,
             query,
             since,
+            beneficiary,
             editing: None,
             plan: None,
             selected: 0,
@@ -67,7 +69,12 @@ impl Planner {
         self.error = None;
         let since = (!self.since.is_empty()).then_some(self.since.as_str());
         // O plano é uma lista anual curta. As setas nunca fazem pedidos à base.
-        self.plan = match db.avisos_previstos(Some(&self.query), since, usize::MAX) {
+        self.plan = match db.avisos_previstos_com_beneficiarios(
+            Some(&self.query),
+            since,
+            usize::MAX,
+            self.beneficiary.as_deref().into(),
+        ) {
             Ok(plan) => Some(plan),
             Err(e) => {
                 self.error = Some(e.to_string());
@@ -157,7 +164,19 @@ impl Planner {
                 {
                     match db.aviso(&entry.aviso.codigo, usize::MAX) {
                         Ok(Some(call)) => {
-                            self.portrait = Some(Portrait { call, selected: 0 });
+                            let selected = match &self.beneficiary {
+                                Some(nif) => {
+                                    let Some(index) =
+                                        call.entidades.iter().position(|e| e.nif == *nif)
+                                    else {
+                                        self.error = Some("O beneficiário já não consta da edição. Repete a consulta.".into());
+                                        return PlanAction::Continue;
+                                    };
+                                    index
+                                }
+                                None => 0,
+                            };
+                            self.portrait = Some(Portrait { call, selected });
                             self.scroll = 0;
                             self.error = None;
                         }
@@ -172,6 +191,7 @@ impl Planner {
             KeyCode::Char('x') => {
                 self.query.clear();
                 self.since.clear();
+                self.beneficiary = None;
                 self.search(db);
             }
             KeyCode::Left | KeyCode::Right => {
@@ -255,8 +275,18 @@ impl Planner {
                 Line::from(format!("Sugestão a confirmar · {}", c.designacao)).yellow()
             }
         });
+        if self.beneficiary.is_some()
+            && let Some(e) = entry.entidades.first()
+        {
+            let unit = if e.operacoes == 1 {
+                "operação"
+            } else {
+                "operações"
+            };
+            lines.push(Line::from(format!("{} · {} {unit}", e.nome, e.operacoes)).cyan());
+        }
         lines.push(Line::from(format!(
-            "Operações  {}  ·  Mediana  {}",
+            "Operações da edição  {}  ·  Mediana  {}",
             c.total_operacoes,
             c.fundo_mediano.map_or_else(|| "—".into(), fmt_eur)
         )));
@@ -264,8 +294,10 @@ impl Planner {
             "Beneficiários identificados  {}",
             entry.total_entidades
         )));
-        for e in &entry.entidades {
-            lines.push(Line::from(format!("{}  {}", e.nif, e.nome)));
+        if self.beneficiary.is_none() {
+            for e in &entry.entidades {
+                lines.push(Line::from(format!("{}  {}", e.nif, e.nome)));
+            }
         }
         lines
     }
@@ -283,7 +315,11 @@ impl Planner {
                 None => format!(
                     "{}  ·  Desde {}",
                     if self.query.is_empty() {
-                        "Todo o plano"
+                        if self.beneficiary.is_some() {
+                            "Todas as previsões comparáveis"
+                        } else {
+                            "Todo o plano"
+                        }
                     } else {
                         &self.query
                     },
@@ -300,10 +336,14 @@ impl Planner {
                 .title(format!(" {s} "))
                 .border_style(Color::DarkGray)
         };
+        let heading = match &self.beneficiary {
+            Some(nif) => format!("Portugal 2030 · Avisos previstos · NIF {nif}"),
+            None => "Portugal 2030 · Avisos previstos".into(),
+        };
         frame.render_widget(
             Paragraph::new(title)
                 .bold()
-                .block(border("Portugal 2030 · Avisos previstos".into()).border_style(Color::Cyan)),
+                .block(border(heading).border_style(Color::Cyan)),
             header,
         );
         let (selected, items, list_title, detail, detail_title) = if let Some(p) = &self.portrait {
@@ -499,6 +539,7 @@ mod tests {
             INSERT INTO entidades (nif,kind,nome_principal) VALUES ('500051070','administracao_publica','Lisboa');
             INSERT INTO fontes_sync VALUES
               ('pt2030_plano','','','','https://portugal2030.pt/p.xlsx','','2026-09-14',NULL,2,2,0,0,''),
+              ('pt2030_entidades','','','','','','2026-12-15',NULL,2,2,0,0,''),
               ('pt2030_operacoes','','','','','','2026-12-15',NULL,2,2,0,0,'');
             INSERT INTO pt2030_plano(id,designacao,programa,inicio_previsto) VALUES
               ('88','Apoio local','LISBOA2030','2027-01-03'), ('89','Formação','LISBOA2030','2027-01-10');
@@ -528,7 +569,22 @@ mod tests {
         let text = screen(&app, 120);
         assert!(text.contains("apoio  ·  Desde 2027-01-01"));
         assert!(text.contains("LISBOA2030-2025-1"));
+        run(&mut app, KeyCode::F(2));
+        conn.execute_batch("
+          INSERT INTO entidades (nif,kind,nome_principal) VALUES ('500330212','pessoa_coletiva','Outra');
+          INSERT INTO pt2030_entidades(codigo_operacao,nif,fundo_aprovado) VALUES ('P1','500330212',200);
+        ").unwrap();
+        run(&mut app, KeyCode::F(3));
+        let text = screen(&app, 120);
+        assert!(text.contains("NIF 500051070"));
+        assert!(text.contains("Previsões  1/1"));
+        assert!(text.contains("LISBOA2030-2025-1"));
+        assert!(!text.contains("LISBOA2030-2026-2"));
+        run(&mut app, KeyCode::Enter);
+        assert!(screen(&app, 120).contains("Entidades  2/2"));
+        run(&mut app, KeyCode::Esc);
         run(&mut app, KeyCode::Char('x'));
+        assert!(!screen(&app, 120).contains("NIF 500051070"));
         run(&mut app, KeyCode::End);
         assert!(screen(&app, 80).contains("Sem histórico"));
         run(&mut app, KeyCode::Char('d'));

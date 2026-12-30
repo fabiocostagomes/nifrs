@@ -24,6 +24,7 @@ pub fn run_tui(
             &db,
             query.unwrap_or_default(),
             desde.unwrap_or_default(),
+            None,
         ));
         app
     } else {

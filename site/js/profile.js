@@ -359,9 +359,10 @@ function share(op) {
     (op.percentagem != null && op.percentagem < 100 ? tag("Consórcio") : "");
 }
 
-function pt2030View({ pt2030: p }) {
+function pt2030View({ pt2030: p, nif }) {
   if (!p.total_operacoes && !p.operacoes.length) return empty("Sem operações registadas no PT2030.");
-  return kpiGrid([
+  const planned = state.live ? `<p><button class="link-btn" type="button" data-entity-plan="${esc(nif)}">Avisos previstos com histórico deste NIF →</button></p>` : "";
+  return planned + kpiGrid([
     { label: "Contratualizado", value: eur(p.entidade_valor_contratualizado_total), tone: "blue" },
     { label: "Fundo aprovado", value: eur(p.entidade_fundo_aprovado_total), tone: "accent" },
     { label: "Fundo executado", value: eur(p.entidade_fundo_executado_total) },

@@ -335,6 +335,20 @@ impl Database {
             "SELECT last_modified,resource_url FROM fontes_sync WHERE fonte='pt2030_plano' AND rows_kept > 0",
             [], |r| Ok((r.get(0)?, r.get(1)?)),
         ).optional()?.ok_or(NifrsError::PlanoIndisponivel)?;
+        // Sem estas fontes uma lista vazia não permite concluir que faltam
+        // participações. O plano sem filtro continua a poder ser consultado.
+        if by_nif
+            && !self.conn.query_row(
+                "SELECT count(*) = 2 FROM fontes_sync
+             WHERE fonte IN ('pt2030_operacoes','pt2030_entidades') AND rows_kept > 0",
+                [],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err(NifrsError::Other(
+                "O filtro por beneficiário exige uma base com operações e beneficiários do Portugal 2030.".into()
+            ));
+        }
         let mut stmt = self.conn.prepare_cached(
             "SELECT id,designacao,programa,inicio_previsto,fim_previsto,quadrimestre,
                     dotacao_fundo,fundo,regioes,tipo_beneficiario,natureza,modalidade,objetivo_especifico

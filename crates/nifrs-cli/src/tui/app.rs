@@ -430,7 +430,7 @@ impl App {
             if let Some(planner) = &mut self.planner {
                 planner.visible = !planner.visible;
             } else {
-                self.planner = Some(Planner::new(db, String::new(), String::new()));
+                self.planner = Some(Planner::new(db, String::new(), String::new(), None));
             }
             return;
         }
@@ -445,6 +445,20 @@ impl App {
                     self.focus = Focus::Results;
                     self.set_tab(DetailTab::Pt2030);
                 }
+            }
+            return;
+        }
+
+        if key.code == KeyCode::F(3) && self.focus != Focus::Search {
+            if let Some(hit) = self.hits.get(self.selected) {
+                self.planner = Some(Planner::new(
+                    db,
+                    String::new(),
+                    String::new(),
+                    Some(hit.nif.clone()),
+                ));
+            } else {
+                self.toast = Some("Seleciona uma entidade para cruzar com o plano.".into());
             }
             return;
         }

@@ -6,7 +6,7 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 - Pesquisa de entidades por teclado, com indicação de nomes partilhados por vários NIFs nos resultados.
 - A comparação de entidades distingue ausência de dados, falta de registos e totais a zero. Os períodos dão acesso às fontes, às datas de incorporação e aos avisos de atualização.
-- [Do NIF ao plano](docs/avisos.md#do-nif-ao-plano) na CLI, API e MCP. O filtro por beneficiário pesquisa as listas completas de aprovações comparáveis e preserva os totais por edição.
+- [Do NIF ao plano](docs/avisos.md#do-nif-ao-plano) na CLI, TUI, Web, API e MCP. O filtro por beneficiário pesquisa as listas completas de aprovações comparáveis e preserva os totais por edição. Usa **F3** sobre uma entidade na TUI ou a ligação na ficha **PT2030** da Web local.
 - [Cruzamentos](docs/desktop.md#cruzar-entidades-com-avisos) na aplicação de computador. Consulta as previsões a partir da ficha de uma entidade, do acompanhamento, da seleção de comparação ou de uma lista temporária de NIFs. A exportação CSV respeita os filtros e exclui notas privadas.
 - [Avisos previstos com histórico](docs/avisos.md#avisos-previstos-com-histórico) no Portugal 2030. A CLI (`nifrs aviso --previstos`), a Web, a API e o MCP mostram previsões do Plano Anual e aprovações comparáveis por edição. As bases anteriores mantêm as consultas históricas. Para consultar as previsões é necessária uma base que inclua o plano.
 - Na TUI, `F2` alterna entre o plano e a pesquisa de entidades. `nifrs tui --previstos` aceita uma pesquisa e a opção `--desde`.
