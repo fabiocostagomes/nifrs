@@ -1,5 +1,6 @@
 use nifrs_core::query::{
-    Aviso, AvisoResumo, CorrespondenciaAviso, FonteAviso, PesquisaAvisos, PlanoAvisos,
+    Aviso, AvisoResumo, BeneficiariosPlano, CorrespondenciaAviso, FonteAviso, PesquisaAvisos,
+    PlanoAvisos,
 };
 
 use super::{Palette, fmt_compact_eur, fmt_eur, fmt_int, fmt_pct};
@@ -102,7 +103,7 @@ const MAX_RELACIONADOS: usize = 10;
 const SEM_REPARTICAO: &str =
     "Há fundo aprovado nas operações, mas a base regista 0 € para cada entidade.";
 
-pub fn print_plano(plan: &PlanoAvisos) {
+pub fn print_plano(plan: &PlanoAvisos, beneficiarios: BeneficiariosPlano<'_>) {
     let pal = Palette::stdout();
     println!(
         "Plano Anual de Avisos do Portugal 2030 · {} · {}",
@@ -116,6 +117,15 @@ pub fn print_plano(plan: &PlanoAvisos) {
     );
     if let Some(date) = &plan.edicao_operacoes {
         println!("Histórico de aprovações publicado em {date}");
+    }
+    let filtered = matches!(beneficiarios, BeneficiariosPlano::Nif(_));
+    if filtered {
+        println!(
+            "Participação em edições com a mesma designação e os mesmos programas. O histórico não confirma elegibilidade."
+        );
+        if plan.total == 0 {
+            println!("Sem participações identificadas para este NIF nos avisos pesquisados.");
+        }
     }
     for item in &plan.avisos {
         println!(
@@ -173,7 +183,8 @@ pub fn print_plano(plan: &PlanoAvisos) {
             if entry.correspondencia == CorrespondenciaAviso::Sugestao {
                 println!("    {}", call.designacao);
             }
-            if call.fundo_aprovado > 0.
+            if !filtered
+                && call.fundo_aprovado > 0.
                 && entry
                     .entidades
                     .first()
@@ -182,7 +193,12 @@ pub fn print_plano(plan: &PlanoAvisos) {
                 println!("    {}", pal.dim(SEM_REPARTICAO));
             }
             for entity in &entry.entidades {
-                println!("    {}  {}", entity.nif, pal.dim(&entity.nome));
+                println!(
+                    "    {}  {} · {}",
+                    entity.nif,
+                    pal.dim(&entity.nome),
+                    plural(entity.operacoes, "operação", "operações")
+                );
             }
         }
     }
@@ -194,8 +210,11 @@ pub fn print_plano(plan: &PlanoAvisos) {
         );
     }
     if let Some(first) = plan.avisos.iter().flat_map(|a| &a.historico).next() {
+        if beneficiarios == BeneficiariosPlano::Exemplos {
+            println!("\nMostram-se até três entidades por edição.");
+        }
         println!(
-            "\nMostram-se até três entidades por edição. Para consultar o retrato, usa o código, por exemplo `nifrs aviso {}`.",
+            "Para consultar o retrato, usa o código, por exemplo `nifrs aviso {}`.",
             first.aviso.codigo
         );
     }

@@ -40,6 +40,20 @@
           "min": 1
         },
         {
+          "long": [
+            "beneficiario"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "todos-beneficiarios"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
           "default": [
             "10"
           ],

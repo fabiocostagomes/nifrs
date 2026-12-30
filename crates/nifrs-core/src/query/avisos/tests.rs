@@ -605,6 +605,87 @@ fn plano_separa_edicoes_programas_e_operacoes_com_varios_beneficiarios() {
 }
 
 #[test]
+fn plano_por_nif_filtra_antes_do_limite_e_inclui_entidades_fora_dos_exemplos() {
+    use plano::BeneficiariosPlano::*;
+    let c = plano_base();
+    c.execute_batch(
+        "INSERT INTO pt2030_plano(id,designacao,programa,inicio_previsto) VALUES
+         ('10','Apoio local','NORTE2030','2027-01-01'),
+         ('11','Cursos técnicos','NORTE2030','2027-01-02'),
+         ('12','Cursos técnicos','NORTE2030','2027-03-01');",
+    )
+    .unwrap();
+    let d = "502286296";
+    let full = &[(A, 100.), (B, 90.), (C, 80.), (d, 0.), (d, 0.)];
+    operacao(
+        &c,
+        "a",
+        ("NORTE2030-2025-01", "Cursos técnicos"),
+        270.,
+        None,
+        "",
+        full,
+    );
+    operacao(
+        &c,
+        "b",
+        ("norte2030-2025-1", "Cursos técnicos"),
+        50.,
+        None,
+        "",
+        &[(d, 0.)],
+    );
+    operacao(
+        &c,
+        "c",
+        ("NORTE2030-2024-2", "Cursos técnicos profissionais"),
+        50.,
+        None,
+        "",
+        &[(d, 50.)],
+    );
+    operacao(
+        &c,
+        "d",
+        ("NORTE2030-2024-3", "Apoio local"),
+        50.,
+        None,
+        "",
+        &[(A, 50.)],
+    );
+    let db = open(c);
+    let read =
+        |mode, limit| db.avisos_previstos_com_beneficiarios(None, Some("2027-01-01"), limit, mode);
+    let sample = read(Exemplos, 10).unwrap();
+    assert_eq!(sample.total, 3);
+    let example = &sample.avisos[1].historico[0];
+    assert_eq!(example.total_entidades, 4);
+    assert_eq!(example.entidades.len(), 3);
+    assert!(example.entidades.iter().all(|e| e.nif != d));
+    let all = read(Todos, 10).unwrap();
+    let complete = &all.avisos[1].historico[0];
+    assert_eq!(complete.entidades.len(), 4);
+    let report = read(Nif("PT 502 286 296"), 1).unwrap();
+    assert_eq!((report.total, report.avisos.len()), (2, 1));
+    assert_eq!(report.avisos[0].id, "11");
+    let history = &report.avisos[0].historico;
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].total_entidades, 4);
+    assert_eq!(history[0].aviso.total_operacoes, 2);
+    assert_eq!(history[0].entidades, complete.entidades[3..]);
+    assert_eq!(history[0].entidades[0].operacoes, 2);
+    assert_eq!(history[0].entidades[0].fundo_aprovado, 0.);
+    assert_eq!(read(Nif(d), 0).unwrap().total, 2);
+    assert_eq!(read(Nif("599999993"), 10).unwrap().total, 0);
+    for raw in ["", "abc", "502286297", "215123140"] {
+        assert!(matches!(
+            read(Nif(raw), 10),
+            Err(NifrsError::InvalidOrFilteredNif(_))
+        ));
+    }
+}
+
+#[test]
 fn plano_mpr_exige_programas_compativeis_e_distingue_sugestoes() {
     use plano::CorrespondenciaAviso::*;
     let c = plano_base();

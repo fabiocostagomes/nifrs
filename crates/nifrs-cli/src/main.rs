@@ -34,7 +34,7 @@ use nifrs_core::bundle::{
 };
 use nifrs_core::ingest::{BuildOptions, build_database, build_if_changed};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
-use nifrs_core::query::Database;
+use nifrs_core::query::{BeneficiariosPlano, Database};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -214,6 +214,12 @@ enum Commands {
         /// Início previsto a partir desta data, inclusive
         #[arg(long, requires = "previstos", value_name = "AAAA-MM-DD")]
         desde: Option<String>,
+        /// Só previsões com participação deste NIF em edições com a mesma designação e os mesmos programas
+        #[arg(long, requires = "previstos", value_name = "NIF")]
+        beneficiario: Option<String>,
+        /// Inclui a lista completa de beneficiários de cada edição em vez de três exemplos
+        #[arg(long, requires = "previstos", conflicts_with = "beneficiario")]
+        todos_beneficiarios: bool,
         /// Número máximo de entidades do aviso ou de avisos encontrados
         #[arg(long, default_value_t = 10)]
         limit: usize,
@@ -404,12 +410,19 @@ fn main() -> ExitCode {
             aviso,
             previstos,
             desde,
+            beneficiario,
+            todos_beneficiarios,
             limit,
         }) => cmd_aviso(
             &db_path,
             aviso.as_deref(),
             previstos,
             desde.as_deref(),
+            if todos_beneficiarios {
+                BeneficiariosPlano::Todos
+            } else {
+                beneficiario.as_deref().into()
+            },
             limit,
             cli.json,
         ),

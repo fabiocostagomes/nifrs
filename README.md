@@ -142,11 +142,14 @@ nifrs aviso 01/C05-i14.01/2025
 nifrs aviso "inovação produtiva"
 nifrs aviso
 nifrs aviso --previstos "internacionalização PME" --desde 2027-01-01
+nifrs aviso --previstos --beneficiario 502286296
 ```
 
 O comando mostra as operações aprovadas num aviso, com o fundo habitual por projeto, as notas, as atividades, a parte já paga e as entidades com mais apoio. Com texto, procura avisos pela designação. Sem argumentos, lista os mais recentes. No PRR, a designação é a do investimento, porque a fonte não publica o nome do aviso. Não indica que avisos estão abertos. Os mesmos dados estão na API, no MCP e no separador **Avisos** da interface Web. O [guia dos avisos](https://github.com/fabiocostagomes/nifrs/blob/main/docs/avisos.md) explica as limitações.
 
 Com `--previstos` ou em **Avisos → Avisos previstos**, consulta o Plano Anual do Portugal 2030. Cada previsão mostra as edições comparáveis, o número de operações aprovadas, a mediana do fundo por operação e exemplos de beneficiários. As sugestões precisam de confirmação. As datas são indicativas. O plano é atualizado na construção das bases e chega através de `nifrs update`.
+
+Para [partir de um NIF](docs/avisos.md#do-nif-ao-plano), junta `--beneficiario` a `--previstos`. O nifrs procura a entidade nas listas completas das edições com a mesma designação e os mesmos programas. A participação passada não confirma elegibilidade.
 
 Na TUI, usa **F2** ou arranca com `nifrs tui --previstos "SICE"`. As setas escolhem a previsão e a edição. **Enter** abre o retrato e, a partir dele, a ficha de uma entidade.
 
@@ -271,7 +274,7 @@ Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas n
 - `GET /api/v1/sectors?limit=20` & `GET /api/v1/sectors/{cae}?top=15`
 - `GET /api/v1/regions?limit=20` & `GET /api/v1/regions/{sede}?top=15`
 - `GET /api/v1/funding-calls?q={termo}` & `GET /api/v1/funding-calls/{codigo}?limit=10`
-- `GET /api/v1/funding-calls/planned?q={termo}&desde={AAAA-MM-DD}&limit=10`
+- `GET /api/v1/funding-calls/planned?q={termo}&desde={AAAA-MM-DD}&beneficiario={NIF}&limit=10`
 - `GET /api/v1/search?q={termo}&sede={sede}&startup=true&limit=20`
 - `GET /api/v1/rankings?fonte=bf&ano=2025&imposto=IRC&limit=20`
 - `GET /api/v1/compare?nifs=500391670,504615947`

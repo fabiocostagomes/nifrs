@@ -102,6 +102,7 @@ struct FundingCallsQuery {
 struct PlannedCallsQuery {
     q: Option<String>,
     desde: Option<String>,
+    beneficiario: Option<String>,
     limit: Option<usize>,
 }
 
@@ -408,7 +409,7 @@ async fn index() -> impl IntoResponse {
             "/api/v1/regions?limit=20",
             "/api/v1/regions/{sede}?top=15",
             "/api/v1/funding-calls?q={termo}&limit=10",
-            "/api/v1/funding-calls/planned?q={termo}&desde={AAAA-MM-DD}&limit=10",
+            "/api/v1/funding-calls/planned?q={termo}&desde={AAAA-MM-DD}&beneficiario={NIF}&limit=10",
             "/api/v1/funding-calls/{codigo}?limit=10",
             "/api/v1/search?q={termo}&limit=20",
             "/api/v1/rankings?fonte=bf&ano=2025&limit=20",
@@ -757,10 +758,16 @@ async fn planned_funding_calls(
     let key = CacheKey::PlannedFundingCalls {
         text: text.clone(),
         desde: q.desde.clone(),
+        beneficiario: q.beneficiario.clone(),
         limit,
     };
     cached_json_query(&state, key, true, move |db| {
-        db.avisos_previstos(text.as_deref(), q.desde.as_deref(), limit)
+        db.avisos_previstos_com_beneficiarios(
+            text.as_deref(),
+            q.desde.as_deref(),
+            limit,
+            q.beneficiario.as_deref().into(),
+        )
     })
     .await
 }

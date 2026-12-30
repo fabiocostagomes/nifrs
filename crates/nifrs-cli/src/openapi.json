@@ -132,6 +132,15 @@
           "type": "string"
         }
       },
+      "planoBeneficiario": {
+        "description": "NIF coletivo. Filtra antes do limite e restringe o histórico às participações deste NIF em edições com a mesma designação e os mesmos programas. Os totais continuam a descrever cada edição. Não determina elegibilidade.",
+        "in": "query",
+        "name": "beneficiario",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
       "planoDesde": {
         "description": "Início previsto a partir desta data, inclusive. Sem data, as previsões futuras aparecem primeiro.",
         "in": "query",
@@ -3600,7 +3609,7 @@
             "$ref": "#/components/schemas/CorrespondenciaAviso"
           },
           "entidades": {
-            "description": "Até três beneficiários por fundo aprovado individual decrescente, com desempate por NIF.",
+            "description": "Por omissão, até três exemplos por fundo aprovado decrescente, com desempate por NIF.\nCom o filtro de beneficiário, apenas a participação desse NIF. Os totais são da edição.",
             "items": {
               "$ref": "#/components/schemas/EntidadeAviso"
             },
@@ -6046,6 +6055,9 @@
           },
           {
             "$ref": "#/components/parameters/planoDesde"
+          },
+          {
+            "$ref": "#/components/parameters/planoBeneficiario"
           },
           {
             "$ref": "#/components/parameters/limit"

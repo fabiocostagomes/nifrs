@@ -18,7 +18,7 @@ mod watch;
 pub use avisos::{
     AtividadeAviso, Aviso, AvisoRelacionado, AvisoResumo, DistribuicaoAviso, EdicoesAvisos,
     EntidadeAviso, EstadoAviso, FonteAviso, PesquisaAvisos, normalizar_aviso,
-    plano::{AvisoPrevisto, CorrespondenciaAviso, HistoricoAviso, PlanoAvisos},
+    plano::{AvisoPrevisto, BeneficiariosPlano, CorrespondenciaAviso, HistoricoAviso, PlanoAvisos},
 };
 pub use enriquecimento::*;
 pub use health::{Diagnosis, StatusReport};

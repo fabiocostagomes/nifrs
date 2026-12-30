@@ -24,6 +24,8 @@ Usa `--previstos` para consultar o Excel do [Plano Anual de Avisos do Portugal 2
 nifrs aviso --previstos
 nifrs aviso --previstos "internacionalização PME" --desde 2027-01-01
 nifrs aviso --previstos "norte privada" --limit 20 --json
+nifrs aviso --previstos --beneficiario 502286296 --desde 2027-01-01
+nifrs aviso --previstos 8614 --todos-beneficiarios --json
 nifrs aviso --previstos 8614
 nifrs aviso MPr-2025-14 --limit 30
 ```
@@ -36,6 +38,16 @@ O ID identifica uma linha do plano nessa edição. Por exemplo, no Excel de 14 d
 - **Mesma designação.** Compara o programa e a designação sem distinguir acentos, maiúsculas, pontuação e palavras de ligação. Conserva o sentido do sinal `+`. Nos avisos de vários programas (`MPr`), compara o conjunto de programas indicado no plano com os programas das operações aprovadas. A coincidência do nome e dos programas não garante que as regras se mantenham.
 - **Sugestões a confirmar.** Nos mesmos programas, uma designação pode prolongar outra. Ignorando números e marcas de edição, o conjunto mais curto tem de conter pelo menos duas palavras distintas e representar pelo menos dois terços do mais longo, sem substituir palavras. Num `MPr` com a mesma designação, uma edição com aprovações em apenas parte dos programas recebe uma indicação própria. Um programa estranho ao plano exclui a edição.
 - **Sem histórico comparável.** A previsão continua na lista. Só se usam códigos do Portugal 2030 de anos anteriores ao início previsto, porque o ano do código não permite ordenar as edições dentro do mesmo ano. Sem data de início, o nifrs não sugere edições. Uma mudança de nome também pode impedir a comparação. Podes pesquisar outras edições sem `--previstos`.
+
+### Do NIF ao plano
+
+Para descobrir onde uma entidade já participou, usa `--beneficiario NIF` com `--previstos`. O motor procura o NIF na lista completa, incluindo operações em consórcio e participações sem montante individual discriminado. Só conserva as edições anteriores com a mesma designação normalizada e o mesmo conjunto de programas. Aplica o filtro antes de `--limit`.
+
+Por exemplo, com o plano de 14 de setembro e as aprovações de 15 de dezembro de 2026, a consulta para a NERLEI (`502286296`) com início previsto a partir de janeiro de 2027 encontra as previsões `8541`, `8614` e `8610`. Na `8614`, há uma operação desta entidade em `MPr-2024-5` e uma em `MPr-2025-14`. A sugestão de 2023 tem apenas parte dos programas e fica de fora.
+
+Com este filtro, `historico[].entidades` mostra apenas a entidade pedida. O campo `operacoes` conta os códigos de operação distintos dessa entidade na edição. Os totais e a mediana do aviso descrevem a edição inteira. A participação anterior não determina elegibilidade, e a ausência de resultados pode refletir a cobertura da base.
+
+Para processar várias entidades localmente, a CLI também aceita `--todos-beneficiarios`. Esta opção devolve todas as entidades de cada entrada do histórico, inclusive nas sugestões. Usa `correspondencia == "mesma_designacao"` para limitar um cruzamento a edições comparáveis. As duas opções são mutuamente exclusivas. Sem ambas, mantêm-se os três exemplos habituais.
 
 ### Dados e atualização
 
@@ -106,7 +118,7 @@ A data indicada é a da publicação dos dados, que chegam com algum atraso. Cor
 
 As três devolvem o mesmo. Um código devolve o objeto `FundingCall` e uma pesquisa devolve `FundingCalls`, descritos na [especificação](../crates/nifrs-cli/src/openapi.json). O campo `fonte` vale `pt2030` ou `prr`. Sem texto, a resposta traz os avisos mais recentes. `limit` vale 10 por omissão e vai até 200 na API e no MCP.
 
-Para o plano, `nifrs aviso --previstos --json`, `GET /api/v1/funding-calls/planned` e a ferramenta MCP `planned_funding_calls` devolvem `PlannedFundingCalls`. A pesquisa usa `q` na API e `aviso` no MCP. Ambos aceitam `desde` e `limit`. Cada elemento de `historico` inclui `aviso.codigo` para abrir o retrato, `entidades` e `correspondencia` (`mesma_designacao`, `sugestao` ou `sugestao_programas`). Numa base sem o plano, a API devolve 503, a CLI termina com código 1 e o MCP indica erro. Uma pesquisa sem resultados devolve `total` igual a zero.
+Para o plano, `nifrs aviso --previstos --json`, `GET /api/v1/funding-calls/planned` e a ferramenta MCP `planned_funding_calls` devolvem `PlannedFundingCalls`. A pesquisa usa `q` na API e `aviso` no MCP. Ambos aceitam `desde`, `beneficiario` (NIF coletivo em texto) e `limit`. Cada elemento de `historico` inclui `aviso.codigo` para abrir o retrato, `entidades` e `correspondencia` (`mesma_designacao`, `sugestao` ou `sugestao_programas`). Numa base sem o plano, a API devolve 503, a CLI termina com código 1 e o MCP indica erro. Uma pesquisa sem resultados devolve `total` igual a zero.
 
 ```bash
 curl 'http://127.0.0.1:8080/api/v1/funding-calls/planned?q=PME&desde=2027-01-01&limit=5'

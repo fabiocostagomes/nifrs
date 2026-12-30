@@ -4,6 +4,7 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- [Do NIF ao plano](docs/avisos.md#do-nif-ao-plano) na CLI, API e MCP. O filtro por beneficiário pesquisa as listas completas de aprovações comparáveis e preserva os totais por edição.
 - [Avisos previstos com histórico](docs/avisos.md#avisos-previstos-com-histórico) no Portugal 2030. A CLI (`nifrs aviso --previstos`), a Web, a API e o MCP mostram previsões do Plano Anual e aprovações comparáveis por edição. As bases anteriores mantêm as consultas históricas. Para consultar as previsões é necessária uma base que inclua o plano.
 - Na TUI, `F2` alterna entre o plano e a pesquisa de entidades. `nifrs tui --previstos` aceita uma pesquisa e a opção `--desde`.
 - [Aplicação de computador](docs/desktop.md) em Electron, React e Rust com pesquisa geral, fichas de entidades, comparação, acompanhamento, dossiês, contratação pública, avisos previstos, aprovações, rankings e análise por setor e concelho. Em Linux, pode usar o tema ativo do Omarchy.

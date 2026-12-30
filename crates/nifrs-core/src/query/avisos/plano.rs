@@ -5,6 +5,7 @@ use super::{
     normalizar_aviso, ordem, termos_pesquisa,
 };
 use crate::error::{NifrsError, Result};
+use crate::nif::{NifParseOutcome, parse_collective_nif};
 use crate::texto::words;
 use chrono::{Local, NaiveDate};
 use rusqlite::OptionalExtension;
@@ -60,6 +61,21 @@ pub enum CorrespondenciaAviso {
     Sugestao,
 }
 
+/// Escolha explícita da lista de entidades a devolver em cada edição.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BeneficiariosPlano<'a> {
+    Exemplos,
+    Todos,
+    /// Apenas edições com a mesma designação e os mesmos programas em que este NIF participou.
+    Nif(&'a str),
+}
+
+impl<'a> From<Option<&'a str>> for BeneficiariosPlano<'a> {
+    fn from(nif: Option<&'a str>) -> Self {
+        nif.map_or(Self::Exemplos, Self::Nif)
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct HistoricoAviso {
@@ -67,7 +83,8 @@ pub struct HistoricoAviso {
     /// Código para consultar o retrato completo e estatísticas desta edição.
     pub aviso: AvisoResumo,
     pub total_entidades: u64,
-    /// Até três beneficiários por fundo aprovado individual decrescente, com desempate por NIF.
+    /// Por omissão, até três exemplos por fundo aprovado decrescente, com desempate por NIF.
+    /// Com o filtro de beneficiário, apenas a participação desse NIF. Os totais são da edição.
     pub entidades: Vec<EntidadeAviso>,
 }
 
@@ -219,6 +236,7 @@ impl Database {
         &self,
         previsto: &AvisoPrevisto,
         edicoes: &[Edicao],
+        beneficiarios: BeneficiariosPlano<'_>,
     ) -> Result<Vec<HistoricoAviso>> {
         let Some(year) = previsto
             .inicio_previsto
@@ -239,18 +257,35 @@ impl Database {
             .filter_map(|e| Some((e.comparar(year, &programas, &nome)?, e)))
             .collect();
         related.sort_by_key(|(tipo, e)| (*tipo, Reverse(e.ano_numero), &e.call.chave));
-        related
-            .into_iter()
-            .map(|(correspondencia, e)| {
-                let entities = self.entidades_aviso(&e.call)?;
-                Ok(HistoricoAviso {
-                    correspondencia,
-                    aviso: e.call.resumo.clone(),
-                    total_entidades: entities.len() as u64,
-                    entidades: entities.into_iter().take(3).map(|p| p.0).collect(),
-                })
-            })
-            .collect()
+        let mut history = Vec::new();
+        for (correspondencia, e) in related {
+            if matches!(beneficiarios, BeneficiariosPlano::Nif(_))
+                && correspondencia != CorrespondenciaAviso::MesmaDesignacao
+            {
+                continue;
+            }
+            // Filtrar antes de reduzir a três exemplos. Um NIF pode constar
+            // apenas no fim da lista, incluindo quando falta a repartição do fundo.
+            let mut entities = self.entidades_aviso(&e.call)?;
+            let total_entidades = entities.len() as u64;
+            match beneficiarios {
+                BeneficiariosPlano::Exemplos => entities.truncate(3),
+                BeneficiariosPlano::Todos => {}
+                BeneficiariosPlano::Nif(nif) => {
+                    entities.retain(|(entity, _)| entity.nif == nif);
+                    if entities.is_empty() {
+                        continue;
+                    }
+                }
+            }
+            history.push(HistoricoAviso {
+                correspondencia,
+                aviso: e.call.resumo.clone(),
+                total_entidades,
+                entidades: entities.into_iter().map(|p| p.0).collect(),
+            });
+        }
+        Ok(history)
     }
 
     /// Consulta local do Plano Anual de Avisos. Sem filtro de data, apresenta
@@ -261,6 +296,29 @@ impl Database {
         desde: Option<&str>,
         limit: usize,
     ) -> Result<PlanoAvisos> {
+        self.avisos_previstos_com_beneficiarios(text, desde, limit, BeneficiariosPlano::Exemplos)
+    }
+
+    /// Com um NIF, filtra as previsões pelo histórico completo antes de aplicar
+    /// o limite. Participar numa edição anterior não implica elegibilidade.
+    pub fn avisos_previstos_com_beneficiarios(
+        &self,
+        text: Option<&str>,
+        desde: Option<&str>,
+        limit: usize,
+        beneficiarios: BeneficiariosPlano<'_>,
+    ) -> Result<PlanoAvisos> {
+        let normalized;
+        let beneficiarios = if let BeneficiariosPlano::Nif(raw) = beneficiarios {
+            let NifParseOutcome::Accepted { nif, .. } = parse_collective_nif(raw) else {
+                return Err(NifrsError::InvalidOrFilteredNif("beneficiário".into()));
+            };
+            normalized = nif;
+            BeneficiariosPlano::Nif(&normalized)
+        } else {
+            beneficiarios
+        };
+        let by_nif = matches!(beneficiarios, BeneficiariosPlano::Nif(_));
         let terms = termos_pesquisa(text.filter(|s| !s.trim().is_empty()))?;
         if let Some(s) = desde
             && !s.parse::<NaiveDate>().is_ok_and(|d| d.to_string() == s)
@@ -304,19 +362,25 @@ impl Database {
         })?;
         let mut total = 0;
         let mut avisos = Vec::new();
+        let mut edicoes = None;
         for row in rows {
-            let item = row?;
-            if item.corresponde(&terms) {
-                total += 1;
-                if avisos.len() < limit {
-                    avisos.push(item);
+            let mut item = row?;
+            if !item.corresponde(&terms) {
+                continue;
+            }
+            if by_nif || avisos.len() < limit {
+                let editions = match &edicoes {
+                    Some(all) => all,
+                    None => edicoes.insert(self.edicoes_plano()?),
+                };
+                item.historico = self.historico_plano(&item, editions, beneficiarios)?;
+                if by_nif && item.historico.is_empty() {
+                    continue;
                 }
             }
-        }
-        if !avisos.is_empty() {
-            let edicoes = self.edicoes_plano()?;
-            for item in &mut avisos {
-                item.historico = self.historico_plano(item, &edicoes)?;
+            total += 1;
+            if avisos.len() < limit {
+                avisos.push(item);
             }
         }
         Ok(PlanoAvisos {

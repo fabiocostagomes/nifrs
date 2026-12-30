@@ -168,6 +168,7 @@ pub(super) enum CacheKey {
     PlannedFundingCalls {
         text: Option<String>,
         desde: Option<String>,
+        beneficiario: Option<String>,
         limit: usize,
     },
     FundingCall {

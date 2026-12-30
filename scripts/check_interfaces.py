@@ -68,6 +68,7 @@ def check_errors(command, base, opener):
             ("/api/v1/funding-calls?q=---", 400), ("/api/v1/funding-calls/xpto", 400),
             ("/api/v1/funding-calls/planned?q=---", 400),
             ("/api/v1/funding-calls/planned?desde=2026-02-29", 400),
+            ("/api/v1/funding-calls/planned?beneficiario=abc", 400),
             ("/api/v1/funding-calls/XPTO-2000-1", 404),
             *[(entity + MISSING + suffix, 404) for suffix in ("", "/analytics", "/indicators", "/market", "/report")]]:
         try:
@@ -250,6 +251,27 @@ def check_plan(command, get, sources):
         assert call["total_operacoes"] == full["total_operacoes"]
         assert call["fundo_mediano"] == (full["fundo_por_operacao"] or {}).get("mediana")
         assert history["entidades"] == full["entidades"]
+    # O quarto beneficiário já não aparece nos exemplos. Uma consulta anterior
+    # na mesma rota não pode contaminar a cache dos outros NIFs.
+    full = json.loads(subprocess.check_output([*command, "aviso", "--previstos",
+                                              "--todos-beneficiarios", "--limit", "200", "--json"]))
+    exact = [h for p in full["avisos"] for h in p["historico"]
+             if h["correspondencia"] == "mesma_designacao"]
+    assert all(len(h["entidades"]) == h["total_entidades"] for h in exact)
+    if any(h["total_entidades"] > 3 for h in exact):
+        chosen = next(h for h in exact if h["total_entidades"] > 3)["entidades"][3]["nif"]
+        for nif in (chosen, MISSING, chosen):
+            params = {"beneficiario": nif, "limit": 200}
+            match = get(route + "?" + urllib.parse.urlencode(params))
+            assert match == json.loads(subprocess.check_output(
+                [*command, "aviso", "--previstos", "--beneficiario", nif, "--limit", "200", "--json"]))
+            assert [match] == call_tools(command, [("planned_funding_calls", params)])
+            assert bool(match["total"]) == (nif == chosen)
+            for entry in match["avisos"]:
+                assert entry["historico"]
+                for h in entry["historico"]:
+                    assert h["correspondencia"] == "mesma_designacao"
+                    assert [e["nif"] for e in h["entidades"]] == [nif]
     print("OK · Plano Anual de Avisos na CLI, na API e no MCP")
 
 

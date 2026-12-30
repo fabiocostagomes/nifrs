@@ -1,7 +1,7 @@
 use crate::format;
 use nifrs_core::query::{
-    Database, FonteAviso, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter,
-    normalizar_aviso,
+    BeneficiariosPlano, Database, FonteAviso, RankingFilter, RankingSource, SearchFilter,
+    SearchSourceFilter, normalizar_aviso,
 };
 use nifrs_core::report::{ReportFormat, render_database_report};
 use std::fs;
@@ -362,16 +362,17 @@ pub(super) fn cmd_aviso(
     text: Option<&str>,
     previstos: bool,
     desde: Option<&str>,
+    beneficiarios: BeneficiariosPlano<'_>,
     limit: usize,
     as_json: bool,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(path)?;
     if previstos {
-        let plan = db.avisos_previstos(text, desde, limit)?;
+        let plan = db.avisos_previstos_com_beneficiarios(text, desde, limit, beneficiarios)?;
         if as_json {
             println!("{}", serde_json::to_string_pretty(&plan)?);
         } else {
-            format::print_plano(&plan);
+            format::print_plano(&plan, beneficiarios);
         }
         return Ok(());
     }

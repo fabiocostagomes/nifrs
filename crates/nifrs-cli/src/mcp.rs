@@ -354,6 +354,10 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                                     "type": "string",
                                     "description": "Data de início prevista mínima, inclusive (AAAA-MM-DD)."
                                 },
+                                "beneficiario": {
+                                    "type": "string",
+                                    "description": "NIF coletivo. Mostra apenas participações desse NIF em edições com a mesma designação e os mesmos programas. Os totais referem-se à edição. Não determina elegibilidade."
+                                },
                                 "limit": {
                                     "type": "integer",
                                     "description": "Número máximo de previsões a devolver (máximo 200).",
@@ -628,9 +632,15 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
         "planned_funding_calls" => {
             let text = optional_str(args, "aviso")?.filter(|t| !t.trim().is_empty());
             let desde = optional_str(args, "desde")?;
+            let beneficiario = optional_str(args, "beneficiario")?;
             let limit = optional_u64(args, "limit")?.unwrap_or(10).clamp(1, 200) as usize;
             let plan = db
-                .avisos_previstos(text.as_deref(), desde.as_deref(), limit)
+                .avisos_previstos_com_beneficiarios(
+                    text.as_deref(),
+                    desde.as_deref(),
+                    limit,
+                    beneficiario.as_deref().into(),
+                )
                 .map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())
         }
