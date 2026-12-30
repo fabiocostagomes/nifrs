@@ -20,10 +20,14 @@ import {
   Factory,
   Bell,
   HardDrive,
+  Search,
   ShieldCheck,
 } from 'lucide-react'
 import { Planner } from './plan'
 import { Operations } from './operations'
+import { QuickDialog } from './quick-dialog'
+import type { BaseHit } from './quick-find'
+import { BaseDetails } from './base-details'
 import { Approvals, Records } from './records'
 import { Entities, Comparison, Watching } from './entities'
 import { Home } from './overview'
@@ -246,6 +250,16 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
     home: { key: 0 },
   })
   const [detail, open] = useState<Destination>()
+  const [quick, showQuick] = useState(false)
+  const [directBase, showBase] = useState<BaseHit>()
+  const [history] = useState(() => {
+    let pending: ReturnType<typeof window.nifrs.history> | undefined
+    return () =>
+      (pending ??= window.nifrs.history().catch((e) => {
+        pending = undefined
+        throw e
+      }))
+  })
   const [selection, setSelection] = useState<Entity[]>([])
   const [temporary, setTemporary] = useState<Portfolio>()
   const [revision, update] = useState(0)
@@ -257,6 +271,7 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
   const plan = useQuery('plan', window.nifrs.plan)
   const visit: Visit = (section, seed) => {
     open(undefined)
+    showBase(undefined)
     setPage(section)
     setVisited((s) =>
       s[section] && seed === undefined
@@ -281,6 +296,10 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
       } else if (e.key.toLowerCase() === 'k') {
         e.preventDefault()
         document.querySelector<HTMLElement>('#theme-menu:popover-open')?.hidePopover()
+        if (e.shiftKey) {
+          if (!e.repeat) showQuick(true)
+          return
+        }
         const find = () =>
           document.querySelector<HTMLInputElement>('main:not([hidden]) input[data-search]')
         if (!find()) visit('entities', '')
@@ -337,7 +356,7 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
         )
       case 'approvals':
         return has(db, 'pt2030_operacoes') || has(db, 'prr_projetos') ? (
-          <Approvals open={open} />
+          <Approvals open={open} history={history} />
         ) : (
           missing('Sem aprovações do Portugal 2030 ou do PRR nesta base.')
         )
@@ -435,10 +454,33 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
             <HardDrive size={13} />
             Base local <span>{count(db.total_entities)} entidades</span>
             <button onClick={() => visit('data')}>{db.sources.length} fontes</button>
+            <button
+              type="button"
+              className="quick-trigger"
+              title="Pesquisa rápida · Ctrl+Shift+K"
+              aria-keyshortcuts="Control+Shift+K Meta+Shift+K"
+              aria-label="Pesquisa rápida"
+              onClick={() => showQuick(true)}
+            >
+              <Search size={13} />
+              <span>{/Mac/.test(navigator.platform) ? '⌘⇧K' : 'Ctrl+Shift+K'}</span>
+            </button>
             <ReminderStatus />
             <time>Base de {date(db.built_at)}</time>
             {theme}
           </footer>
+          {quick && (
+            <QuickDialog history={history} close={() => showQuick(false)} showBase={showBase} />
+          )}
+          {directBase && (
+            <BaseDetails
+              {...directBase}
+              close={() => showBase(undefined)}
+              jump={(target, id) =>
+                visit('contracts', (target === 'notice' ? 'notices:' : 'announcement:') + id)
+              }
+            />
+          )}
           {detail && <Records db={db} start={detail} onClose={() => open(undefined)} />}
         </div>
       </PrivateNotices>

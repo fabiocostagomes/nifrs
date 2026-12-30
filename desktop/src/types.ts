@@ -635,7 +635,7 @@ export type Bridge = Omit<
   linux: boolean
   palette(): Promise<Palette | null>
   months(year: string): Promise<Month[]>
-  contracts(filter: ContractFilter, origin?: 'agenda'): Promise<Contract[]>
+  contracts(filter: ContractFilter, origin?: 'agenda' | 'quick'): Promise<Contract[]>
   baseRecord(key: BaseKey): Promise<BaseRecord>
   saveParticipations(code: string, filter: string, expected: number): Promise<boolean>
   operations(filter: ProjectsFilter): Promise<ProjectResults>

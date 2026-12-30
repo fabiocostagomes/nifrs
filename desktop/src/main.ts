@@ -263,6 +263,7 @@ app.whenReady().then(() => {
   })
   handle('exportPortfolio', (rows) => save(portfolioCsv(rows), 'nifrs-avisos-por-entidade', 'csv'))
   handle('history', () => db.history())
+  handle('findOperation', (code) => db.findOperation(code))
   handle('operation', (code) => db.operation(code))
   handle('saveParticipations', async (code, q, expected) => {
     const current = db
@@ -392,7 +393,9 @@ app.whenReady().then(() => {
   }
   const search = latest(),
     totals = latest(),
-    agenda = latest()
+    agenda = latest(),
+    quickContracts = latest(),
+    quickNotices = latest()
   const projects = latest()
   const funding = latest()
   handle('bookFunding', async (query) => {
@@ -424,9 +427,13 @@ app.whenReady().then(() => {
     return result
   }
   handle('contractTotals', (filter) => contractQuery(totals, filter, true))
-  handle('contracts', (filter, origin) =>
-    contractQuery(origin === 'agenda' ? agenda : search, filter),
-  )
+  handle('contracts', (filter, origin) => {
+    // O mesmo ID pode existir nos contratos e nos anúncios. A pesquisa
+    // rápida consulta ambos sem cancelar a página que fica por baixo.
+    if (origin === 'quick')
+      return contractQuery(filter.mode === 'notices' ? quickNotices : quickContracts, filter)
+    return contractQuery(origin === 'agenda' ? agenda : search, filter)
+  })
   handle('palette', palette)
   handle('open', (page) => {
     if (page === 'plan') return shell.openExternal('https://portugal2030.pt/plano-anual-de-avisos/')

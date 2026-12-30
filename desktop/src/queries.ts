@@ -86,9 +86,13 @@ export function queries(binary: string, database?: string) {
     }
   }
   const run = (...args: string[]) => executeCommand(args)
-  async function read<T>(...args: string[]): Promise<T> {
+  async function optional<T>(...args: string[]): Promise<T | null> {
     const value = JSON.parse(await run('--json', ...args))
-    if (value?.found === false) throw new Error('Não há registo nesta edição da base.')
+    return value?.found === false ? null : value
+  }
+  async function read<T>(...args: string[]): Promise<T> {
+    const value = await optional<T>(...args)
+    if (value === null) throw new Error('Não há registo nesta edição da base.')
     return value
   }
   return {
@@ -105,6 +109,12 @@ export function queries(binary: string, database?: string) {
       if (list.total > list.avisos.length)
         throw new Error('A lista de aprovações excede o limite de leitura.')
       return list.avisos
+    },
+    async findOperation(code: string) {
+      const row = await optional<Operation>('operacao', '--', term(code))
+      if (!row) return null
+      const { codigo, designacao, fonte } = row
+      return { codigo, designacao, fonte }
     },
     operation(code: string) {
       return read<Operation>('operacao', '--', term(code))

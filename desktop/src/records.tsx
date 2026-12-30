@@ -21,8 +21,14 @@ import {
 import type { Destination, Navigate } from './shared'
 import type { Call, Status } from './types'
 
-export function Approvals({ open }: { open: Navigate }) {
-  const { value: list, error } = useQuery('history', window.nifrs.history)
+export function Approvals({
+  open,
+  history,
+}: {
+  open: Navigate
+  history: typeof window.nifrs.history
+}) {
+  const { value: list, error } = useQuery('history', history)
   const [query, search] = useState('')
   const [year, setYear] = useState('')
   const [source, pick] = useState('')

@@ -30,7 +30,7 @@ function period(seed: string): ContractFilter {
   return {
     mode,
     deadline: 'initial',
-    announcement: '',
+    announcement: origin === 'announcement' && /^\d+$/.test(first) ? first : '',
     cpv: '',
     text: direct ? '#' + first : '',
     book: group?.book,

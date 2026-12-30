@@ -30,6 +30,7 @@ const api: Bridge = {
     return () => ipcRenderer.off('reminders', onEvent)
   },
   history: () => ipcRenderer.invoke('history'),
+  findOperation: (code) => ipcRenderer.invoke('findOperation', code),
   operation: (code) => ipcRenderer.invoke('operation', code),
   saveParticipations: (code, filter, expected) =>
     ipcRenderer.invoke('saveParticipations', code, filter, expected),

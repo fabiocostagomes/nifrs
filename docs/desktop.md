@@ -11,6 +11,17 @@ Em Linux, abre o atalho **nifrs** se estiver instalado. Para usar o pacote já c
 - A barra lateral recolhe com as duas setas junto ao logótipo. Ao alternar entre áreas, manténs os filtros da sessão. Uma ligação para uma consulta específica substitui os filtros dessa área.
 - Em **Fontes e dados**, pesquisa uma fonte ou organismo. O filtro **Com aviso** mostra as fontes assinaladas pelo diagnóstico. Abre o nome para distinguir a data de edição da data de incorporação e confirmar as exclusões por privacidade e as linhas sem correspondência. **Verificar base** executa o diagnóstico local. **Escolher base** valida outro ficheiro e **Reler base** volta a carregar a edição em uso.
 
+### Pesquisa rápida
+
+Usa **Ctrl+Shift+K** (**⌘⇧K** no macOS) ou a lupa da barra inferior a partir de qualquer secção. Fecha primeiro uma ficha ou um editor aberto. O atalho **Ctrl+K** mantém a pesquisa da vista atual.
+
+- Para consultar uma entidade, escreve o nome ou cola um NIF coletivo, por exemplo `PT 502 286 296`. A validação do NIF é a mesma da consulta em lote. O nome pode estar associado a mais de um NIF. Confirma o identificador antes de abrir. Quando há mais de cinco resultados, **Ver mais em Entidades** aplica aí a nova pesquisa.
+- Para encontrar uma previsão indica o número do plano, por exemplo `8614`. Para um aviso com aprovações usa `MPr-2024-5`. A pesquisa também reconhece palavras das duas designações.
+- Para abrir uma operação, cola o código completo com a grafia publicada, como `01/C15-i05/2021.P25`. Para um contrato ou anúncio, escreve o identificador do Portal BASE com `#`, por exemplo `#10657232` ou `#365197`.
+- Usa as setas para selecionar e **Enter** para abrir. **Esc** regressa à secção de origem com os filtros que tinhas. Seguir uma ligação explícita para outra secção aplica aí os filtros da ligação.
+
+A pesquisa mostra até cinco resultados por categoria, sem histórico de consultas. Pesquisa os dados públicos locais. As notas, lembretes e carteiras privadas ficam fora da pesquisa.
+
 ## Entidades, comparação e acompanhamento
 
 1. Pesquisa `508085888` e abre a ficha. Em **Resumo**, seleciona a CAE para consultar o setor. **Fundos** reúne PRR, Portugal 2030, Portugal 2020, MAR 2020 e fundos de gestão direta da UE. Nos projetos com código de aviso, segue a ligação até às aprovações. Usa **Voltar** ou **Esc** para recuperar a ficha anterior.
