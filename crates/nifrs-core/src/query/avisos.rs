@@ -147,6 +147,9 @@ pub struct Aviso {
     pub total_operacoes: u64,
     /// Operações sem nenhum beneficiário identificado como entidade.
     pub operacoes_sem_entidade: u64,
+    /// Operações sem divisão CAE conhecida. No PRR basta uma atividade
+    /// identificada entre os beneficiários finais do projeto.
+    pub operacoes_sem_atividade: u64,
     /// Beneficiários com NIF. No PRR contam apenas os beneficiários finais.
     pub total_entidades: u64,
     /// Entidades que também constam do Portugal 2020 ou do MAR 2020.
@@ -406,6 +409,7 @@ struct Operacoes {
     custo: Option<f64>,
     executado: Option<f64>,
     sem_entidade: u64,
+    sem_atividade: u64,
     programas: HashMap<String, u64>,
     atividades: HashMap<String, u64>,
     estados: HashMap<String, u64>,
@@ -573,10 +577,18 @@ impl Database {
             out.notas.extend(r.get::<_, Option<f64>>(1)?);
             cost += r.get::<_, f64>(2)?;
             executed += r.get::<_, f64>(3)?;
-            let division: String = r.get::<_, String>(5)?.chars().take(2).collect();
+            let cae = r.get::<_, String>(5)?;
+            let division = cae
+                .trim()
+                .get(..2)
+                .filter(|s| *s != "00" && s.bytes().all(|b| b.is_ascii_digit()));
+            if let Some(division) = division {
+                *out.atividades.entry(division.to_owned()).or_insert(0) += 1;
+            } else {
+                out.sem_atividade += 1;
+            }
             for (counts, value) in [
                 (&mut out.programas, r.get::<_, String>(4)?),
-                (&mut out.atividades, division),
                 (&mut out.estados, r.get::<_, String>(6)?),
             ] {
                 if !value.is_empty() {
@@ -612,19 +624,26 @@ impl Database {
                 ON e.cd_projeto=p.cd_projeto AND +e.papel_entidade='Beneficiário Final'",
         )?;
         let mut rows = stmt.query([codigos])?;
-        let (mut identified, mut seen) = (HashSet::<String>::new(), HashSet::new());
+        // A soma das divisões pode exceder o número de projetos. Registar a
+        // cobertura uma única vez para cada projeto com beneficiário final.
+        let mut identified = HashMap::new();
+        let mut seen = HashSet::new();
         while let Some(r) = rows.next()? {
             let project: String = r.get(0)?;
+            let classified = identified.entry(project.clone()).or_insert(false);
             // A fonte omite o zero inicial, como em 2100 em vez de 02100.
-            if let Some(cae) = normalize_cae5(&r.get::<_, String>(1)?) {
+            if let Some(cae) =
+                normalize_cae5(&r.get::<_, String>(1)?).filter(|s| !s.starts_with("00"))
+            {
+                *classified = true;
                 let division = cae[..2].to_owned();
-                if seen.insert((project.clone(), division.clone())) {
+                if seen.insert((project, division.clone())) {
                     *out.atividades.entry(division).or_insert(0) += 1;
                 }
             }
-            identified.insert(project);
         }
         out.sem_entidade = total - identified.len() as u64;
+        out.sem_atividade = total - identified.values().filter(|&&v| v).count() as u64;
         out.programas
             .insert("Plano de Recuperação e Resiliência".into(), total);
         Ok(out)
@@ -687,6 +706,7 @@ impl Database {
                 .collect(),
             total_operacoes: summary.total_operacoes,
             operacoes_sem_entidade: operations.sem_entidade,
+            operacoes_sem_atividade: operations.sem_atividade,
             total_entidades: entities.len() as u64,
             entidades_pt2020: entities.iter().filter(|(_, before)| *before).count() as u64,
             custo_elegivel_aprovado: operations.custo,

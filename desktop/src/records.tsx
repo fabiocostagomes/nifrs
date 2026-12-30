@@ -197,6 +197,68 @@ function Beneficiaries({ call: c, open, db }: { call: Call; open: Navigate; db: 
   )
 }
 
+function CallActivities({ call: c }: { call: Call }) {
+  const { visit } = useDesk()
+  const missing = c.operacoes_sem_atividade
+  const prr = c.fonte === 'prr'
+  if (!c.atividades.length && missing === undefined) return null
+  function link(activity: string, name: string, n: number) {
+    return (
+      <button
+        className="link"
+        aria-label={'Ver operações ' + name}
+        onClick={() => visit('operations', callOperations(c, '', activity))}
+      >
+        {count(n)} <ChevronRight size={13} />
+      </button>
+    )
+  }
+  return (
+    <>
+      <h3>{prr ? 'Atividade dos beneficiários finais' : 'Atividade das operações'}</h3>
+      {missing !== undefined && (
+        <p className="subtle">
+          Com atividade identificada em {count(c.total_operacoes - missing)} de{' '}
+          {count(c.total_operacoes)} operações.
+          {prr &&
+            c.atividades.length > 1 &&
+            ' Um projeto pode ter beneficiários finais de várias atividades.'}
+        </p>
+      )}
+      <table className="activity-counts" aria-label="Operações por atividade">
+        <thead>
+          <tr>
+            <th>CAE</th>
+            <th>Atividade</th>
+            <th className="num">Operações</th>
+            <th className="num">% do total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {c.atividades.map((a) => (
+            <tr key={a.cae_divisao}>
+              <td>{a.cae_divisao}</td>
+              <td>{a.designacao}</td>
+              <td className="num">{link(a.cae_divisao, 'da CAE ' + a.cae_divisao, a.operacoes)}</td>
+              <td className="num">{count(a.operacoes_pct)} %</td>
+            </tr>
+          ))}
+          {!!missing && (
+            <tr>
+              <td>—</td>
+              <td>Sem atividade identificada</td>
+              <td className="num">{link('missing', 'sem atividade identificada', missing)}</td>
+              <td className="num">
+                {count(Math.round((1000 * missing) / c.total_operacoes) / 10)} %
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </>
+  )
+}
+
 function Portrait({ id, open, db }: { id: string; open: Navigate; db: Status }) {
   const { visit } = useDesk()
   const { value: c, error } = useQuery(id, () => window.nifrs.call(id))
@@ -232,19 +294,31 @@ function Portrait({ id, open, db }: { id: string; open: Navigate; db: Status }) 
         {amounts && (
           <p>
             Metade central dos apoios entre {money(amounts.q1)} e {money(amounts.q3)}.
+            {amounts.operacoes < c.total_operacoes &&
+              ' Com valor em ' +
+                count(amounts.operacoes) +
+                ' de ' +
+                count(c.total_operacoes) +
+                ' operações.'}
           </p>
         )}
-        <p>
-          Custo elegível de {money(c.custo_elegivel_aprovado)} · Fundo executado de{' '}
-          {money(c.fundo_executado)}
-        </p>
-        {c.nota && <p>Nota mediana das aprovadas · {c.nota.mediana.toLocaleString('pt-PT')}</p>}
-        <p>{c.estados.map((s) => s.estado + ' (' + s.operacoes + ')').join(' · ')}</p>
-        {c.atividades.map((a) => (
-          <p key={a.cae_divisao}>
-            {a.cae_divisao} · {a.designacao} ({count(a.operacoes)})
+        {c.fonte === 'pt2030' && (
+          <p>
+            Custo elegível de {money(c.custo_elegivel_aprovado)} · Fundo executado de{' '}
+            {money(c.fundo_executado)}
           </p>
-        ))}
+        )}
+        {c.nota && (
+          <p>
+            Nota mediana das aprovadas · {count(c.nota.mediana)}
+            {c.nota.operacoes < c.total_operacoes &&
+              ' · ' + count(c.nota.operacoes) + ' de ' + count(c.total_operacoes) + ' com nota'}
+          </p>
+        )}
+        {!!c.estados.length && (
+          <p>{c.estados.map((s) => s.estado + ' (' + count(s.operacoes) + ')').join(' · ')}</p>
+        )}
+        <CallActivities call={c} />
       </details>
       <Beneficiaries call={c} db={db} open={open} />
     </>

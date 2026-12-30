@@ -44,6 +44,7 @@ type Beneficiary = {
   fundo_aprovado: number
 }
 type Distribution = {
+  operacoes: number
   minimo: number
   maximo: number
   q1: number
@@ -57,6 +58,7 @@ export type Call = Omit<Summary, 'fundo_mediano'> & {
   total_entidades: number
   entidades_pt2020: number
   operacoes_sem_entidade: number
+  operacoes_sem_atividade?: number
   fundo_por_operacao: Distribution | null
   cofinanciamento_pct: number | null
   custo_elegivel_aprovado: number | null
@@ -66,7 +68,12 @@ export type Call = Omit<Summary, 'fundo_mediano'> & {
   entidades: Beneficiary[]
   avisos_relacionados: { aviso: Summary; entidades_comuns: number }[]
   estados: { estado: string; operacoes: number }[]
-  atividades: { cae_divisao: string; designacao: string; operacoes: number }[]
+  atividades: {
+    cae_divisao: string
+    designacao: string
+    operacoes: number
+    operacoes_pct: number
+  }[]
 }
 export type Edition = {
   aviso: Summary
@@ -112,6 +119,7 @@ export type ProjectsFilter = {
   program: string
   status: string
   calls: string[]
+  activity?: string
   page: number
 }
 export type ProjectRow = {

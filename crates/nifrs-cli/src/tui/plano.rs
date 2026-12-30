@@ -460,6 +460,13 @@ impl Portrait {
                 .yellow(),
             );
         }
+        if c.operacoes_sem_atividade > 0 {
+            lines.push(Line::from(format!(
+                "Com atividade identificada  {} de {} operações",
+                c.total_operacoes - c.operacoes_sem_atividade,
+                c.total_operacoes
+            )));
+        }
         if has_pt2020 {
             lines.push(Line::from(format!(
                 "Também no Portugal 2020 ou MAR 2020  {}",

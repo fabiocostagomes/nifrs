@@ -35,6 +35,7 @@ A pesquisa mostra até 100 entidades por consulta. Refina os resultados por font
 2. Sem NIF, cada linha representa uma operação e mostra os respetivos valores globais. Indica um NIF coletivo para ver apenas as suas participações. Também podes abrir esta lista na ficha em **Fundos**. No PRR, confirma o papel selecionado. Cada consulta soma as parcelas do mesmo papel numa só linha por projeto. Para comparar papéis, muda de opção e mantém os montantes separados.
 3. Em **Aprovações**, abre `MPr-2024-5` e seleciona o número de operações. Na edição de 15 de dezembro de 2026 aparecem 21 operações com um total aprovado de 32 088 229,71 €. Indica `502286296` para restringir o resultado à NERLEI. Também podes selecionar o número de operações diretamente na linha desse beneficiário no aviso.
 4. A tabela mostra 100 linhas por página. A contagem e o total abrangem toda a seleção. Quando há montantes em falta, a aplicação diz quantas operações têm valor. **Exportar CSV** inclui a seleção completa e identifica o âmbito dos montantes na segunda coluna. Nas consultas por entidade inclui o NIF. Podes cancelar sem perder o ficheiro que já existia no destino.
+5. No aviso, expande **Distribuição, execução e atividades**. Seleciona o número ao lado de uma divisão da CAE ou de **Sem atividade identificada** para ver os projetos correspondentes. O filtro aplica-se ao projeto. No PRR considera as atividades de todos os beneficiários finais, mesmo que indiques um único NIF para consultar a sua participação.
 
 ### Ficha de operação
 

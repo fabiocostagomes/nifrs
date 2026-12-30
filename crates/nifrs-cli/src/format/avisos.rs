@@ -327,13 +327,23 @@ pub fn print_aviso(report: &Aviso) {
         }
     }
 
-    if !report.atividades.is_empty() {
+    if report.operacoes_sem_atividade > 0 || !report.atividades.is_empty() {
         let title = if prr {
             "Operações por atividade da entidade (CAE)"
         } else {
             "Atividade das operações (CAE)"
         };
         println!("\n{}", pal.bold(title));
+        if report.operacoes_sem_atividade > 0 {
+            println!(
+                "Com atividade identificada  {} de {} operações",
+                fmt_int(report.total_operacoes - report.operacoes_sem_atividade),
+                fmt_int(report.total_operacoes)
+            );
+        }
+        if prr && report.atividades.len() > 1 {
+            println!("Um projeto pode ter beneficiários finais de várias atividades.");
+        }
         for a in report.atividades.iter().take(5) {
             println!(
                 "{} {:>6} {:>7}  {}",

@@ -53,6 +53,16 @@ article .funding-links {
 .stats .project-count {
   font-size: inherit;
 }
+.breakdown .activity-counts :is(td, th) {
+  font-size: 12px;
+  padding: 8px;
+}
+.breakdown .activity-counts th {
+  position: static;
+}
+.activity-counts td:nth-child(2) {
+  width: 65%;
+}
 .toolbar.projects-toolbar {
   flex-wrap: wrap;
   padding-block: 9px;

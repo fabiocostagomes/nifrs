@@ -449,6 +449,12 @@
             ],
             "description": "Notas das candidaturas aprovadas, na escala de cada aviso. Nem todos as publicam."
           },
+          "operacoes_sem_atividade": {
+            "description": "Operações sem divisão CAE conhecida. No PRR basta uma atividade\nidentificada entre os beneficiários finais do projeto.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "operacoes_sem_entidade": {
             "description": "Operações sem nenhum beneficiário identificado como entidade.",
             "format": "uint64",
@@ -490,6 +496,7 @@
           "programas",
           "total_operacoes",
           "operacoes_sem_entidade",
+          "operacoes_sem_atividade",
           "total_entidades",
           "entidades_pt2020",
           "custo_elegivel_aprovado",

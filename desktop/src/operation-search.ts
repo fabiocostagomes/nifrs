@@ -41,6 +41,10 @@ function validate(f: ProjectsFilter) {
     f.calls.length > 100 ||
     f.calls.some((s) => typeof s !== 'string' || !s.trim() || s.length > 160) ||
     (f.calls.length && f.source === 'earlier') ||
+    (f.activity !== undefined &&
+      (!f.calls.length ||
+        typeof f.activity !== 'string' ||
+        !/^(?:missing|0[1-9]|[1-9][0-9])$/.test(f.activity))) ||
     [f.nif, f.role, f.text, f.program, f.status].some(
       (s) => typeof s !== 'string' || s.length > 300 || s.includes('\0'),
     )
@@ -219,6 +223,30 @@ export function operationSearch(
     if (f.status) {
       where.push(field('estado') + '=?')
       params.push(f.status)
+    }
+    if (f.activity) {
+      // Reproduzir a contagem do retrato. Um projeto do PRR com vários
+      // beneficiários pode pertencer a mais de uma divisão, mas só uma vez a cada.
+      const missing = f.activity === 'missing'
+      const compare = missing ? ' IS NOT NULL' : '=?'
+      if (prr && !people) throw new Error('Esta edição não identifica os participantes.')
+      db.function('divisao', { deterministic: true, directOnly: true }, (raw) => {
+        let value = String(raw ?? '').trim()
+        if (prr) {
+          const digits = value.replace(/[^0-9]/g, '')
+          if (digits.length !== 4 && digits.length !== 5) return null
+          value = digits.padStart(5, '0')
+        }
+        return /^(?:0[1-9]|[1-9][0-9])/.test(value) ? value.slice(0, 2) : null
+      })
+      if (prr) {
+        where.push(`${missing ? 'NOT ' : ''}EXISTS (SELECT 1 FROM prr_entidades c
+           WHERE c.cd_projeto=o.cd_projeto AND +c.papel_entidade='Beneficiário Final'
+           AND divisao(c.cae)${compare})`)
+      } else {
+        where.push(`divisao(${field('cae_codigo')})${missing ? ' IS NULL' : compare}`)
+      }
+      if (!missing) params.push(f.activity)
     }
     // A tabela de participantes contém os NIFs coletivos aceites na importação.
     // Um mero intermediário no PRR nunca autoriza pesquisar ou mostrar o título.

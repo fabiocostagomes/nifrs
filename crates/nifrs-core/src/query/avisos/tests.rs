@@ -408,6 +408,49 @@ fn projeto(c: &Connection, id: &str, valor: f64, nota: Option<f64>, finais: &[(&
 }
 
 #[test]
+fn activity_coverage_is_counted_once_per_project_without_using_the_intermediary() {
+    let c = base();
+    projeto(
+        &c,
+        "02/C05-i14/2026.P1",
+        10.,
+        None,
+        &[(A, 4., "2100"), (B, 6., "10110")],
+    );
+    projeto(
+        &c,
+        "02/C05-i14/2026.P2",
+        10.,
+        None,
+        &[(A, 4., "0"), (B, 6., "00000")],
+    );
+    projeto(&c, "02/C05-i14/2026.P3", 10., None, &[]);
+    let pt = ("MPr-2024-2", "Atividade");
+    operacao(&c, "1", pt, 5., None, "25120", &[]);
+    operacao(&c, "2", pt, 5., None, "0", &[(A, 5.)]);
+    operacao(&c, "3", pt, 5., None, "", &[]);
+    let db = open(c);
+    let prr = db.aviso("02/C05-i14/2026", 1).unwrap().unwrap();
+    assert_eq!(
+        (prr.operacoes_sem_entidade, prr.operacoes_sem_atividade),
+        (1, 2)
+    );
+    let divisions: Vec<_> = prr
+        .atividades
+        .iter()
+        .map(|a| (a.cae_divisao.as_str(), a.operacoes))
+        .collect();
+    assert_eq!(divisions, [("02", 1), ("10", 1)]);
+    let pt = db.aviso(pt.0, 1).unwrap().unwrap();
+    assert_eq!(
+        (pt.operacoes_sem_entidade, pt.operacoes_sem_atividade),
+        (2, 2)
+    );
+    assert_eq!(pt.atividades.len(), 1);
+    assert_eq!(pt.atividades[0].cae_divisao, "25");
+}
+
+#[test]
 fn prr_projects_are_grouped_by_the_call_in_their_code() {
     let c = base();
     let call = "01/C05-i14.01/2025";

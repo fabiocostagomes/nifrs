@@ -137,6 +137,9 @@ function callView(c, back) {
           ? "Uma operação não tem entidade identificada na fonte. Conta para os totais, mas fica fora da lista."
           : `${intNum(c.operacoes_sem_entidade)} operações não têm entidade identificada na fonte. Contam para os totais, mas ficam fora da lista.`}</p>`;
   }
+  if (c.operacoes_sem_atividade > 0) {
+    out += `<p class="note">Com atividade identificada em ${intNum(c.total_operacoes - c.operacoes_sem_atividade)} de ${intNum(c.total_operacoes)} operações.</p>`;
+  }
   if (c.atividades.length) {
     const rows = c.atividades.slice(0, top);
     out += `<h3>${prr ? "Operações por atividade da entidade (CAE)" : "Atividade das operações (CAE)"}</h3>` + table(
@@ -145,6 +148,7 @@ function callView(c, back) {
         barCell(percent(a.operacoes_pct), a.operacoes_pct, rows[0].operacoes_pct)]),
       [2, 3], { nowrap: [0], wrap: [1], cardFull: [1] }
     );
+    if (prr && c.atividades.length > 1) out += '<p class="note">Um projeto pode ter beneficiários finais de várias atividades.</p>';
     if (c.atividades.length > top) out += `<p class="note">E mais ${plural(c.atividades.length - top, "atividade", "atividades")}.</p>`;
   }
   if (c.entidades.length) {

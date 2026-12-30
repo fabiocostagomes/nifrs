@@ -175,3 +175,34 @@ test('Bases parciais ocultam o título sem participantes e não permitem pesquis
   assert.equal(query({ text: '2026' }).count, 1)
   assert.throws(() => query({ nif: a }), /não identifica/)
 })
+
+test('O filtro por atividade usa o projeto, ignora intermediários e inclui cada operação uma única vez', (t) => {
+  const { query } = setup(
+    t,
+    pt2030 +
+      `
+   ALTER TABLE pt2030_operacoes ADD COLUMN cae_codigo TEXT;
+   UPDATE pt2030_operacoes SET cae_codigo='02500' WHERE codigo_operacao='OP-2';
+   CREATE TABLE prr_projetos(cd_projeto TEXT PRIMARY KEY,ds_projeto TEXT,valor_aprovado REAL,cd_investimento TEXT);
+   CREATE TABLE prr_entidades(cd_projeto TEXT,nif TEXT,papel_entidade TEXT,valor_contratado REAL,valor_pago REAL,cae TEXT);
+   INSERT INTO prr_projetos VALUES ('01/C02-i05/2024.P1','A',300,'C02-i05'),
+     ('01/C02-i05/2024.P2','B',900,'C02-i05'), ('01/C02-i05/2024.P3','C',1200,'C02-i05');
+   INSERT INTO prr_entidades VALUES ('01/C02-i05/2024.P1','500100144','Beneficiário Final',20,5,'2100'),
+     ('01/C02-i05/2024.P1','500100144','Beneficiário Final',25,5,'02500'),
+     ('01/C02-i05/2024.P1','500391670','Beneficiário Final',50,5,'10110'),
+     ('01/C02-i05/2024.P2','500100144','Beneficiário Final',300,50,'0'),
+     ('01/C02-i05/2024.P3','500391670','Beneficiário Intermediário',1200,5,'02500');
+  `,
+  )
+  const f = { calls: ['PACS-2025-04', 'PACS-2025-4'] }
+  assert.equal(query({ ...f, activity: '02' }).total, 100)
+  assert.equal(query({ ...f, activity: 'missing' }).count, 2)
+  const g = { source: 'prr', calls: ['01/C02-i05/2024'] }
+  assert.equal(query({ ...g, activity: '02' }).total, 300)
+  assert.equal(query({ ...g, activity: '10', nif: a }).total, 45)
+  assert.equal(query({ ...g, activity: 'missing' }).total, 2100)
+  assert.equal(query({ ...g, activity: 'missing', nif: a }).total, 300)
+  for (const activity of ['00', '2', '22.6', 'cae', true])
+    assert.throws(() => query({ ...g, activity }), /inválido/)
+  assert.throws(() => query({ activity: '01' }), /inválido/)
+})

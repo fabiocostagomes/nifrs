@@ -13,13 +13,17 @@ const names: Record<ProjectSource, string> = {
 }
 export const entityOperations = (source: ProjectSource, nif: string, role = '') =>
   JSON.stringify({ source, nif, role })
-export const callOperations = (call: Call, nif = '') =>
+export const callOperations = (call: Call, nif = '', activity?: string) =>
   JSON.stringify({
     source: call.fonte,
     calls: call.codigos_origem ?? [call.codigo],
+    activity,
     nif,
     role: call.fonte === 'prr' && nif ? 'Beneficiário Final' : '',
   })
+
+const activityName = (code?: string) =>
+  code === 'missing' ? 'Sem atividade identificada' : code ? 'CAE ' + code : ''
 
 function initialFilter(source: ProjectSource): ProjectsFilter {
   return { source, program: '', role: '', nif: '', status: '', calls: [], text: '', page: 0 }
@@ -84,7 +88,15 @@ function SaveProjects({
           {result.count === 1 ? 'operação' : 'operações'}
         </h2>
         <p className="caption-note">
-          {[result.nif, result.role, filter.calls[0], filter.program, filter.status, filter.text]
+          {[
+            result.nif,
+            result.role,
+            filter.calls[0],
+            activityName(filter.activity),
+            filter.program,
+            filter.status,
+            filter.text,
+          ]
             .filter(Boolean)
             .join(' · ')}
         </p>
@@ -233,11 +245,20 @@ export function Operations({ initial }: { initial?: string }) {
             <button
               className="icon"
               aria-label="Retirar filtro de aviso"
-              onClick={() => edit({ calls: [] })}
+              onClick={() => edit({ calls: [], activity: undefined })}
             >
               <X size={14} />
             </button>
           </div>
+        )}
+        {filter.activity && (
+          <button
+            className="link"
+            aria-label="Retirar filtro de atividade"
+            onClick={() => edit({ activity: undefined })}
+          >
+            {activityName(filter.activity)} <X size={14} />
+          </button>
         )}
       </div>
       {!result ? (
