@@ -1,14 +1,15 @@
 import { createContext, useContext } from 'react'
 import { Copy } from 'lucide-react'
 import { count } from './model'
-import type { Entity, Watch } from './types'
+import type { Entity, Plan, Watch } from './types'
+import type { Portfolio } from './portfolio'
 import { useEffect, useState } from 'react'
 import { AlertCircle, ArrowUpRight, LoaderCircle, Search, X } from 'lucide-react'
 import type { OfficialPage, Status } from './types'
 import type { Recurrence } from './recurrence'
 
 export type Destination =
-  | { type: 'call' | 'profile'; id: string }
+  | { type: 'call' | 'profile' | 'forecast'; id: string }
   | { type: 'recurring'; id: string; title: string; report: Recurrence }
 export type Navigate = (to: Destination) => void
 export type Remote<T> = { value?: T; error?: string }
@@ -142,6 +143,9 @@ export type Section =
 export type Visit = (page: Section, seed?: string) => void
 type Desk = {
   db: Status
+  plan: Remote<Plan>
+  temporary?: Portfolio
+  setTemporary: (list?: Portfolio) => void
   visit: Visit
   open: Navigate
   selection: Entity[]

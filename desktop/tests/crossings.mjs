@@ -1,0 +1,173 @@
+import { _electron } from 'playwright-core'
+import { constants, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import assert from 'node:assert/strict'
+import electron from 'electron'
+
+// Clonar também a base pública para nunca criar um .watch.sqlite no perfil real.
+assert.ok(process.env.NIFRS_DB)
+await mkdir('.local', { recursive: true })
+const work = await mkdtemp(resolve('.local/cruzamentos-'))
+const database = join(work, 'teste.sqlite')
+const faults = []
+const nif = '502286296'
+let app
+try {
+  await copyFile(process.env.NIFRS_DB, database, constants.COPYFILE_FICLONE)
+  const executable = process.argv[2]
+  app = await _electron.launch({
+    executablePath: executable ? resolve(executable) : electron,
+    args: [
+      ...(executable ? [] : ['.']),
+      '--disable-gpu',
+      '--ozone-platform=headless',
+      '--user-data-dir=' + work,
+      '--db=' + database,
+    ],
+  })
+  assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), work)
+  const w = await app.firstWindow()
+  w.setDefaultTimeout(15000)
+  w.on('pageerror', (e) => faults.push(e.message))
+  w.on('console', (e) => {
+    if (e.type() === 'error') faults.push(e.text())
+  })
+  await w.context().setOffline(true)
+  const size = async (width, height) =>
+    app.evaluate(
+      ({ BrowserWindow }, [x, y]) => BrowserWindow.getAllWindows()[0].setSize(x, y),
+      [width, height],
+    )
+  await size(1246, 754)
+  const shot = async (label) => {
+    await w.evaluate(() => document.fonts.ready)
+    if (process.env.NIFRS_SHOTS)
+      await w.screenshot({ path: join(process.env.NIFRS_SHOTS, label + '.png') })
+    const overflow = await w.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          'main:not([hidden]), .toolbar, .top, .match-content, .record-dialog article, .tabs, .paste-list, .crossings, .crossings td, .inspector',
+        ),
+      ]
+        .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.className),
+    )
+    assert.deepEqual(overflow, [], label)
+  }
+  const main = w.locator('main:visible')
+  const dialog = w.locator('.record-dialog[open]')
+  const detail = dialog.locator('article:visible')
+  const table = main.locator('.crossings')
+  const button = (name, root = main) => root.getByRole('button', { name, exact: true })
+  const nav = (name) => button(name, w.locator('nav')).click()
+  const paste = w.locator('.paste-list[open]')
+  const search = main.locator('input[data-search]')
+  await nav('Acompanhar')
+  await button('Cruzamentos').click()
+  await button('Colar NIFs').click()
+  await paste
+    .locator('textarea')
+    .fill('NIF\nPT 502 286 296\n500330212\n508085888\n502286296\n599999993\n215123140\nabc')
+  await button('Cruzar lista', paste).click()
+  await table.waitFor()
+  assert.equal(await table.locator('tbody').count(), 3)
+  assert.equal(await table.locator('tbody tr').count(), 4)
+  assert.deepEqual(await w.evaluate(() => window.nifrs.watchList()), [])
+  const summary = await main.locator('.list-info').innerText()
+  for (const field of [
+    'Repetidos',
+    'Inválidos',
+    'Sem registo na base',
+    'Excluídos por privacidade',
+  ])
+    assert.ok(summary.includes(field + ' 1'))
+  assert.ok(!(await w.locator('body').innerText()).includes('215123140'))
+  await shot('portfolio')
+  await size(1020, 680)
+  await shot('portfolio-small')
+  await main.locator('.portfolio-missing summary').click()
+  await main.locator('.portfolio-missing').getByText('508085888').waitFor()
+  await main.getByLabel('Filtrar cruzamentos').selectOption('recurring')
+  assert.equal(await table.locator('tbody').count(), 1)
+  assert.equal(await table.locator('tbody tr').count(), 2)
+  await search.fill('PT 502 286 296')
+  assert.equal(await table.locator('tbody tr').count(), 1)
+  await button('Adicionar aos favoritos', table).click()
+  await button('Adicionar nota privada', table).click()
+  const editor = w.locator('.notice-editor[open]')
+  await editor.locator('textarea').fill('Nota confidencial da lista')
+  await button('Guardar', editor).click()
+  await editor.waitFor({ state: 'hidden' })
+  const csv = join(work, 'incentivos.csv')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, csv)
+  await button('Exportar CSV').click()
+  await main.getByText('CSV guardado com 2 participações.').waitFor()
+  const text = await readFile(csv, 'utf8')
+  assert.equal(text.trim().split('\r\n').length, 3)
+  for (const code of ['MPr-2024-5', 'MPr-2025-14', nif, '8614', '2026-09-14', '2026-12-15'])
+    assert.ok(text.includes(code))
+  for (const field of [
+    '500330212',
+    '508085888',
+    'Nota confidencial',
+    '215123140',
+    'MPr-2023',
+    '8541',
+  ])
+    assert.ok(!text.includes(field))
+  await button('NERLEI', table).click()
+  await button('Avisos', dialog).click()
+  await detail.locator('.crossings').waitFor()
+  assert.equal(await detail.locator('.crossings tbody').count(), 3)
+  await shot('profile-forecasts-small')
+  await size(1246, 754)
+  await shot('profile-forecasts')
+  await button('Adicionar à comparação · ' + nif, detail).click()
+  await button('Acompanhar', detail).click()
+  await button('A acompanhar', detail).waitFor()
+  await detail
+    .locator('.cross-title .record-link')
+    .filter({ hasText: 'Internacionalização' })
+    .click()
+  await detail.getByText('ID 8614').waitFor()
+  await button('Retirar dos favoritos', detail).waitFor()
+  await detail.locator('.recurring-link:enabled').waitFor()
+  await shot('linked-notice')
+  await button('Voltar', dialog).click()
+  await button('MPr-2024-5 · 1 operação', detail).click()
+  await detail.locator('tbody').first().waitFor()
+  await w.keyboard.press('Escape')
+  await detail.locator('.crossings').waitFor()
+  await button('Fechar', dialog).click()
+  assert.equal(await search.inputValue(), 'PT 502 286 296')
+  await main.getByLabel('Origem dos NIFs').selectOption('watched')
+  await table.waitFor()
+  assert.equal(await table.locator('tbody').count(), 3)
+  await nav('Comparar')
+  await button('Cruzar avisos').click()
+  await table.waitFor()
+  assert.equal(await main.getByLabel('Origem dos NIFs').inputValue(), 'comparison')
+  assert.equal(await table.locator('tbody').count(), 3)
+  await main.getByLabel('Origem dos NIFs').selectOption('temporary')
+  await button('Limpar lista').click()
+  assert.equal(await main.locator('option[value=temporary]').count(), 0)
+  await button('Colar NIFs').click()
+  await paste.locator('textarea').fill('508085888')
+  await button('Cruzar lista', paste).click()
+  await main.getByText(/Sem participação identificada em edições/).waitFor()
+  await nav('Fontes e dados')
+  await button('Reler base').click()
+  await w.locator('nav button[aria-current=page]').getByText('Visão geral').waitFor()
+  await nav('Acompanhar')
+  await button('Cruzamentos').click()
+  await table.waitFor()
+  assert.equal(await main.locator('option[value=temporary]').count(), 0)
+  assert.equal((await w.evaluate(() => window.nifrs.watchList())).length, 1)
+  assert.deepEqual(faults, [])
+  console.log('OK · NIF, lista temporária, favoritos, histórico, acompanhamento, comparação e CSV.')
+} finally {
+  await app?.close()
+  await rm(work, { recursive: true, force: true })
+}

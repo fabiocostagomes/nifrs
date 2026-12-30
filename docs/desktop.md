@@ -35,6 +35,19 @@ Em **Avisos previstos**, pesquisa `SICE` ou o ID `8614` da edição de setembro 
 
 Abre uma edição no histórico, por exemplo `MPr-2025-14`, e seleciona um beneficiário. Em **Aprovações**, também podes procurar diretamente pelo código, designação, fundo ou ano, incluindo o PRR. As datas do plano são indicativas. **Confirmar abertura** abre a lista oficial no navegador. O [guia dos avisos](avisos.md) explica os critérios de comparação e a diferença entre apoio por operação e por entidade.
 
+### Cruzar entidades com avisos
+
+Em **Visão geral**, pesquisa `502286296`, abre a NERLEI e escolhe **Avisos** na ficha. Com o plano de 14 de setembro e as aprovações de 15 de dezembro de 2026 aparecem três previsões. Seleciona o nome da previsão para consultar as datas indicativas e a dotação ou o código de uma edição para consultar as aprovações. **Voltar** recupera a ficha.
+
+Para trabalhar com várias entidades, escolhe **Acompanhar → Cruzamentos**.
+
+1. Seleciona **Acompanhadas** ou **Comparação**. Também podes ir diretamente de **Comparar** para **Cruzar avisos**.
+2. Para uma análise pontual, escolhe **Colar NIFs**. Cola uma coluna de até 500 NIFs ou separa-os por vírgulas, pontos e vírgulas ou tabulações. Experimenta `502286296,500330212,508085888`. A aplicação indica quantos NIFs estão repetidos, são inválidos, foram excluídos por privacidade ou não constam da base. A lista temporária fica em memória até a limpares no **×** junto à seleção, releres a base ou fechares a aplicação. O acompanhamento de entidades mantém-se independente.
+3. Pesquisa por NIF, nome, programa, ID ou código histórico. O filtro **Em duas ou mais edições** exige pelo menos duas participações do mesmo NIF em edições diferentes da mesma previsão. Na previsão `8614`, por exemplo, a NERLEI e a Cefamol participaram nas edições de 2024 e 2025. Abre o detalhe no fim da lista para consultar as entidades sem participação identificada no plano completo.
+4. **Exportar CSV** inclui apenas os resultados visíveis, com uma linha por NIF, previsão e edição histórica, o número de operações distintas e as datas das fontes. O ficheiro usa UTF-8 e ponto e vírgula. Contém nomes e NIFs. Guarda-o num local adequado. Uma operação conjunta pode constar de várias linhas.
+
+O motor cruza as listas completas de beneficiários, incluindo as participações sem montante individual discriminado. Só usa as edições com a mesma designação normalizada e os mesmos programas. A ausência de histórico pode resultar da cobertura da fonte ou de uma mudança de designação. Nunca permite concluir se uma entidade é elegível. Consulta os [critérios de comparação](avisos.md#do-nif-ao-plano).
+
 ### Favoritos, notas privadas e lembretes
 
 Abre uma previsão em **Avisos previstos** ou uma ficha em **Aprovações**. Podes usar cada ação de forma independente.
@@ -118,8 +131,11 @@ Em `desktop/`, executa as provas de integração com o pacote compilado. A prime
 NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite node tests/smoke.mjs ./abrir
 NIFRS_DB=/caminho/com-plano.sqlite node tests/desktop.mjs ./abrir
 NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite node tests/saved.mjs ./abrir
+NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir
 ```
 
 A segunda prova também verifica o carregamento da fonte e a mudança de cores. Em Linux, simula a troca e a ausência temporária da paleta do Omarchy numa pasta pessoal isolada.
+
+A prova de cruzamentos clona a base numa pasta temporária, testa o percurso entre previsão, edição e ficha, e verifica a separação da lista temporária, da comparação e do acompanhamento. Confirma ainda que o CSV respeita os filtros e exclui as notas.
 
 Para testar o plano em desenvolvimento, usa `NIFRS_DB=/caminho/com-plano.sqlite npm run smoke` depois de compilar o executável Rust de desenvolvimento.

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { filters, sources } from './types.ts'
+import { listInput, portfolioFromBatch } from './portfolio.ts'
 import type {
   Call,
   Catalog,
@@ -52,16 +53,20 @@ function filtersFor(options: Criteria) {
 
 // A janela não escolhe o executável, as opções da CLI ou o caminho da base.
 export function queries(binary: string, database?: string) {
-  async function run(...args: string[]) {
+  async function executeCommand(args: string[], input?: string) {
     const db = database ? ['--db', database] : []
     try {
-      const result = await execute(binary, [...db, ...args], {
+      const result = execute(binary, [...db, ...args], {
         timeout: 60000,
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true,
         encoding: 'utf8',
       })
-      return result.stdout
+      if (input !== undefined) {
+        // A lista temporária não aparece nos argumentos do processo nem é gravada em disco.
+        result.child.stdin?.on('error', () => result.child.kill()).end(input)
+      }
+      return (await result).stdout
     } catch (e) {
       const error = e as { stderr?: string; stdout?: string; code?: string }
       if (error.code === 'ENOENT')
@@ -79,6 +84,7 @@ export function queries(binary: string, database?: string) {
       throw new Error(reason?.slice(0, 500) || 'Não foi possível consultar a base local.')
     }
   }
+  const run = (...args: string[]) => executeCommand(args)
   async function read<T>(...args: string[]): Promise<T> {
     const value = JSON.parse(await run('--json', ...args))
     if (value?.found === false) throw new Error('Não há registo nesta edição da base.')
@@ -87,7 +93,12 @@ export function queries(binary: string, database?: string) {
   return {
     status: () => read<Status>('status'),
     doctor: () => read<{ ok: boolean; version: string; warnings: string[] }>('doctor'),
-    plan: () => read<Plan>('aviso', '--previstos', '--limit', '10000'),
+    plan: () => read<Plan>('aviso', '--previstos', '--todos-beneficiarios', '--limit', '10000'),
+    async portfolio(raw: string) {
+      const ids = listInput(raw)
+      const result = await executeCommand(['--json', 'batch'], ids.join('\n'))
+      return portfolioFromBatch(JSON.parse(result), ids.length)
+    },
     async history() {
       const list = await read<{ avisos: Summary[]; total: number }>('aviso', '--limit', '50000')
       if (list.total > list.avisos.length)

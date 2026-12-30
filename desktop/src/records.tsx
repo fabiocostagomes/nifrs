@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, CircleAlert, X } from 'lucide-react'
 import { count, date, matches, money } from './model'
 import { Profile, Metric } from './profile'
 import { Recurring } from './recurring'
+import { Inspector } from './plan'
 import { FavoritesFilter, Markers, NoticeTools, useNotices } from './private-notices'
 import { callRef, noticeKey } from './saved'
 import {
@@ -230,7 +231,22 @@ function Portrait({ id, open, db }: { id: string; open: Navigate; db: Status }) 
 const recordTitles = {
   profile: 'Ficha da entidade',
   call: 'Retrato do aviso',
+  forecast: 'Aviso previsto',
   recurring: 'Beneficiários recorrentes',
+}
+
+function ForecastSheet({ id }: { id: string }) {
+  const { plan, open } = useDesk()
+  const item = plan.value?.avisos.find((p) => p.id === id)
+  if (!plan.value || !item) return <Notice>Previsão indisponível nesta edição.</Notice>
+  return (
+    <Inspector
+      item={item}
+      edition={plan.value.edicao}
+      published={plan.value.edicao_operacoes}
+      open={open}
+    />
+  )
 }
 
 export function Records({
@@ -284,6 +300,8 @@ export function Records({
           <article key={entry.id + entry.type} hidden={i !== stack.length - 1}>
             {entry.type === 'recurring' ? (
               <Recurring entry={entry} open={open} />
+            ) : entry.type === 'forecast' ? (
+              <ForecastSheet id={entry.id} />
             ) : entry.type === 'call' ? (
               <Portrait id={entry.id} open={open} db={db} />
             ) : (

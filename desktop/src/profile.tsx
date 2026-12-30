@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowUpRight, Download, ChevronRight } from 'lucide-react'
 import { Follow, Pick } from './entities'
 import { Reference, Budgets } from './analysis'
+import { ProfileForecasts } from './crossings'
 import { count, date, money } from './model'
 import { useDesk, useTask, useQuery, has, EntityLink, Limit, Notice, Toggle } from './shared'
 import type { Profile as ProfileData } from './types'
@@ -910,6 +911,7 @@ function Market({ p }: Props) {
 const views = {
   summary: 'Resumo',
   funds: 'Fundos',
+  forecasts: 'Avisos',
   contracts: 'Contratos',
   fiscal: 'AT e IGF',
   relations: 'Relações',
@@ -964,6 +966,8 @@ export function Profile({ id }: { id: string }) {
         <Summary p={p} />
       ) : view === 'funds' ? (
         <Funding p={p} />
+      ) : view === 'forecasts' ? (
+        <ProfileForecasts entity={p} />
       ) : view === 'contracts' ? (
         <Tenders p={p} />
       ) : view === 'fiscal' ? (
@@ -975,9 +979,11 @@ export function Profile({ id }: { id: string }) {
       ) : (
         <Indicators p={p} />
       )}
-      <p className="caption-note">
-        Até 200 registos detalhados por fonte. Os totais referem-se à edição completa da base.
-      </p>
+      {view !== 'forecasts' && (
+        <p className="caption-note">
+          Até 200 registos detalhados por fonte. Os totais referem-se à edição completa da base.
+        </p>
+      )}
     </>
   )
 }

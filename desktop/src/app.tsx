@@ -40,6 +40,7 @@ import {
 } from './shared'
 import type { Destination, Section, Visit } from './shared'
 import type { Entity, Ranking, Status } from './types'
+import type { Portfolio } from './portfolio'
 
 const pages = [
   { id: 'home', title: 'Visão geral', icon: PanelsTopLeft },
@@ -163,6 +164,7 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
   })
   const [detail, open] = useState<Destination>()
   const [selection, setSelection] = useState<Entity[]>([])
+  const [temporary, setTemporary] = useState<Portfolio>()
   const [revision, update] = useState(0)
   const watched = useQuery(String(revision), window.nifrs.watchList)
   const [mini, collapse] = useState(localStorage.getItem('mini') === 'true')
@@ -217,7 +219,7 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
       case 'compare':
         return <Comparison />
       case 'watch':
-        return <Watching plan={plan} initial={seed} />
+        return <Watching initial={seed} />
       case 'contracts':
         return <Contracts initial={seed} />
       case 'rank':
@@ -257,6 +259,9 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
     <DeskProvider
       value={{
         db,
+        plan,
+        temporary,
+        setTemporary,
         visit,
         open,
         selection,

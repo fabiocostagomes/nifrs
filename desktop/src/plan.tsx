@@ -245,7 +245,7 @@ function Comparison({ entry, open }: { entry: Edition; open: Navigate }) {
     </button>
   )
 }
-function Inspector({
+export function Inspector({
   item,
   edition,
   published,

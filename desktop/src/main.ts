@@ -16,6 +16,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { queries } from './queries'
 import { parsePalette } from './appearance'
 import { NoticeStore } from './notice-store'
+import { portfolioCsv } from './portfolio'
 import type { Request } from './procurement'
 import type { Bridge } from './types'
 
@@ -197,6 +198,8 @@ app.whenReady().then(() => {
     return store.list()
   })
   handle('plan', () => db.plan())
+  handle('portfolio', (raw) => db.portfolio(raw))
+  handle('exportPortfolio', (rows) => save(portfolioCsv(rows), 'nifrs-avisos-por-entidade', 'csv'))
   handle('history', () => db.history())
   handle('call', (code) => db.call(code))
   handle('search', (...args) => db.search(...args))

@@ -1,10 +1,20 @@
 import { useState } from 'react'
-import { Bell, Check, ChevronRight, FileSpreadsheet, Plus, Scale, X } from 'lucide-react'
+import {
+  Bell,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  ClipboardList,
+  FileSpreadsheet,
+  Plus,
+  Scale,
+  X,
+} from 'lucide-react'
 import { count, date, money, includesSource } from './model'
 import { filters } from './types'
 import { SavedList } from './saved-list'
-import type { Remote } from './shared'
-import type { Change, Criteria, Entity, Figures, Fund, Notifications, Plan } from './types'
+import { PortfolioView, PasteList } from './crossings'
+import type { Change, Criteria, Entity, Figures, Fund, Notifications } from './types'
 import {
   Choice,
   Toggle,
@@ -351,11 +361,17 @@ function ComparisonGrid({ ids }: { ids: string[] }) {
   )
 }
 export function Comparison() {
-  const { selection, toggle } = useDesk()
+  const { selection, toggle, visit, plan } = useDesk()
   const [text, change] = useState('')
   return (
     <>
       <PageTitle title="Comparar">
+        {selection.length > 0 && plan.value && (
+          <button className="control" onClick={() => visit('watch', 'comparison')}>
+            <CalendarDays size={15} />
+            Cruzar avisos
+          </button>
+        )}
         <SearchBox value={text} change={change} hint="Adicionar por nome ou NIF" />
       </PageTitle>
       <div className="toolbar selections">
@@ -545,11 +561,16 @@ function Changes() {
     </>
   )
 }
-export function Watching({ plan, initial }: { plan: Remote<Plan>; initial?: string }) {
-  const { watched, updateWatch, visit } = useDesk()
-  const [mode, pick] = useState<'list' | 'changes' | 'notices'>(
-    initial === 'reminders' ? 'notices' : 'list',
+export function Watching({ initial }: { initial?: string }) {
+  const { watched, updateWatch, visit, plan, temporary, setTemporary } = useDesk()
+  const [mode, pick] = useState<'list' | 'changes' | 'notices' | 'crossings'>(
+    initial === 'reminders' ? 'notices' : initial === 'comparison' ? 'crossings' : 'list',
   )
+  const [source, choose] = useState<'watched' | 'comparison' | 'temporary'>(
+    initial === 'comparison' ? 'comparison' : temporary ? 'temporary' : 'watched',
+  )
+  const [paste, showPaste] = useState(false)
+  const [listVersion, replaceList] = useState(0)
   const [revision, reload] = useState(0)
   const notify = useQuery(String(revision), () => window.nifrs.notifications('status'))
   const task = useTask()
@@ -560,9 +581,19 @@ export function Watching({ plan, initial }: { plan: Remote<Plan>; initial?: stri
           label="Acompanhamento"
           value={mode}
           change={pick}
-          options={{ list: 'Entidades', notices: 'Avisos', changes: 'Alterações' }}
+          options={{
+            list: 'Entidades',
+            notices: 'Avisos',
+            crossings: 'Cruzamentos',
+            changes: 'Alterações',
+          }}
         />
-        {mode === 'notices' ? (
+        {mode === 'crossings' ? (
+          <button className="control" disabled={!plan.value} onClick={() => showPaste(true)}>
+            <ClipboardList size={15} />
+            Colar NIFs
+          </button>
+        ) : mode === 'notices' ? (
           <button className="control" onClick={() => visit('plan', '')}>
             <Plus size={15} />
             Procurar aviso
@@ -574,7 +605,20 @@ export function Watching({ plan, initial }: { plan: Remote<Plan>; initial?: stri
           </button>
         )}
       </PageTitle>
-      {mode === 'notices' ? (
+      {paste && (
+        <PasteList
+          close={() => showPaste(false)}
+          apply={(list) => {
+            setTemporary(list)
+            replaceList((n) => n + 1)
+            choose('temporary')
+            showPaste(false)
+          }}
+        />
+      )}
+      {mode === 'crossings' ? (
+        <PortfolioView key={source + listVersion} source={source} choose={choose} />
+      ) : mode === 'notices' ? (
         <SavedList plan={plan} reminders={initial === 'reminders'} />
       ) : mode === 'changes' ? (
         <Changes />

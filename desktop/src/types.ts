@@ -504,6 +504,7 @@ export type Bridge = Omit<
   contracts(filter: ContractFilter): Promise<Contract[]>
   remove(nif: string): Promise<boolean>
   savedNotices(): Promise<SavedNotice[]>
+  exportPortfolio(rows: (string | null)[][]): Promise<boolean>
   noticeNote(ref: NoticeRef, revision: string | null): Promise<string>
   saveNotice(edit: NoticeEdit): Promise<SavedNotice[]>
   onReminders(listener: (open: boolean) => void): () => void

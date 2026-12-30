@@ -140,7 +140,7 @@ export function Favorite({ item, compact = false }: { item: SavedNotice; compact
   )
 }
 
-export function NoticeTools({ notice }: { notice: NoticeRef }) {
+export function NoticeTools({ notice, compact = false }: { notice: NoticeRef; compact?: boolean }) {
   const { items, busy, error, reload, edit, now } = useNotices()
   const item = items.get(noticeKey(notice)) ?? {
     ref: notice,
@@ -157,17 +157,22 @@ export function NoticeTools({ notice }: { notice: NoticeRef }) {
     )
   const when = item.reminders[0]
   return (
-    <div className="notice-tools" role="group" aria-label="Organizar aviso">
-      <Favorite item={item} />
+    <div
+      className={compact ? 'notice-tools compact-tools' : 'notice-tools'}
+      role="group"
+      aria-label="Organizar aviso"
+    >
+      <Favorite item={item} compact={compact} />
       <button
         disabled={busy}
         className={item.hasNote ? 'populated' : ''}
         aria-label={item.hasNote ? 'Editar nota privada' : 'Adicionar nota privada'}
+        title={item.hasNote ? 'Editar nota privada' : 'Adicionar nota privada'}
         aria-haspopup="dialog"
         onClick={() => edit(item, 'note')}
       >
         <FilePenLine size={15} />
-        Nota
+        {!compact && 'Nota'}
       </button>
       <button
         disabled={busy}
@@ -178,7 +183,8 @@ export function NoticeTools({ notice }: { notice: NoticeRef }) {
         onClick={() => edit(item, 'reminders')}
       >
         {when <= now ? <BellRing size={15} /> : <Bell size={15} />}
-        {item.reminders.length > 1 ? count(item.reminders.length) + ' lembretes' : 'Lembrete'}
+        {!compact &&
+          (item.reminders.length > 1 ? count(item.reminders.length) + ' lembretes' : 'Lembrete')}
       </button>
     </div>
   )
