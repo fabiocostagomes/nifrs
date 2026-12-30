@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, ClipboardList, Download, Folders, X } from 'lucide-react'
+import { CalendarDays, ClipboardList, Download, FileText, Folders, X } from 'lucide-react'
+import { briefSelection } from './brief'
+import { CalendarButton } from './downloads'
 import { count, date, names, today } from './model'
 import {
   crossings,
@@ -267,14 +269,30 @@ function Matches({ parties, filters }: { parties: Party[]; filters?: Filters }) 
         </h3>
         <PlanDates plan={data} />
         {!!rows.length && (
-          <button
-            className="control"
-            disabled={task.pending}
-            onClick={exportCsv}
-            title="Uma linha por NIF, previsão e edição. Inclui apenas os resultados visíveis."
-          >
-            <Download size={14} /> Exportar CSV
-          </button>
+          <div className="row match-downloads">
+            <button
+              className="control"
+              disabled={task.pending}
+              onClick={() =>
+                task.start(async () => {
+                  if (await window.nifrs.exportBrief(briefSelection(data, rows)))
+                    return 'Relatório HTML guardado. Usa a impressão do navegador para gerar um PDF.'
+                })
+              }
+              title="HTML para impressão com os avisos, nomes e NIFs visíveis. Sem notas privadas."
+            >
+              <FileText size={14} /> Relatório
+            </button>
+            <CalendarButton rows={rows.map((r) => r.forecast)} edition={data.edicao} task={task} />
+            <button
+              className="control"
+              disabled={task.pending}
+              onClick={exportCsv}
+              title="Uma linha por NIF, previsão e edição. Inclui apenas os resultados visíveis."
+            >
+              <Download size={14} /> Exportar CSV
+            </button>
+          </div>
         )}
       </div>
       {task.feedback}

@@ -1,5 +1,5 @@
 import { _electron } from 'playwright-core'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -94,6 +94,18 @@ try {
   assert.equal(await main().locator('.plan-row').count(), 1)
   await main().locator('.recurring-link:enabled').waitFor()
   await shot('favorite')
+  const calendar = join(dir, 'plano.ics')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, calendar)
+  await click('Exportar datas previstas')
+  await main()
+    .getByText(/2 datas previstas/)
+    .waitFor()
+  const dates = await readFile(calendar, 'utf8')
+  assert.equal(dates.match(/BEGIN:VEVENT/g)?.length, 2)
+  assert.ok(!dates.includes('orçamento'))
+  assert.ok(dates.includes('20270104'))
   await click('Retirar dos favoritos')
   await main()
     .getByText(/Nenhum favorito/)
@@ -101,6 +113,21 @@ try {
   await click('Só favoritos')
   await nav('Visão geral')
   await w.locator('.agenda .reminder-status').click()
+  await click('Exportar lembretes')
+  await main()
+    .getByText(/2 lembretes futuros/)
+    .waitFor()
+  const times = (await readFile(calendar, 'utf8')).replaceAll('\r\n ', '')
+  assert.equal(times.match(/BEGIN:VEVENT/g)?.length, 2)
+  assert.ok(!times.includes('orçamento'))
+  assert.ok(!times.includes('VALARM'))
+  for (const at of entry.reminders)
+    assert.ok(
+      times.includes(
+        new Date(at).toISOString().replaceAll('-', '').replaceAll(':', '').replace('.000Z', 'Z'),
+      ),
+    )
+  await shot('reminder-export')
   await click('Ler nota')
   assert.equal(await editor().locator('textarea').inputValue(), note)
   await editor().locator('textarea').fill('alteração abandonada')

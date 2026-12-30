@@ -1,5 +1,7 @@
 import type { NoticeEdit, NoticeRef, SavedNotice } from './saved'
 import type { Book, BookEdit, OpenBook } from './books'
+import type { Brief } from './brief'
+import type { ReminderSelection } from './calendar'
 
 // Subconjunto utilizado pela janela dos resultados JSON do nifrs.
 export type Source = {
@@ -526,6 +528,9 @@ export type Bridge = Omit<
   saveBook(edit: BookEdit): Promise<Book>
   removeBook(id: string, revision: string): Promise<boolean>
   exportPortfolio(rows: (string | null)[][]): Promise<boolean>
+  exportBrief(data: Brief): Promise<boolean>
+  planCalendar(refs: NoticeRef[]): Promise<{ count: number; missing: number } | null>
+  reminderCalendar(chosen: ReminderSelection[]): Promise<number | null>
   noticeNote(ref: NoticeRef, revision: string | null): Promise<string>
   saveNotice(edit: NoticeEdit): Promise<SavedNotice[]>
   onReminders(listener: (open: boolean) => void): () => void

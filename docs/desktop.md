@@ -57,6 +57,13 @@ Para trabalhar com várias entidades, escolhe **Acompanhar → Cruzamentos**.
 
 O motor cruza as listas completas de beneficiários, incluindo as participações sem montante individual discriminado. Só usa as edições com a mesma designação normalizada e os mesmos programas. A ausência de histórico pode resultar da cobertura da fonte ou de uma mudança de designação. Nunca permite concluir se uma entidade é elegível. Consulta os [critérios de comparação](avisos.md#do-nif-ao-plano).
 
+### Relatório e calendário
+
+- Na ficha de uma entidade em **Avisos**, ou em **Acompanhar → Cruzamentos**, usa **Relatório** depois de filtrar. O HTML abre sem rede e pode ser impresso em A4 ou guardado como PDF na janela de impressão do navegador. Mostra as previsões, a data das fontes, as operações e a mediana de toda a edição, seguidas das participações das entidades selecionadas. O relatório contém nomes e NIFs. Não inclui a pesquisa, o nome da carteira nem as notas privadas.
+- **Calendário** nos cruzamentos e o ícone de calendário junto à ordenação de **Avisos previstos** guardam um ficheiro iCalendar (`.ics`) para os avisos visíveis. Filtra por mês ou pelos favoritos para reduzir a lista. Cada início e fim previsto aparece como um evento provisório de dia inteiro, sem bloquear a agenda. Se coincidirem, é criado um só evento. As datas em falta ficam de fora. O calendário não identifica os beneficiários.
+- Em **Acompanhar → Avisos → Lembretes**, usa **Exportar lembretes** para guardar só os lembretes futuros dos resultados filtrados. O ficheiro inclui o título público, a referência e a hora, sem o texto da nota. A hora é gravada em UTC para que o calendário a apresente no fuso local. Cada evento ocupa 15 minutos, com disponibilidade livre e sem alerta adicional definido pelo nifrs.
+- O nifrs só grava o ficheiro no destino escolhido. Importa-o no calendário que preferires. As importações são cópias estáticas. As alterações posteriores do plano e dos lembretes ficam no nifrs e a aplicação de calendário pode duplicar eventos ao reimportar. Confirma o destino antes de usar um calendário partilhado.
+
 ### Favoritos, notas privadas e lembretes
 
 Abre uma previsão em **Avisos previstos** ou uma ficha em **Aprovações**. Podes usar cada ação de forma independente.
@@ -144,7 +151,7 @@ NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite npm run
 
 A segunda prova também verifica o carregamento da fonte e a mudança de cores. Em Linux, simula a troca e a ausência temporária da paleta do Omarchy numa pasta pessoal isolada.
 
-A quarta prova, de cruzamentos, testa a navegação por teclado e o percurso entre previsão, edição e ficha. Verifica a separação da lista temporária, da comparação e do acompanhamento. Confirma ainda que o CSV respeita os filtros e exclui as notas. Usa duas cópias temporárias da base para simular a troca para uma edição parcial e confirmar que a aplicação assinala a falta da fonte.
+A quarta prova, de cruzamentos, testa a navegação por teclado e o percurso entre previsão, edição e ficha. Verifica a separação da lista temporária, da comparação e do acompanhamento. Verifica ainda o CSV, o HTML e a impressão A4 sem pedidos externos, bem como as datas previstas no calendário. A prova de favoritos testa também a exportação de lembretes futuros sem o texto das notas. Usa duas cópias temporárias da base para simular a troca para uma edição parcial e confirmar que a aplicação assinala a falta da fonte.
 
 A quinta prova exercita a criação e a edição de carteiras, o cancelamento sem escrita, a comparação, o reinício e a remoção com confirmação. Numa cópia da base muda o nome de uma entidade e retira outra. Confirma depois que o regresso à base completa recupera ambas.
 

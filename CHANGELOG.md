@@ -4,6 +4,8 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- [Relatório imprimível e calendário](docs/desktop.md#relatório-e-calendário) na aplicação de computador. O relatório separa a mediana da edição das participações individuais. Os calendários distinguem as datas previstas dos lembretes pessoais e excluem notas e listas de entidades. As exportações locais preservam o ficheiro anterior se a gravação falhar.
+
 - O PRR conta projetos distintos por NIF e papel na ficha, na comparação, na consulta em lote e nos rankings. As parcelas da mesma participação somam-se mesmo quando têm o mesmo valor. A correção funciona com a base instalada.
 
 - [Carteiras privadas](docs/desktop.md#carteiras-privadas) por nome na aplicação de computador. As listas mantêm os NIFs ao mudar de base, identificam as entidades ausentes e permitem consultar fichas, comparar e cruzar avisos sem ativar o acompanhamento.

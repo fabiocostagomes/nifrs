@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, Check, FilePenLine, Star } from 'lucide-react'
+import { Bell, CalendarPlus, Check, FilePenLine, Star } from 'lucide-react'
 import { count, date, matches, names } from './model'
 import { Favorite, reminderLabel, useNotices } from './private-notices'
 import { forecastRef, noticeKey, type SavedNotice } from './saved'
@@ -85,7 +85,8 @@ function SavedRow({ item, current }: { item: SavedNotice; current: boolean }) {
 }
 
 export function SavedList({ plan, reminders }: { plan: Remote<Plan>; reminders: boolean }) {
-  const { items, busy, error, reload } = useNotices()
+  const task = useTask()
+  const { items, busy, error, reload, now } = useNotices()
   const [query, search] = useState('')
   const [mode, pick] = useState<'all' | 'favorites' | 'notes' | 'reminders'>(
     reminders ? 'reminders' : 'all',
@@ -112,6 +113,19 @@ export function SavedList({ plan, reminders }: { plan: Remote<Plan>; reminders: 
         (a.reminders[0] ?? Infinity) - (b.reminders[0] ?? Infinity) ||
         a.ref.title.localeCompare(b.ref.title, 'pt-PT'),
     )
+  const future = rows.filter((r) => r.reminders.some((t) => t > now))
+  const calendar = () =>
+    task.start(async () => {
+      const result = await window.nifrs.reminderCalendar(
+        future.map((r) => ({ key: noticeKey(r.ref), revision: r.revision })),
+      )
+      if (result)
+        return (
+          'Calendário guardado · ' +
+          count(result) +
+          (result === 1 ? ' lembrete futuro.' : ' lembretes futuros.')
+        )
+    })
   return (
     <>
       <div className="toolbar saved-tools">
@@ -150,10 +164,24 @@ export function SavedList({ plan, reminders }: { plan: Remote<Plan>; reminders: 
         )
       ) : (
         <div className="page-scroll">
-          <p className="muted">
-            {count(rows.length)} {rows.length === 1 ? 'aviso' : 'avisos'} · Só neste computador. As
-            notas aparecem ao escolher «Ler nota».
-          </p>
+          <div className="row spread">
+            <p className="muted">
+              {count(rows.length)} {rows.length === 1 ? 'aviso' : 'avisos'} · Só neste computador.
+              As notas aparecem ao escolher «Ler nota».
+            </p>
+            {mode === 'reminders' && (
+              <button
+                className="control"
+                title="Ficheiro de calendário (.ics) com o título e a hora dos lembretes futuros visíveis. Sem notas nem alertas adicionais."
+                disabled={busy || task.pending || !future.length}
+                onClick={calendar}
+              >
+                <CalendarPlus size={15} />
+                Exportar lembretes
+              </button>
+            )}
+          </div>
+          {mode === 'reminders' && task.feedback}
           {rows.length ? (
             <table className="saved-table" aria-label="Os meus avisos">
               <thead>

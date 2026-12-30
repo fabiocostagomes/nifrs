@@ -159,7 +159,7 @@ Na [aplicação de computador](docs/desktop.md), usa **Ctrl+K** para procurar um
 
 Em **Avisos previstos** e **Aprovações**, podes [marcar favoritos, escrever notas privadas e agendar lembretes](docs/desktop.md#favoritos-notas-privadas-e-lembretes). Consulta tudo em **Acompanhar → Avisos**. Os dados ficam no perfil local da aplicação.
 
-Em **Acompanhar → Cruzamentos**, [cruza uma lista de entidades com as previsões](docs/desktop.md#cruzar-entidades-com-avisos). Usa as entidades que acompanhas, a comparação, uma lista temporária ou [carteiras privadas](docs/desktop.md#carteiras-privadas) com até 500 NIFs cada. Na ficha de uma só entidade, escolhe **Avisos**. O CSV conserva as datas das fontes e as participações por edição.
+Em **Acompanhar → Cruzamentos**, [cruza uma lista de entidades com as previsões](docs/desktop.md#cruzar-entidades-com-avisos). Usa as entidades que acompanhas, a comparação, uma lista temporária ou [carteiras privadas](docs/desktop.md#carteiras-privadas) com até 500 NIFs cada. Na ficha de uma só entidade, escolhe **Avisos**. O CSV conserva as datas das fontes e as participações por edição. Podes também [imprimir o relatório ou guardar datas no calendário](docs/desktop.md#relatório-e-calendário).
 
 A interface inclui a fonte JetBrains Mono. Em [Cores da aplicação](docs/desktop.md#cores-da-aplicação), escolhe o modo claro ou escuro, segue o sistema ou usa a paleta ativa do Omarchy em Linux.
 

@@ -33,6 +33,15 @@
   margin: 0 0 5px;
   flex-wrap: wrap;
 }
+.match-downloads {
+  margin-left: auto;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.explorer > p.feedback {
+  margin: 8px var(--gutter);
+  font-size: 12px;
+}
 .match-content .match-heading h3 {
   margin: 0;
   font-size: 15px;

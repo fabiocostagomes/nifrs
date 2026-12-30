@@ -33,7 +33,8 @@ import {
 } from './model'
 import type { Filters } from './model'
 import { programLabel } from './model'
-import { Notice, Official, PageTitle, SearchBox, PlanDates } from './shared'
+import { CalendarButton } from './downloads'
+import { Notice, Official, PageTitle, SearchBox, PlanDates, useTask } from './shared'
 import type { Navigate, Remote } from './shared'
 import type { Forecast, Plan, Edition } from './types'
 import { comparableEditions } from './recurrence'
@@ -397,6 +398,7 @@ export function Planner({
   const [program, setProgram] = useState('')
   const [filters, setFilters] = useState(emptyFilters)
   const [month, setMonth] = useState('')
+  const task = useTask()
   const [amount, byAmount] = useState(false)
   const [id, choose] = useState(initial)
   const [filtering, setFiltering] = useState(false)
@@ -501,6 +503,7 @@ export function Planner({
                 )}
               </div>
               <div className="row">
+                <CalendarButton rows={rows} edition={edition} task={task} compact />
                 <FavoritesFilter active={favorites} change={onlyFavorites} />
                 <label className="sort">
                   <ArrowDownWideNarrow size={15} />
@@ -519,6 +522,7 @@ export function Planner({
                 </label>
               </div>
             </div>
+            {task.feedback}
             <div
               className="plan-list"
               key={JSON.stringify([program, filters, query, amount, month, favorites])}

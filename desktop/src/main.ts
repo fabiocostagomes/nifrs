@@ -12,7 +12,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { writeExport } from './export-file'
+import { printBrief } from './brief'
+import { planCalendar, reminderCalendar } from './calendar'
 import { queries } from './queries'
 import { parsePalette } from './appearance'
 import { NoticeStore } from './notice-store'
@@ -76,7 +79,7 @@ async function save(data: string, name: string, extension: string) {
   if (result.canceled || !result.filePath) return false
   if (!result.filePath.toLowerCase().endsWith('.' + extension))
     throw new Error('Escolhe um ficheiro com extensão .' + extension + '.')
-  await writeFile(result.filePath, data, { mode: 0o600 })
+  await writeExport(result.filePath, data)
   return true
 }
 
@@ -227,6 +230,15 @@ app.whenReady().then(() => {
   })
   handle('plan', () => db.plan())
   handle('portfolio', (raw) => db.portfolio(raw))
+  handle('exportBrief', (doc) => save(printBrief(doc), 'nifrs-oportunidades', 'html'))
+  handle('planCalendar', async (refs) => {
+    const { text, count, missing } = planCalendar(refs)
+    return (await save(text, 'nifrs-datas-previstas', 'ics')) ? { count, missing } : null
+  })
+  handle('reminderCalendar', async (chosen) => {
+    const { text, count } = reminderCalendar(chosen, notices().store.list())
+    return (await save(text, 'nifrs-lembretes', 'ics')) ? count : null
+  })
   handle('exportPortfolio', (rows) => save(portfolioCsv(rows), 'nifrs-avisos-por-entidade', 'csv'))
   handle('history', () => db.history())
   handle('call', (code) => db.call(code))

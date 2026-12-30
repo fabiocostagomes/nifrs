@@ -153,6 +153,88 @@ try {
     '8541',
   ])
     assert.ok(!text.includes(field))
+  const destination = async (file) =>
+    app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+    }, file)
+  const report = join(work, 'oportunidades.html')
+  await destination(report)
+  await button('Relatório').click()
+  await main.getByText(/Relatório HTML guardado/).waitFor()
+  const html = await readFile(report, 'utf8')
+  for (const field of [
+    'NERLEI',
+    nif,
+    'MPr-2024-5',
+    'MPr-2025-14',
+    '8614',
+    '412',
+    '699',
+    'Portugal 2030',
+    'Início previsto',
+  ])
+    assert.ok(html.includes(field), field)
+  for (const hidden of [
+    '500330212',
+    '508085888',
+    '215123140',
+    'Cefamol',
+    'MPr-2023',
+    'Nota confidencial',
+    '<script',
+    '<img',
+    'file://',
+  ])
+    assert.ok(!html.includes(hidden), hidden)
+  // Abrir o documento como uma página local isolada e verificar a impressão A4.
+  const rendered = await app.evaluate(
+    async ({ BrowserWindow }, [path, pdf]) => {
+      const report = new BrowserWindow({
+        show: false,
+        webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
+      })
+      try {
+        await report.loadFile(path)
+        report.setContentSize(880, 660)
+        await report.webContents.executeJavaScript(
+          'document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve(true))))',
+        )
+        const result = await report.webContents.executeJavaScript(`({
+        rows:[...document.querySelectorAll('tbody')].map(e=>e.rows.length),
+        links:[...document.links].map(a=>a.hostname),
+        external:performance.getEntriesByType('resource').length,
+        overflow:document.documentElement.clientWidth>0 && document.documentElement.scrollWidth<=document.documentElement.clientWidth+1 ? false : [
+          document.documentElement.clientWidth,document.documentElement.scrollWidth,...[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth).slice(0,5).map(e=>e.tagName)]
+      })`)
+        const data = await report.webContents.printToPDF({
+          pageSize: 'A4',
+          printBackground: true,
+          preferCSSPageSize: true,
+        })
+        if (pdf) process.getBuiltinModule('fs').writeFileSync(pdf, data)
+        return { ...result, signature: data.subarray(0, 5).toString() }
+      } finally {
+        report.destroy()
+      }
+    },
+    [report, process.env.NIFRS_SHOTS ? join(process.env.NIFRS_SHOTS, 'aviso-8614.pdf') : null],
+  )
+  assert.deepEqual(rendered, {
+    rows: [2, 2],
+    links: ['portugal2030.pt', 'portugal2030.pt'],
+    external: 0,
+    overflow: false,
+    signature: '%PDF-',
+  })
+  const calendar = join(work, 'datas.ics')
+  await destination(calendar)
+  await button('Exportar datas previstas').click()
+  await main.getByText(/Calendário guardado · 2 datas/).waitFor()
+  const events = (await readFile(calendar, 'utf8')).replaceAll('\r\n ', '')
+  for (const field of ['20270104', '20271230', '8614', 'TENTATIVE', 'TRANSPARENT'])
+    assert.ok(events.includes(field), field)
+  for (const hidden of [nif, 'NERLEI', 'Cefamol', 'Nota confidencial', 'VALARM'])
+    assert.ok(!events.includes(hidden))
   await button('NERLEI', table).click()
   await button('Avisos', dialog).click()
   await detail.locator('.crossings').waitFor()
