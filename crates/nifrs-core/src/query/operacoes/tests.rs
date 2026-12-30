@@ -87,18 +87,24 @@ fn earlier_quotas_require_a_percentage_and_use_the_correct_programme() {
           VALUES('PT-01','PT2020',400,200),('MAR-02','MAR2020',800,250);
         INSERT INTO pt2020_beneficiarios(codigo_operacao,nif,designacao,principal,percentagem)
           VALUES('PT-01','500100144','A',1,20),('PT-01','500391670','B',0,NULL),('MAR-02','500391670','B',1,100);
+        INSERT INTO fontes_sync(fonte,entidade_oficial,dataset_slug,resource_title,resource_url,
+          license,last_modified,sha256,rows_total,rows_kept,rows_filtered_rgpd,orphans,synced_at)
+          VALUES('mar2020_operacoes','','','','','','2026-03-27','',0,0,0,0,''),
+                ('pt2020_beneficiarios','','','','','','2026-03-31','',0,0,0,0,'');
     ");
     let p = db.operacao("PT-01").unwrap().unwrap();
     assert_eq!(p.fonte, FonteOperacao::Pt2020);
+    assert_eq!(p.edicao_entidades.as_deref(), Some("2026-03-31"));
     assert!(p.quotas_estimadas);
     assert_eq!(p.aprovado, Some(400.));
     assert_eq!(p.participacoes[0].aprovado, Some(80.));
     assert_eq!(p.participacoes[0].executado, Some(40.));
     assert!(p.participacoes[1].aprovado.is_none());
-    assert_eq!(
-        db.operacao("MAR-02").unwrap().unwrap().fonte,
-        FonteOperacao::Mar2020
-    );
+    let mar = db.operacao("MAR-02").unwrap().unwrap();
+    assert_eq!(mar.fonte, FonteOperacao::Mar2020);
+    assert_eq!(mar.edicao_entidades.as_deref(), Some("2026-03-27"));
+    assert_eq!(mar.edicao_entidades, mar.edicao);
+    assert!(mar.quotas_estimadas);
 }
 
 #[test]

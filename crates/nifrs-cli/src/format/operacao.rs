@@ -46,7 +46,11 @@ pub fn print_operacao(op: &Operacao) {
     {
         println!("Edição das entidades de {date}");
     }
-    if op.quotas_estimadas {
+    if op.fonte == FonteOperacao::Mar2020 {
+        println!(
+            "Estimativa MAR 2020. A importação atribui 100 % ao beneficiário principal quando está identificado."
+        );
+    } else if op.quotas_estimadas {
         println!("Quotas individuais estimadas a partir das percentagens publicadas.");
     }
     if op.fonte == FonteOperacao::Prr {

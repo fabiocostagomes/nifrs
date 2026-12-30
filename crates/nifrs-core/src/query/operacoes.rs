@@ -278,7 +278,13 @@ impl Database {
                 "SELECT substr(last_modified,1,10) FROM fontes_sync WHERE fonte=?1 AND last_modified GLOB '????-??-??*'"
             )?;
             item.edicao = stamp.query_row([global], |r| r.get(0)).optional()?;
-            item.edicao_entidades = stamp.query_row([people], |r| r.get(0)).optional()?;
+            // O MAR 2020 partilha a tabela de beneficiários com o Portugal
+            // 2020, mas o NIF principal é lido do ficheiro de operações MAR.
+            item.edicao_entidades = if item.fonte == FonteOperacao::Mar2020 {
+                item.edicao.clone()
+            } else {
+                stamp.query_row([people], |r| r.get(0)).optional()?
+            };
         }
         if exists.exists([people])? {
             item.participacoes = self.participacoes(&item)?;

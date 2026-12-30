@@ -54,11 +54,18 @@ function Breakdown({ value: v, origin }: { value: Operation; origin?: string }) 
           em cada papel já estão agrupadas.
         </p>
       )}
-      {v.quotas_estimadas && (
+      {v.fonte === 'mar2020' ? (
         <p className="caption-note">
-          As quotas são estimativas proporcionais ao apoio do projeto. Sem uma percentagem publicada
-          não é apresentada estimativa.
+          No MAR 2020, a fonte identifica o beneficiário principal na operação. A estimativa atribui
+          100 % do apoio a esse beneficiário quando está identificado.
         </p>
+      ) : (
+        v.quotas_estimadas && (
+          <p className="caption-note">
+            As quotas são estimativas proporcionais ao apoio do projeto. Sem uma percentagem
+            publicada não é apresentada estimativa.
+          </p>
+        )
       )}
       {amountsMissing && (
         <p className="caution">

@@ -246,6 +246,8 @@ def check_operations(command, db, get):
         url = "/api/v1/funding-operations/" + urllib.parse.quote(code, safe="")
         assert get(url) == result
         assert (result["fonte"], result["codigo"], result["aprovado"]) == (source, code, value)
+        if source == "mar2020":
+            assert result["edicao_entidades"] == result["edicao"]
         people = result["participacoes"]
         assert len({p["nif"] for p in people}) == result["total_entidades"]
         assert len({(p["nif"], p["papel"]) for p in people}) == len(people)
