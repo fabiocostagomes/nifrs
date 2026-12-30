@@ -361,8 +361,13 @@ function Funding({ p }: Props) {
       <h3>PRR</h3>
       {!has(db, 'prr_entidades') ? (
         <p className="muted">Fonte ausente da base.</p>
+      ) : !prr.totais_por_papel.length ? (
+        <p className="muted">Sem projetos identificados.</p>
       ) : (
-        !prr.totais_por_papel.length && <p className="muted">Sem projetos identificados.</p>
+        <p className="muted">
+          Cada projeto conta uma vez por papel. Os montantes somam as parcelas atribuídas a esta
+          entidade.
+        </p>
       )}
       <Sheet
         head={['Papel', '#Projetos', '#Contratado', '#Pago']}
@@ -378,7 +383,9 @@ function Funding({ p }: Props) {
         rows={prr.projetos.map((t) => [
           <>
             {t.ds_projeto || t.cd_projeto}
-            <small>{t.papel_entidade}</small>
+            <small>
+              {[t.ds_projeto && t.cd_projeto, t.papel_entidade].filter(Boolean).join(' · ')}
+            </small>
           </>,
           t.aviso_codigo ? (
             <button className="link" onClick={() => open({ type: 'call', id: t.aviso_codigo! })}>

@@ -305,13 +305,13 @@ impl Database {
     pub(super) fn load_prr(&self, nif: &str, limit: usize) -> Result<PrrSummary> {
         let mut stmt_roles = self.conn.prepare_cached(
             r#"
-            SELECT COALESCE(papel_entidade, 'Outro'), COUNT(*),
+            SELECT COALESCE(papel_entidade, 'Outro'), COUNT(DISTINCT cd_projeto),
                    COALESCE(SUM(valor_contratado), 0.0),
                    COALESCE(SUM(valor_pago), 0.0)
             FROM prr_entidades
             WHERE nif = ?1
             GROUP BY papel_entidade
-            ORDER BY COUNT(*) DESC
+            ORDER BY 2 DESC, 1
             "#,
         )?;
         let totais_por_papel = stmt_roles
@@ -325,36 +325,36 @@ impl Database {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        let has_prr_v4 = self.caps.has_prr_nota;
         let projetos = if totais_por_papel.is_empty() || limit == 0 {
             Vec::new()
         } else {
-            let sql_proj = if has_prr_v4 {
-                r#"
-                SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
-                       e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
-                       p.dt_inicio, p.dt_efetiva_conclusao, p.nota_final_candidatura, p.cd_projeto
-                FROM prr_entidades e
-                LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
-                WHERE e.nif = ?1
-                ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
-                         COALESCE(e.valor_contratado, 0.0) DESC
-                LIMIT ?2
-                "#
+            // O mesmo NIF pode ter várias parcelas no mesmo projeto e papel.
+            // Agregar antes do limite e preservar NULL se não há montante publicado.
+            let nota = if self.caps.has_prr_nota {
+                "p.nota_final_candidatura"
             } else {
+                "NULL"
+            };
+            let sql_proj = format!(
                 r#"
+                WITH participacoes AS (
+                    SELECT cd_projeto, papel_entidade,
+                           SUM(valor_contratado) AS contratado, SUM(valor_pago) AS pago
+                    FROM prr_entidades
+                    WHERE nif = ?1
+                    GROUP BY cd_projeto, papel_entidade
+                )
                 SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
-                       e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
-                       p.dt_inicio, p.dt_efetiva_conclusao, NULL, p.cd_projeto
-                FROM prr_entidades e
+                       e.contratado, e.pago, p.valor_aprovado, p.valor_pago,
+                       p.dt_inicio, p.dt_efetiva_conclusao, {nota}, p.cd_projeto
+                FROM participacoes e
                 LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
-                WHERE e.nif = ?1
                 ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
-                         COALESCE(e.valor_contratado, 0.0) DESC
+                         COALESCE(e.contratado, 0.0) DESC, e.cd_projeto, e.papel_entidade
                 LIMIT ?2
                 "#
-            };
-            let mut stmt_proj = self.conn.prepare_cached(sql_proj)?;
+            );
+            let mut stmt_proj = self.conn.prepare_cached(&sql_proj)?;
             stmt_proj
                 .query_map(params![nif, limit as i64], |r| {
                     // A importação aceita entidades cujo projeto não consta da base.

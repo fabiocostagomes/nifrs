@@ -525,7 +525,7 @@ impl Database {
                     format!(
                         r#"
                         WITH top_nifs AS (
-                            SELECT p.nif, COUNT(*) AS cnt,
+                            SELECT p.nif, COUNT(DISTINCT p.cd_projeto) AS cnt,
                                    COALESCE(SUM(p.valor_contratado), 0.0) AS val,
                                    COALESCE(SUM(p.valor_pago), 0.0) AS val2
                             FROM prr_entidades p
@@ -550,7 +550,7 @@ impl Database {
                         r#"
                         SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
                                EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
-                               COUNT(*),
+                               COUNT(DISTINCT p.cd_projeto),
                                COALESCE(SUM(p.valor_contratado), 0.0),
                                COALESCE(SUM(p.valor_pago), 0.0)
                         FROM prr_entidades p

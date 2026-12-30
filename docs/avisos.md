@@ -101,6 +101,7 @@ A fonte do PRR não tem uma coluna com o aviso. O nifrs obtém-no do código do 
 - **Designação.** A fonte só publica o nome do investimento. O aviso `01/C05-i14.01/2025`, «Reindustrializar», aparece como «Inovação Empresarial». Pesquisa pelo nome do investimento ou por parte do código, como `C05-i14`.
 - **Contratos diretos.** Os projetos contratados diretamente com o beneficiário, como `C05-i16`, não passaram por um aviso e ficam de fora. São poucos, mas de valor elevado.
 - **Entidades.** Contam apenas os beneficiários finais. O beneficiário intermediário, que gere o aviso, e os fornecedores não entram na lista.
+- **Parcelas.** Na ficha, cada projeto conta uma vez por NIF e papel. Se a fonte repartir o valor da mesma participação por várias linhas, todas as parcelas entram nos totais contratados e pagos da entidade. Os totais do projeto podem incluir outros beneficiários. O ranking conta projetos distintos no papel selecionado. A comparação e a consulta em lote consideram o beneficiário final.
 - **Valores que a fonte não publica.** O custo elegível, o fundo executado e o estado dos projetos ficam a `null` ou vazios em JSON.
 - **Subvenções e empréstimos.** O fundo aprovado soma os dois. A fonte não esclarece se essa divisão corresponde às condições dadas a cada entidade.
 

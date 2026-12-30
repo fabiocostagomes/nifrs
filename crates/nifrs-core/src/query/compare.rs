@@ -96,7 +96,7 @@ impl Database {
             .conn
             .prepare_cached(
                 r#"
-                SELECT COUNT(*), COALESCE(SUM(valor_contratado), 0.0)
+                SELECT COUNT(DISTINCT cd_projeto), COALESCE(SUM(valor_contratado), 0.0)
                 FROM prr_entidades
                 WHERE nif = ?1 AND papel_entidade = 'Beneficiário Final'
                 "#,

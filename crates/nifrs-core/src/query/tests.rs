@@ -593,3 +593,84 @@ fn schema_v9_populates_sede_fold_and_preserves_cp1252_sanitization_and_base_mod_
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].nif, "500391670");
 }
+
+#[test]
+fn prr_counts_projects_once_and_adds_all_instalments_per_role() {
+    let conn = Connection::open_in_memory().unwrap();
+    init_schema(&conn).unwrap();
+    register_sql_helpers(&conn).unwrap();
+    conn.execute_batch(
+        r#"
+        INSERT INTO entidades (nif,kind,nome_principal,cae) VALUES
+          ('501373357','pessoa_coletiva','Alfa','62010'),
+          ('504615947','pessoa_coletiva','Beta','61100');
+        INSERT INTO prr_projetos (cd_projeto,ds_projeto,valor_aprovado,valor_pago) VALUES
+          ('01/C15-i05/2021.P1','Alfa',180,55),
+          ('01/C15-i05/2021.P2','Beta',100,25);
+        INSERT INTO prr_entidades (cd_projeto,nif,papel_entidade,valor_contratado,valor_pago) VALUES
+          ('01/C15-i05/2021.P1','501373357','Beneficiário Final',60,25),
+          ('01/C15-i05/2021.P1','501373357','Beneficiário Final',60,25),
+          ('01/C15-i05/2021.P1','504615947','Beneficiário Final',60,5),
+          ('01/C15-i05/2021.P2','501373357','Beneficiário Final',100,25),
+          ('01/C15-i05/2021.P2','501373357','Fornecedor',180,0),
+          ('01/C15-i05/2021.P2','501373357','Fornecedor',10,NULL),
+          ('SEM-FICHA','501373357','Parceiro',NULL,NULL);
+        "#,
+    )
+    .unwrap();
+    let db = Database::from_connection(conn, ":memory:".into()).unwrap();
+    let ids = ["501373357".to_owned(), "504615947".to_owned()];
+    let first = db.load_prr(&ids[0], 1).unwrap();
+    assert_eq!(first.totais_por_papel.len(), 3);
+    let total = &first.totais_por_papel[0];
+    assert_eq!(total.papel, "Beneficiário Final");
+    assert_eq!(total.num_projetos, 2);
+    assert_eq!((total.valor_contratado, total.valor_pago), (220.0, 75.0));
+    assert_eq!(first.projetos.len(), 1);
+    let project = &first.projetos[0];
+    assert_eq!(project.cd_projeto, "01/C15-i05/2021.P1");
+    assert_eq!(project.aviso_codigo.as_deref(), Some("01/C15-i05/2021"));
+    assert_eq!(project.entidade_valor_contratado, Some(120.0));
+    assert_eq!(project.entidade_valor_pago, Some(50.0));
+    assert_eq!(project.projeto_valor_aprovado_total, Some(180.0));
+    let full = db.load_prr(&ids[0], 10).unwrap();
+    assert_eq!(full.projetos.len(), 4);
+    assert_eq!(full.projetos[2].entidade_valor_contratado, Some(190.0));
+    assert_eq!(full.projetos[2].entidade_valor_pago, Some(0.0));
+    assert_eq!(full.projetos[3].entidade_valor_contratado, None);
+    assert_eq!(full.projetos[3].aviso_codigo, None);
+    let compact = db.batch_summaries(&ids).unwrap();
+    let comparison = db.compare_nifs(&ids).unwrap();
+    for row in [&compact[0].summary, &comparison[0].summary] {
+        let item = row.as_ref().unwrap();
+        assert_eq!(item.prr_projetos_count, 2);
+        assert_eq!(item.prr_beneficiario_final_eur, 220.0);
+    }
+    for cae in [None, Some("620".into())] {
+        let filter = RankingFilter {
+            source: RankingSource::Prr,
+            ano: None,
+            imposto: None,
+            papel: None,
+            sede: None,
+            cae,
+            pme: None,
+            only_startup: false,
+            limit: 10,
+        };
+        let ranks = db.top_entities(&filter).unwrap();
+        let top = &ranks.entries[0];
+        assert_eq!(top.nif, ids[0]);
+        assert_eq!(top.registos, 2);
+        assert_eq!(top.valor_principal, 220.0);
+        assert_eq!(top.valor_secundario, Some(75.0));
+        let suppliers = db
+            .top_entities(&RankingFilter {
+                papel: Some("Fornecedor".to_owned()),
+                ..filter
+            })
+            .unwrap();
+        assert_eq!(suppliers.entries[0].registos, 1);
+        assert_eq!(suppliers.entries[0].valor_principal, 190.0);
+    }
+}
