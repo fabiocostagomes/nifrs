@@ -15,6 +15,7 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 | Situação | API | CLI com `--json` | MCP |
 |---|---|---|---|
 | Entidade sem registo na base | 404 e `error` | `{"found": false, "nif": "…"}`, código 0 | `{"found": false, "nif": "…"}` |
+| Operação ausente | 404 e `error` | `{"found": false, "operacao": "…"}`, código 0 | Igual à CLI |
 | Aviso sem operações aprovadas | 404 e `error` | `{"found": false, "aviso": "…"}`, código 0 | `{"found": false, "aviso": "…"}` |
 | NIF ou parâmetro inválido | 400 e `error` | `{"error": "…"}` em stderr, código 1 | `isError` e uma mensagem |
 | Rota ou método inexistente | 404 ou 405 e `error` | Mensagem de ajuda em stderr, código 2 | `isError` ou erro JSON-RPC |

@@ -1,0 +1,31 @@
+# Operações de financiamento
+
+A consulta local abre uma operação do Portugal 2030, do PRR, do Portugal 2020 ou do MAR 2020 pelo código completo. O aviso agrega várias operações. Por sua vez, cada operação pode ter vários participantes.
+
+```sh
+nifrs operacao COMPETE2030-FEDER-03125600
+nifrs --json operacao '01/C15-i05/2021.P25'
+```
+
+Conserva as maiúsculas, as barras, os sinais `+` e os zeros do código da edição. No exemplo do Portugal 2030, consulta a participação da NERLEI com o comando seguinte.
+
+```sh
+nifrs --json operacao COMPETE2030-FEDER-03125600 \
+  | jq '.participacoes[] | select(.nif == "502286296")'
+```
+
+## Como interpretar
+
+O campo `aprovado` na raiz pertence à operação. O mesmo campo dentro de `participacoes` diz respeito ao participante. Por exemplo, na edição de 15 de dezembro de 2026, a operação acima tem 793 550,37 € aprovados e sete entidades. A participação da NERLEI tem 159 821,04 € aprovados. Os valores podem ter mais de duas casas decimais na fonte. Arredonda apenas ao apresentar.
+
+- **Portugal 2030** apresenta os valores publicados por participante. Um zero publicado mantém-se zero, mesmo que o projeto tenha financiamento. O valor contratado pode incluir custos além do apoio.
+- **PRR** separa os papéis. Dentro do mesmo projeto, soma as parcelas do mesmo NIF em cada papel e indica quantas são. O valor contratado por um intermediário, por um fornecedor e pelo beneficiário final pode referir-se à mesma verba. Somá-los duplicaria o financiamento. O aviso é extraído do início do código do projeto quando está presente. Há investimentos diretos sem aviso.
+- **Portugal 2020 e MAR 2020** estimam a parte de cada participante multiplicando o apoio pela percentagem publicada. A ficha indica `quotas_estimadas`. Se faltar a percentagem, a estimativa fica ausente.
+- **Cobertura** inclui os NIFs coletivos elegíveis presentes na edição local. Uma participação desconhecida nunca recebe o saldo do financiamento por diferença. O título livre é omitido quando falta um beneficiário coletivo identificado. No PRR, um intermediário ou fornecedor por si só é insuficiente para mostrar o título. Os totais do projeto continuam visíveis. A ausência de um registo de pagamento não prova que não houve pagamento.
+- **Datas** de início e de conclusão mantêm-se separadas das respetivas previsões. A data de edição dos projetos pode diferir da dos participantes. Campos ausentes numa edição anterior ficam a `null`.
+
+## Integrações locais
+
+Com `nifrs serve`, usa `GET /api/v1/funding-operations/{codigo}`. Codifica cada barra como `%2F`, cada espaço como `%20` e cada sinal `+` como `%2B`. Por exemplo, `GET /api/v1/funding-operations/01%2FC15-i05%2F2021.P25`. No MCP, usa `funding_operation` com o argumento `codigo` sem codificação de URL.
+
+As respostas de sucesso têm o esquema `FundingOperation` da [especificação local](../crates/nifrs-cli/src/openapi.json). Um código ausente devolve HTTP 404. Na CLI em JSON e no MCP devolve `{"found":false,"operacao":"…"}`. Um código inválido é um erro. A consulta não precisa de credenciais, de rede nem de ficheiros privados.

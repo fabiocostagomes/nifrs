@@ -171,6 +171,7 @@ pub(super) enum CacheKey {
         beneficiario: Option<String>,
         limit: usize,
     },
+    FundingOperation(String),
     FundingCall {
         code: String,
         limit: usize,

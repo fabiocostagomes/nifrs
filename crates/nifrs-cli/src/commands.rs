@@ -357,6 +357,24 @@ pub(super) fn cmd_market(
     Ok(())
 }
 
+pub(super) fn cmd_operacao(
+    path: &Path,
+    codigo: &str,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(path)?;
+    match (db.operacao(codigo)?, as_json) {
+        (Some(operation), true) => println!("{}", serde_json::to_string_pretty(&operation)?),
+        (Some(operation), false) => format::print_operacao(&operation),
+        (None, true) => println!(
+            "{}",
+            serde_json::json!({"found":false,"operacao":codigo.trim()})
+        ),
+        (None, false) => println!("Sem operação com o código {} nesta edição.", codigo.trim()),
+    }
+    Ok(())
+}
+
 pub(super) fn cmd_aviso(
     path: &Path,
     text: Option<&str>,

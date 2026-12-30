@@ -134,6 +134,10 @@ nifrs market 500051070 --cpv 452
 
 O comando mostra a concentração por ano e compara a entidade com outras de valor próximo na mesma categoria de contratos. Na interface Web, a ficha inclui também uma rede interativa de relações. O [guia de relações e comparação](https://github.com/fabiocostagomes/nifrs/blob/main/docs/mercado.md) explica os critérios e as limitações.
 
+## Operações por entidade
+
+`nifrs operacao COMPETE2030-FEDER-03125600` mostra o apoio global e a parte de cada entidade. O [guia de operações](docs/operacoes.md) explica os papéis no PRR, as estimativas do Portugal 2020 e MAR 2020 e os dados em falta nas fontes.
+
 ## Avisos previstos e histórico de aprovações
 
 ```bash

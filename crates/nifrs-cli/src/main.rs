@@ -20,8 +20,8 @@ mod watch;
 
 use batch::cmd_batch;
 use commands::{
-    cmd_analyze, cmd_aviso, cmd_compare, cmd_indicators, cmd_lookup, cmd_market, cmd_region,
-    cmd_report, cmd_search, cmd_sector, cmd_top,
+    cmd_analyze, cmd_aviso, cmd_compare, cmd_indicators, cmd_lookup, cmd_market, cmd_operacao,
+    cmd_region, cmd_report, cmd_search, cmd_sector, cmd_top,
 };
 use std::fs;
 use std::io::{self, Write};
@@ -203,6 +203,11 @@ enum Commands {
         /// Categoria CPV com 2 a 8 algarismos (predefinido: a de maior valor com pelo menos três contratos)
         #[arg(long)]
         cpv: Option<String>,
+    },
+    /// Abre uma operação de financiamento e os montantes de cada participante identificado
+    Operacao {
+        /// Código completo da operação ou do projeto, incluindo sinais + e barras
+        codigo: String,
     },
     /// Consulta aprovações do Portugal 2030 e PRR ou o plano do Portugal 2030 com --previstos
     Aviso {
@@ -406,6 +411,7 @@ fn main() -> ExitCode {
         ),
         Some(Commands::Indicators { nif }) => cmd_indicators(&db_path, &nif, cli.json),
         Some(Commands::Market { nif, cpv }) => cmd_market(&db_path, &nif, cpv.as_deref(), cli.json),
+        Some(Commands::Operacao { codigo }) => cmd_operacao(&db_path, &codigo, cli.json),
         Some(Commands::Aviso {
             aviso,
             previstos,

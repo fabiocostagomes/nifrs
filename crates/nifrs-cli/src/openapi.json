@@ -124,6 +124,23 @@
           "type": "string"
         }
       },
+      "operacaoPath": {
+        "description": "Código completo da operação ou projeto. Codifica cada barra como %2F e cada sinal + como %2B.",
+        "examples": {
+          "prr": {
+            "value": "01/C15-i05/2021.P25"
+          },
+          "pt2030": {
+            "value": "COMPETE2030-FEDER-03125600"
+          }
+        },
+        "in": "path",
+        "name": "codigo",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "papel": {
         "in": "query",
         "name": "papel",
@@ -3386,6 +3403,15 @@
         ],
         "type": "string"
       },
+      "FonteOperacao": {
+        "enum": [
+          "pt2030",
+          "prr",
+          "pt2020",
+          "mar2020"
+        ],
+        "type": "string"
+      },
       "Freguesia": {
         "properties": {
           "codigo_ine": {
@@ -3431,6 +3457,26 @@
       },
       "FundingCalls": {
         "$ref": "#/components/schemas/PesquisaAvisos"
+      },
+      "FundingOperation": {
+        "$ref": "#/components/schemas/Operacao"
+      },
+      "FundingOperationNotFound": {
+        "description": "Código de operação ausente na CLI e no MCP. A API devolve 404.",
+        "properties": {
+          "found": {
+            "const": false,
+            "type": "boolean"
+          },
+          "operacao": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operacao",
+          "found"
+        ],
+        "type": "object"
       },
       "GleifGroupInfo": {
         "properties": {
@@ -4076,6 +4122,221 @@
         ],
         "type": "object"
       },
+      "Operacao": {
+        "properties": {
+          "aprovado": {
+            "description": "Valores globais da operação. Nunca se obtêm somando diferentes papéis.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "area_tematica": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "aviso_codigo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "aviso_designacao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "beneficiario_identificado": {
+            "description": "Sem beneficiário coletivo identificado omite-se o título livre. Um\nintermediário ou fornecedor do PRR não identifica o beneficiário final.",
+            "type": "boolean"
+          },
+          "cae": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "cofinanciamento_pct": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "concelho": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conclusao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conclusao_prevista": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "custo_elegivel": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "designacao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edicao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edicao_entidades": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "emprestimos": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "estado": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "executado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fonte": {
+            "$ref": "#/components/schemas/FonteOperacao"
+          },
+          "fundo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inicio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inicio_previsto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "investimento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nota": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pago": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "participacoes": {
+            "items": {
+              "$ref": "#/components/schemas/Participacao"
+            },
+            "type": "array"
+          },
+          "programa": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quotas_estimadas": {
+            "description": "As parcelas de apoio por entidade são estimativas proporcionais no PT/MAR 2020.",
+            "type": "boolean"
+          },
+          "subvencoes": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fonte",
+          "codigo",
+          "designacao",
+          "edicao",
+          "edicao_entidades",
+          "programa",
+          "fundo",
+          "investimento",
+          "estado",
+          "aviso_codigo",
+          "aviso_designacao",
+          "area_tematica",
+          "cae",
+          "concelho",
+          "inicio",
+          "inicio_previsto",
+          "conclusao_prevista",
+          "conclusao",
+          "nota",
+          "custo_elegivel",
+          "cofinanciamento_pct",
+          "aprovado",
+          "executado",
+          "pago",
+          "subvencoes",
+          "emprestimos",
+          "total_entidades",
+          "beneficiario_identificado",
+          "quotas_estimadas",
+          "participacoes"
+        ],
+        "type": "object"
+      },
       "ParceiroPrincipal": {
         "properties": {
           "nif": {
@@ -4093,6 +4354,76 @@
           "nif",
           "nome",
           "quota_valor_pct"
+        ],
+        "type": "object"
+      },
+      "Participacao": {
+        "properties": {
+          "aprovado": {
+            "description": "No Portugal 2020 e no MAR 2020, estimativa pela percentagem publicada.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "contratado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "executado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "pago": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "papel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parcelas": {
+            "description": "Número de linhas do mesmo NIF neste papel e nesta operação.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "percentagem": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "papel",
+          "parcelas",
+          "percentagem",
+          "contratado",
+          "aprovado",
+          "executado",
+          "pago"
         ],
         "type": "object"
       },
@@ -6110,6 +6441,32 @@
         "summary": "Operações aprovadas num aviso"
       }
     },
+    "/api/v1/funding-operations/{codigo}": {
+      "get": {
+        "operationId": "fundingOperation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/operacaoPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundingOperation"
+                }
+              }
+            },
+            "description": "Operação de financiamento e participações por entidade e papel"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Operação de financiamento e participações por entidade e papel"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "openapi",
@@ -6440,6 +6797,7 @@
     "indicators": "Indicators",
     "lookup": "Entity",
     "market": "Market",
+    "operacao": "FundingOperation",
     "region": "Regions",
     "region <SEDE>": "Region",
     "search": "Hits",
@@ -6480,6 +6838,10 @@
       "FundingCall",
       "FundingCalls",
       "FundingCallNotFound"
+    ],
+    "funding_operation": [
+      "FundingOperation",
+      "FundingOperationNotFound"
     ],
     "lookup_ine_cae": [
       "Ine"

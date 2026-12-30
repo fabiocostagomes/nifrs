@@ -329,6 +329,17 @@
       "options": [],
       "positionals": []
     },
+    "operacao": {
+      "commands": {},
+      "options": [],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
     "region": {
       "commands": {},
       "options": [

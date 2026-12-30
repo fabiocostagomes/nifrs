@@ -3,6 +3,7 @@ mod avisos;
 mod batch;
 mod comparison;
 mod market;
+mod operacao;
 mod profile;
 mod rankings;
 mod status;
@@ -19,6 +20,7 @@ pub use avisos::{print_aviso, print_aviso_ausente, print_avisos, print_plano};
 pub use batch::{format_batch_csv, print_batch_table};
 pub use comparison::print_comparison;
 pub use market::print_market;
+pub use operacao::print_operacao;
 pub use profile::{print_profile, print_search_hits, print_vies_result};
 pub use rankings::{
     print_ranking, print_region_list, print_region_summary, print_sector_list, print_sector_summary,

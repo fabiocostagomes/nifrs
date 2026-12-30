@@ -70,6 +70,8 @@ def check_errors(command, base, opener):
             ("/api/v1/funding-calls/planned?desde=2026-02-29", 400),
             ("/api/v1/funding-calls/planned?beneficiario=abc", 400),
             ("/api/v1/funding-calls/XPTO-2000-1", 404),
+            ("/api/v1/funding-operations/---", 400),
+            ("/api/v1/funding-operations/NIFRS-AUSENTE-0", 404),
             *[(entity + MISSING + suffix, 404) for suffix in ("", "/analytics", "/indicators", "/market", "/report")]]:
         try:
             opener.open(base + path, timeout=60)
@@ -214,6 +216,46 @@ def check_calls(command, db, get):
     return samples[-1][1]
 
 
+def check_operations(command, db, get):
+    """Os totais pertencem ao projeto. Cada entidade conserva os seus próprios valores."""
+    queries = [
+        ("pt2030", "SELECT codigo_operacao, fundo_aprovado FROM pt2030_operacoes "
+         "WHERE instr(codigo_operacao, '+') AND codigo_operacao IN ("
+         "SELECT codigo_operacao FROM pt2030_entidades GROUP BY 1 HAVING count(*)>1) "
+         "ORDER BY 1 LIMIT 1"),
+        ("pt2030", "SELECT codigo_operacao, fundo_aprovado FROM pt2030_operacoes o "
+         "WHERE NOT EXISTS (SELECT 1 FROM pt2030_entidades e WHERE e.codigo_operacao=o.codigo_operacao) "
+         "ORDER BY 1 LIMIT 1"),
+        ("prr", "SELECT cd_projeto, valor_aprovado FROM prr_projetos "
+         "WHERE instr(cd_projeto,'/') ORDER BY 1 LIMIT 1"),
+        ("pt2020", "SELECT codigo_operacao, apoio_aprovado FROM pt2020_operacoes "
+         "WHERE programa_fonte='PT2020' ORDER BY 1 LIMIT 1"),
+        ("mar2020", "SELECT codigo_operacao, apoio_aprovado FROM pt2020_operacoes "
+         "WHERE programa_fonte='MAR2020' ORDER BY 1 LIMIT 1"),
+    ]
+    with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        samples = [(source, *row) for source, sql in queries if (row := conn.execute(sql).fetchone())]
+    assert samples
+    missing = "NIFRS-AUSENTE-0"
+    codes = [item[1] for item in samples] + [missing]
+    answers = [json.loads(subprocess.check_output([*command, "operacao", code, "--json"])) for code in codes]
+    assert answers == call_tools(command, [("funding_operation", {"codigo": code}) for code in codes])
+    assert answers[-1] == {"found": False, "operacao": missing}
+    for (source, code, value), result in zip(samples, answers[:-1], strict=True):
+        check_contract(SPEC, SPEC["x-cli"]["operacao"], result, "operacao")
+        url = "/api/v1/funding-operations/" + urllib.parse.quote(code, safe="")
+        assert get(url) == result
+        assert (result["fonte"], result["codigo"], result["aprovado"]) == (source, code, value)
+        people = result["participacoes"]
+        assert len({p["nif"] for p in people}) == result["total_entidades"]
+        assert len({(p["nif"], p["papel"]) for p in people}) == len(people)
+        assert all(p["parcelas"] > 0 for p in people)
+        if not result["beneficiario_identificado"]:
+            assert result["designacao"] is None
+    print("OK · Operações e participações por papel concordam nas três interfaces")
+    return codes[0]
+
+
 def check_plan(command, get, sources):
     """Compara as previsões nas três interfaces e abre uma edição do histórico."""
     route = "/api/v1/funding-calls/planned"
@@ -303,6 +345,7 @@ def check(binary, db, previous=None, web=False):
         check_market(command, get, nif, market)
         check_outputs(command, get, nif)
         call = check_calls(command, db, get)
+        operation = check_operations(command, db, get)
         check_plan(command, get, status["sources"])
         check_errors(command, base, opener)
         if status.get("indicator_coverage"):
@@ -329,7 +372,8 @@ def check(binary, db, previous=None, web=False):
             if path.endswith(("/vies", "/ine-cae", "/ine/{revisao}")):
                 continue
             url = path.replace("{nif}", nif).replace("{cae}", "62").replace("{sede}", "Lisboa")
-            url = url.replace("{codigo}", urllib.parse.quote(call, safe=""))
+            code = operation if "/funding-operations/" in path else call
+            url = url.replace("{codigo}", urllib.parse.quote(code, safe=""))
             url += {"search": "?q=Porto", "compare": f"?nifs={nif},500391670"}.get(
                 meta["get"]["operationId"], "")
             if path.endswith("/report"):

@@ -7,6 +7,7 @@ mod funding;
 mod health;
 mod indicators;
 mod market;
+mod operacoes;
 mod rankings;
 mod search;
 mod sectors;
@@ -29,6 +30,7 @@ pub use market::{
     CategoriaMercado, Comparacao, Concentracao, ConcentracaoPapel, EntidadeSemelhante, Mercado,
     Metrica, ParceiroPrincipal, normalizar_cpv,
 };
+pub use operacoes::{FonteOperacao, Operacao, Participacao, codigo_operacao};
 pub use sectors::cae_division_label_pt;
 pub use source_types::{
     BaseAnuncioItem, BaseAnunciosSummary, BaseContractItem, BaseHistoricalTotals,
