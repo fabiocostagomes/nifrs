@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { count, date, money, includesSource } from './model'
+import { comparisonValue, coverage, indicators } from './coverage'
 import { filters } from './types'
 import { SavedList } from './saved-list'
 import { PortfolioView, PasteList } from './crossings'
@@ -151,7 +152,7 @@ export function Results({
   if (
     !includesSource(db, fund) ||
     (options.startup && !includesSource(db, 'startup')) ||
-    (options.cpv && !db.sources.some((s) => s.fonte.startsWith('base_contratos_')))
+    (options.cpv && !coverage(db, 'contracts').available)
   )
     return <Notice>Esta edição não inclui todas as fontes necessárias para a pesquisa.</Notice>
   if (!list) return <Notice error={error} />
@@ -285,20 +286,8 @@ export function Entities({ initial = '' }: { initial?: string }) {
   )
 }
 
-const fields: Record<keyof Figures, string> = {
-  base_hist_adjudicatario_eur: 'BASE · fornecedor, histórico',
-  base_hist_adjudicante_eur: 'BASE · comprador, histórico',
-  base_mod_delta_preco_eur: 'Alteração de preço · BASE',
-  base_anuncios_preco_base_eur: 'Anúncios · preço base',
-  prr_beneficiario_final_eur: 'PRR · beneficiário final',
-  pt2030_fundo_aprovado_eur: 'Portugal 2030 · aprovado',
-  pt2020_quota_estimada_eur: 'PT / MAR 2020 · estimativa',
-  eu_fts_contratado_eur: 'UE · contratado',
-  eu_fts_consumido_eur: 'UE · consumido',
-  bf_total_eur: 'Benefícios fiscais',
-  igf_recebido_eur: 'IGF · recebido',
-}
 function ComparisonGrid({ ids }: { ids: string[] }) {
+  const { db, visit } = useDesk()
   const { value, error } = useQuery(ids.join(','), () => window.nifrs.compare(ids))
   if (!value) return <Notice error={error} />
   return (
@@ -321,30 +310,53 @@ function ComparisonGrid({ ids }: { ids: string[] }) {
           </tr>
         </thead>
         <tbody>
-          {(['sede', 'cae', 'lei'] as const).map((f) => (
+          {(['nif', 'sede', 'cae', 'lei'] as const).map((f) => (
             <tr key={f}>
               <td>{f === 'sede' ? 'Sede' : f.toUpperCase()}</td>
               {value.map((e) => (
-                <td key={e.nif}>{e.summary?.[f] ?? '—'}</td>
+                <td key={e.nif}>{f === 'nif' ? <Nif value={e.nif} /> : (e.summary?.[f] ?? '—')}</td>
               ))}
             </tr>
           ))}
-          {Object.entries(fields).map(([field, label]) => {
-            const amounts = value.map((e) => e.summary?.[field as keyof Figures] ?? null)
-            const max = Math.max(...amounts.map((n) => Math.abs(n || 0)), 1)
+          {(Object.keys(indicators) as (keyof Figures)[]).map((field) => {
+            const { label, group, records } = indicators[field]
+            const { available, period } = coverage(db, group)
+            const amounts = value.map((e) => comparisonValue(e, field, available))
+            const max = Math.max(
+              ...amounts.map((n) => (typeof n === 'number' ? Math.abs(n) : 0)),
+              1,
+            )
             return (
               <tr key={field}>
-                <td>{label}</td>
+                <td>
+                  {label}
+                  <small>
+                    <button
+                      className="source-origin"
+                      aria-label={'Ver fontes de ' + label + ' · ' + period}
+                      onClick={() => visit('data', field)}
+                    >
+                      {period}
+                      <ChevronRight size={12} />
+                    </button>
+                  </small>
+                </td>
                 {amounts.map((n, i) => (
-                  <td key={ids[i]} className="num">
-                    {money(n)}
-                    {n != null && (
-                      <meter
-                        min={0}
-                        max={max}
-                        value={Math.abs(n)}
-                        aria-label={'Valor absoluto · ' + label}
-                      />
+                  <td key={value[i].nif} className="num">
+                    {typeof n !== 'number' ? (
+                      <span className="muted small">{n}</span>
+                    ) : (
+                      <>
+                        <span title={'Registos · ' + count(value[i].summary![records])}>
+                          {money(n)}
+                        </span>
+                        <meter
+                          min={0}
+                          max={max}
+                          value={Math.abs(n)}
+                          aria-label={'Valor absoluto · ' + label}
+                        />
+                      </>
                     )}
                   </td>
                 ))}
@@ -354,8 +366,8 @@ function ComparisonGrid({ ids }: { ids: string[] }) {
         </tbody>
       </table>
       <p className="caption-note">
-        Barras à escala do maior valor absoluto em cada linha. A ausência de registos pode originar
-        totais a zero.
+        Cada linha tem a sua escala de valores absolutos. Seleciona o período para consultar as
+        fontes. Um total de zero pode incluir registos sem montante individual discriminado.
       </p>
     </div>
   )

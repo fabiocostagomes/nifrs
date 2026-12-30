@@ -27,8 +27,8 @@ export async function compareBeneficiaries(
   const entities = new Map<string, Participation>()
   const codes = editions.map((entry) => entry.aviso.codigo)
   const unidentified: string[] = []
-  // O plano mostra apenas três exemplos por aviso. Pedir a lista completa ao Rust,
-  // uma edição de cada vez, e conservar as operações em colunas independentes.
+  // Voltar a confirmar cada edição no Rust para identificar alterações desde a
+  // leitura do plano e operações que não têm beneficiário identificado.
   for (const [index, entry] of editions.entries()) {
     const code = codes[index]
     const call = await read(code)

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import {
   Building2,
   CalendarDays,
+  ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Database,
@@ -25,9 +26,11 @@ import { Entities, Comparison, Watching } from './entities'
 import { Home, Contracts } from './overview'
 import { Rankings, Directory } from './analysis'
 import { count, date, matches } from './model'
+import { coverage, indicators, sourceWarnings } from './coverage'
 import { ThemeMenu, useAppearance } from './theme'
 import { PrivateNotices, ReminderStatus } from './private-notices'
 import {
+  Choice,
   DeskProvider,
   has,
   message,
@@ -39,7 +42,7 @@ import {
   useTask,
 } from './shared'
 import type { Destination, Section, Visit } from './shared'
-import type { Entity, Ranking, Status } from './types'
+import type { Entity, Figures, Ranking, Source, Status } from './types'
 import type { Portfolio } from './portfolio'
 
 const pages = [
@@ -70,11 +73,71 @@ function DataControls({ refresh, choose }: { refresh: () => void; choose: () => 
     </div>
   )
 }
-function Data({ db, refresh, choose }: Controls & { db: Status }) {
-  const [query, search] = useState('')
+function SourceRow({ source: s, db }: { source: Source; db: Status }) {
+  const [expanded, setExpanded] = useState(false)
+  const age = db.source_age_days?.[s.fonte]
+  const warnings = sourceWarnings(db, s.fonte)
+  return (
+    <>
+      <tr>
+        <td>
+          <button
+            className="source-origin"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ChevronRight size={14} />
+            {s.fonte}
+          </button>
+          <small>{s.resource_title}</small>
+        </td>
+        <td>
+          {s.entidade_oficial}
+          <small>{s.license === 'notspecified' ? 'Licença não indicada' : s.license}</small>
+        </td>
+        <td className="nowrap">
+          {date(s.last_modified)}
+          {warnings.length > 0 && <small>Rever edição</small>}
+        </td>
+        <td className="num">{count(s.rows_total)}</td>
+        <td className="num">{count(s.rows_kept)}</td>
+      </tr>
+      {expanded && (
+        <tr>
+          <td className="source-details" colSpan={5}>
+            <div className="row">
+              <span>Incorporada em {date(s.synced_at)}</span>
+              {age != null && age >= 0 && (
+                <span>
+                  Edição de há {count(age)} {age === 1 ? 'dia' : 'dias'}
+                </span>
+              )}
+              <span>Excluídas por privacidade · {count(s.rows_filtered_rgpd)}</span>
+              <span>Sem correspondência · {count(s.orphans)}</span>
+            </div>
+            {warnings.map((w) => (
+              <small key={w}>{w}</small>
+            ))}
+          </td>
+        </tr>
+      )}
+    </>
+  )
+}
+
+function Data({ db, refresh, choose, initial = '' }: Controls & { db: Status; initial?: string }) {
+  const [query, search] = useState(initial === 'pt2030' ? initial : '')
+  const [indicator, select] = useState(
+    Object.hasOwn(indicators, initial) ? indicators[initial as keyof Figures] : null,
+  )
+  const [scope, setScope] = useState<'all' | 'warnings' | 'empty'>('all')
   const task = useTask()
-  const rows = db.sources.filter((s) =>
-    matches([s.fonte, s.resource_title, s.entidade_oficial, s.license].join(' '), query),
+  const sources = indicator ? coverage(db, indicator.group).sources : db.sources
+  const rows = sources.filter(
+    (s) =>
+      (scope === 'all' ||
+        (scope === 'empty' ? s.rows_kept === 0 : sourceWarnings(db, s.fonte).length > 0)) &&
+      matches([s.fonte, s.resource_title, s.entidade_oficial, s.license].join(' '), query),
   )
   return (
     <>
@@ -117,12 +180,31 @@ function Data({ db, refresh, choose }: Controls & { db: Status }) {
           <Official page="plan">Plano Anual de Avisos</Official>
           <Official page="calls">Avisos publicados</Official>
         </div>
-        <div className="row spread">
+        <div className="row source-filter">
           <h3>
             {rows.length} de {db.sources.length} fontes
           </h3>
+          <Choice
+            label="Estado das fontes"
+            options={{ all: 'Todas', warnings: 'Com aviso', empty: 'Sem registos' }}
+            value={scope}
+            change={setScope}
+          />
           <SearchBox value={query} change={search} hint="Fonte ou organismo" />
+          {(indicator || scope !== 'all' || query) && (
+            <button
+              className="link"
+              onClick={() => {
+                select(null)
+                setScope('all')
+                search('')
+              }}
+            >
+              Repor
+            </button>
+          )}
         </div>
+        {indicator && <p className="muted">Fontes do indicador · {indicator.label}</p>}
         <table>
           <thead>
             <tr>
@@ -135,23 +217,17 @@ function Data({ db, refresh, choose }: Controls & { db: Status }) {
           </thead>
           <tbody>
             {rows.map((s) => (
-              <tr key={s.fonte}>
-                <td>
-                  {s.fonte}
-                  <small>{s.resource_title}</small>
-                </td>
-                <td>
-                  {s.entidade_oficial}
-                  <small>{s.license}</small>
-                </td>
-                <td className="nowrap">{date(s.last_modified)}</td>
-                <td className="num">{count(s.rows_total)}</td>
-                <td className="num">{count(s.rows_kept)}</td>
-              </tr>
+              <SourceRow key={s.fonte} source={s} db={db} />
             ))}
           </tbody>
         </table>
-        {!rows.length && <Notice>Sem fontes para esta pesquisa.</Notice>}
+        {!rows.length && (
+          <Notice>
+            {indicator && !sources.length
+              ? 'Esta base não inclui as fontes deste indicador.'
+              : 'Sem fontes para esta pesquisa.'}
+          </Notice>
+        )}
       </div>
     </>
   )
@@ -252,7 +328,7 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
           missing('Sem aprovações do Portugal 2030 ou do PRR nesta base.')
         )
       case 'data':
-        return <Data db={db} refresh={refresh} choose={choose} />
+        return <Data db={db} refresh={refresh} choose={choose} initial={seed} />
     }
   }
   return (

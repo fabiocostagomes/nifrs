@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { ArrowRight, ChevronRight, ChevronLeft, ArrowUpRight } from 'lucide-react'
-import { compact, count, date, money, months, names, ordered, today, includesSource } from './model'
+import { compact, count, date, money, months, names, ordered, today } from './model'
 import {
   Choice,
   EntityLink,
@@ -17,14 +17,9 @@ import type { Remote } from './shared'
 import { sources } from './types'
 import type { ContractFilter, Plan, Ranking, Month } from './types'
 import { Results } from './entities'
+import { coverage, rankingGroup } from './coverage'
 import { ReminderStatus } from './private-notices'
 
-export function baseYears(keys: string[]) {
-  return keys
-    .flatMap((key) => key.match(/^base_contratos_(\d{4})$/)?.slice(1) ?? [])
-    .sort()
-    .reverse()
-}
 function Series({ year, rows, quantity }: { year: string; rows: Month[]; quantity: boolean }) {
   const { visit } = useDesk()
   const [selected, select] = useState<number>()
@@ -180,7 +175,7 @@ function Spotlight({ start }: { start: Ranking }) {
         </h2>
         <Choice label="Fonte da classificação" options={sources} value={source} change={pick} />
       </div>
-      {!includesSource(db, source) ? (
+      {!coverage(db, rankingGroup[source]).available ? (
         <Notice>Esta edição não inclui a fonte selecionada.</Notice>
       ) : !value ? (
         <Notice error={error} />
@@ -233,7 +228,7 @@ function Agenda({ plan }: { plan: Remote<Plan> }) {
       false,
       now,
     )
-  const hasNotices = db.sources.some((s) => s.fonte.startsWith('base_anuncios_'))
+  const hasNotices = coverage(db, 'calls').available
   const notices = useQuery(now, () =>
     hasNotices
       ? window.nifrs.contracts({ mode: 'notices', text: '', cpv: '', from: now, to: '' })
@@ -361,7 +356,7 @@ function Agenda({ plan }: { plan: Remote<Plan> }) {
 export function Home({ plan }: { plan: Remote<Plan> }) {
   const { db, visit } = useDesk()
   const [text, change] = useState('')
-  const years = baseYears(db.sources.map((s) => s.fonte))
+  const { years } = coverage(db, 'contracts')
   return (
     <>
       <PageTitle title="Visão geral">
@@ -375,7 +370,11 @@ export function Home({ plan }: { plan: Remote<Plan> }) {
         <div className="overview-left">
           {!!years.length && <Trend years={years} />}
           <Spotlight
-            start={years.length ? 'base' : has(db, 'pt2030_entidades') ? 'pt2030' : 'prr'}
+            start={
+              (Object.keys(sources) as Ranking[]).find(
+                (key) => coverage(db, rankingGroup[key]).available,
+              ) ?? 'base'
+            }
           />
         </div>
         <Agenda plan={plan} />
@@ -405,9 +404,7 @@ export function Contracts({ initial = '' }: { initial?: string }) {
   const { value, error } = useQuery(key, () => window.nifrs.contracts(filter), 300)
   const notices = filter.mode === 'notices',
     ending = filter.mode === 'ending'
-  const enabled = db.sources.some((s) =>
-    s.fonte.startsWith(notices ? 'base_anuncios_' : 'base_contratos_'),
-  )
+  const enabled = coverage(db, notices ? 'calls' : 'contracts').available
   const rows = value?.slice(0, 100)
   const item = rows?.find((r) => r.id === selected) || rows?.[0]
   const list = useRef<HTMLDivElement>(null)

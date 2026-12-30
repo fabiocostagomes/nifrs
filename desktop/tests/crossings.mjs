@@ -1,6 +1,7 @@
 import { _electron } from 'playwright-core'
 import { constants, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
 import electron from 'electron'
 
@@ -146,10 +147,38 @@ try {
   await table.waitFor()
   assert.equal(await table.locator('tbody').count(), 3)
   await nav('Comparar')
+  await search.fill('500330212')
+  await button('Adicionar à comparação · 500330212').click()
+  await button('Ver seleção (2)').click()
+  const approval = main.locator('.compare-grid tr').filter({ hasText: 'Portugal 2030 · aprovado' })
+  await approval.locator('meter').first().waitFor()
+  assert.equal(await approval.locator('meter').count(), 2)
+  await shot('comparison-sources')
+  await approval.locator('.source-origin').click()
+  assert.equal(await main.locator('tbody tr').count(), 1)
+  await button('pt2030_entidades').click()
+  await main
+    .locator('.source-details')
+    .getByText(/Incorporada em/)
+    .waitFor()
+  await button('Repor').click()
+  await search.fill('eu_fts_2025')
+  await main.getByText('18 dez 2026').first().waitFor()
+  await nav('Comparar')
   await button('Cruzar avisos').click()
   await table.waitFor()
   assert.equal(await main.getByLabel('Origem dos NIFs').inputValue(), 'comparison')
   assert.equal(await table.locator('tbody').count(), 3)
+  await main.locator('.match-heading .source-origin').click()
+  assert.equal(await search.inputValue(), 'pt2030')
+  await button('pt2030_plano').click()
+  await main.locator('.source-details').waitFor()
+  await shot('plan-sources')
+  await main.getByLabel('Estado das fontes').selectOption('warnings')
+  const status = await w.evaluate(() => window.nifrs.status())
+  if (status.warnings.some((msg) => msg.startsWith('pt2030_plano ')))
+    await button('pt2030_plano').waitFor()
+  await nav('Acompanhar')
   await main.getByLabel('Origem dos NIFs').selectOption('temporary')
   await button('Limpar lista').click()
   assert.equal(await main.locator('option[value=temporary]').count(), 0)
@@ -165,6 +194,28 @@ try {
   await table.waitFor()
   assert.equal(await main.locator('option[value=temporary]').count(), 0)
   assert.equal((await w.evaluate(() => window.nifrs.watchList())).length, 1)
+  const clone = new DatabaseSync(database)
+  try {
+    clone.exec("DELETE FROM fontes_sync WHERE fonte='pt2030_entidades'")
+  } finally {
+    clone.close()
+  }
+  await nav('Fontes e dados')
+  await button('Reler base').click()
+  await w.locator('nav button[aria-current=page]').getByText('Visão geral').waitFor()
+  await nav('Acompanhar')
+  await button('Cruzamentos').click()
+  await main.getByText(/O cruzamento precisa do plano/).waitFor()
+  await nav('Comparar')
+  for (const id of [nif, '500330212']) {
+    await search.fill(id)
+    await button('Adicionar à comparação · ' + id).click()
+  }
+  await button('Ver seleção (2)').click()
+  await approval.getByText('Fonte ausente').waitFor()
+  assert.equal(await approval.getByText('Sem fonte').count(), 2)
+  assert.equal(await approval.locator('meter').count(), 0)
+  await shot('missing-source')
   assert.deepEqual(faults, [])
   console.log('OK · NIF, lista temporária, favoritos, histórico, acompanhamento, comparação e CSV.')
 } finally {

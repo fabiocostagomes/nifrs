@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ArrowUpRight, Download, ChevronRight } from 'lucide-react'
+import { coverage, measured } from './coverage'
 import { Follow, Pick } from './entities'
 import { Reference, Budgets } from './analysis'
 import { ProfileForecasts } from './crossings'
@@ -74,7 +75,7 @@ function PreviousFunds({ p }: { p: ProfileData }) {
         </>
       )}
       <h3>Portugal 2020 e MAR 2020</h3>
-      {!has(db, 'pt2020_beneficiarios') ? (
+      {!coverage(db, 'earlier').available ? (
         <p>Fonte ausente da base.</p>
       ) : !b.total_operacoes ? (
         <p>Sem operações identificadas.</p>
@@ -400,7 +401,9 @@ function Funding({ p }: Props) {
       />
       <PreviousFunds p={p} />
       <h3>Fundos europeus de gestão direta · EU FTS</h3>
-      {!eu.total_registos ? (
+      {!coverage(db, 'eu').available ? (
+        <p className="muted">Fonte ausente da base.</p>
+      ) : !eu.total_registos ? (
         <p className="muted">Sem registos nesta edição.</p>
       ) : (
         <Sheet
@@ -579,6 +582,7 @@ function ContractAnalysis({ p }: Props) {
 }
 
 function Tenders({ p }: Props) {
+  const { db } = useDesk()
   const b = p.portal_base
   const [role, pick] = useState<'supplier' | 'buyer' | 'notices' | 'changes' | 'analysis'>(
     b.como_adjudicatario.total_no_periodo
@@ -608,7 +612,10 @@ function Tenders({ p }: Props) {
         value={role}
         change={pick}
       />
-      {role === 'analysis' ? (
+      {!coverage(db, role === 'notices' ? 'calls' : role === 'changes' ? 'changes' : 'contracts')
+        .available ? (
+        <Notice>Faltam dados do Portal BASE para esta consulta.</Notice>
+      ) : role === 'analysis' ? (
         <ContractAnalysis p={p} />
       ) : role === 'notices' ? (
         b.anuncios.total_anuncios ? (
@@ -690,14 +697,23 @@ function Tenders({ p }: Props) {
   )
 }
 function Fiscal({ p }: Props) {
+  const { db } = useDesk()
+  const amount = (euros: number, records: number, group: 'tax' | 'grants') => {
+    const value = measured(euros, records, coverage(db, group).available)
+    return typeof value === 'number' ? money(value) : <span className="muted small">{value}</span>
+  }
   const s = p.subvencoes,
     f = p.beneficios_fiscais
   return (
     <>
       <div className="stats">
-        <Metric label="Benefícios fiscais">{money(f.valor_total)}</Metric>
-        <Metric label="IGF · recebido">{money(s.valor_total_recebido)}</Metric>
-        <Metric label="IGF · concedido">{money(s.valor_total_concedido)}</Metric>
+        <Metric label="Benefícios fiscais">{amount(f.valor_total, f.total_registos, 'tax')}</Metric>
+        <Metric label="IGF · recebido">
+          {amount(s.valor_total_recebido, s.total_recebidas, 'grants')}
+        </Metric>
+        <Metric label="IGF · concedido">
+          {amount(s.valor_total_concedido, s.total_concedidas, 'grants')}
+        </Metric>
       </div>
       <Sheet
         heading="Benefícios fiscais · AT"
@@ -716,9 +732,6 @@ function Fiscal({ p }: Props) {
           money(r.valor),
         ])}
       />
-      {!f.total_registos && !s.total_recebidas && !s.total_concedidas && (
-        <Notice>Sem benefícios ou subvenções nesta edição.</Notice>
-      )}
     </>
   )
 }

@@ -9,12 +9,16 @@ export type Source = {
   last_modified: string | null
   rows_total: number
   rows_kept: number
+  rows_filtered_rgpd: number
+  orphans: number
+  synced_at: string | null
 }
 export type Status = {
   db_path: string
   built_at: string | null
   total_entities: number
   sources: Source[]
+  source_age_days: Record<string, number | null>
   warnings: string[]
   schema_version: number
   variant: string
@@ -170,10 +174,22 @@ export type Figures = {
   base_mod_delta_preco_eur: number
   base_anuncios_preco_base_eur: number
 }
+export type Counts = {
+  prr_projetos_count: number
+  pt2030_operacoes_count: number
+  pt2020_operacoes_count: number
+  eu_fts_registos_count: number
+  bf_registos_count: number
+  igf_recebido_count: number
+  base_hist_adjudicante_count: number
+  base_hist_adjudicatario_count: number
+  base_mod_count: number
+  base_anuncios_count: number
+}
 export type Compared = {
   nif: string
   found: boolean
-  summary?: Entity & Figures & { pme: boolean | null; lei?: string }
+  summary?: Entity & Figures & Counts & { pme: boolean | null; lei?: string }
 }
 export type CatalogRow = {
   total_entidades: number

@@ -790,6 +790,38 @@ td meter {
 .compare-grid {
   table-layout: fixed;
 }
+.source-filter,
+.source-details .row {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.source-filter h3 {
+  margin-right: auto;
+}
+.source-details {
+  background: var(--shade);
+  font-size: 12px;
+}
+.source-origin {
+  display: inline-flex;
+  align-items: center;
+  text-align: left;
+  gap: 5px;
+  max-width: 100%;
+}
+.source-origin:hover,
+.source-origin[aria-expanded='true'] {
+  color: var(--accent);
+}
+.source-origin svg {
+  flex-shrink: 0;
+}
+.source-origin[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.compare-grid .nif {
+  justify-content: flex-end;
+}
 .compare-grid td:not(:first-child),
 .compare-grid th:not(:first-child) {
   text-align: right;

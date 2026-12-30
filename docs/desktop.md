@@ -8,17 +8,17 @@ Em Linux, abre o atalho **nifrs** se estiver instalado. Para usar o pacote já c
 
 - Em **Visão geral**, pesquisa por nome ou NIF. Usa **Ctrl+K** (**⌘K** no macOS) para selecionar o campo de pesquisa da vista atual. Se não existir, abre **Entidades**.
 - A barra lateral recolhe com as duas setas junto ao logótipo. Ao alternar entre áreas, manténs os filtros da sessão. Uma ligação para uma consulta específica substitui os filtros dessa área.
-- Em **Fontes e dados**, pesquisa uma fonte ou organismo, confirma a edição, a licença e as linhas mantidas. **Verificar base** executa o diagnóstico local. **Escolher base** valida outro ficheiro e **Reler base** volta a carregar a edição em uso.
+- Em **Fontes e dados**, pesquisa uma fonte ou organismo. O filtro **Com aviso** mostra as fontes assinaladas pelo diagnóstico. Abre o nome para distinguir a data de edição da data de incorporação e confirmar as exclusões por privacidade e as linhas sem correspondência. **Verificar base** executa o diagnóstico local. **Escolher base** valida outro ficheiro e **Reler base** volta a carregar a edição em uso.
 
 ## Entidades, comparação e acompanhamento
 
 1. Pesquisa `508085888` e abre a ficha. Em **Resumo**, seleciona a CAE para consultar o setor. **Fundos** reúne PRR, Portugal 2030, Portugal 2020, MAR 2020 e fundos de gestão direta da UE. Nos projetos com código de aviso, segue a ligação até às aprovações. Usa **Voltar** ou **Esc** para recuperar a ficha anterior.
 2. Em **Contratos**, alterna entre fornecedor, comprador, anúncios, modificações e análise. O resumo histórico pode abranger mais anos do que as listas de contratos. Em **AT e IGF**, consulta benefícios fiscais, subvenções e doações. **Relações**, **Mercado** e **Indicadores** mostram parceiros, grupos económicos, concentração por categoria, séries anuais e dados setoriais quando disponíveis.
 3. Usa **Dossiê** para guardar a ficha em Markdown ou HTML imprimível. Em **Entidades**, limpa os filtros e usa **Enriquecer lista** para ler NIFs de um TXT ou CSV e guardar os resultados em CSV.
-4. Adiciona a entidade à comparação e procura outra, por exemplo `500051070`. Em **Comparar**, as barras usam a mesma escala em cada linha e o valor absoluto de cada montante. A seleção de duas a dez entidades dura até fechares a aplicação ou releres a base.
+4. Adiciona a entidade à comparação e procura outra, por exemplo `500051070`. Em **Comparar**, as barras usam a mesma escala em cada linha e o valor absoluto de cada montante. Seleciona o período do indicador para ver as fontes que o sustentam. Os anos em falta interrompem o intervalo apresentado. A seleção de duas a dez entidades dura até fechares a aplicação ou releres a base.
 5. Escolhe **Acompanhar** na ficha. A primeira leitura guarda uma referência local. **Acompanhar → Alterações → Sincronizar** compara os dados com a última observação e mostra as diferenças por data de deteção. Podes filtrar por entidade e período. A remoção pede confirmação e elimina também o histórico local desse NIF.
 
-A pesquisa mostra até 100 entidades por consulta. Refina os resultados por fonte, sede, CAE, estatuto PME, startup e CPV de fornecimento. A ficha apresenta até 200 registos detalhados por fonte. Os totais podem incluir mais registos. Uma fonte ausente ou de cobertura parcial pode dar origem a totais a zero.
+A pesquisa mostra até 100 entidades por consulta. Refina os resultados por fonte, sede, CAE, estatuto PME, startup e CPV de fornecimento. A ficha apresenta até 200 registos detalhados por fonte. Os totais podem incluir mais registos. Na comparação, **Sem fonte** indica que faltam dados necessários à consulta. **Sem registos** indica que a fonte está presente e não há registos para a entidade nesse papel. Um total de zero com registos pode resultar da ausência de um montante discriminado. A cobertura de cada fonte pode ser parcial.
 
 ## Contratação e análise
 

@@ -20,6 +20,7 @@ import {
   message,
   Nif,
   Notice,
+  PlanDates,
   SearchBox,
   useDesk,
   useTask,
@@ -264,9 +265,7 @@ function Matches({ parties, filters }: { parties: Party[]; filters?: Filters }) 
             </>
           )}
         </h3>
-        <span className="small">
-          Plano de {date(data.edicao)} · Aprovações de {date(data.edicao_operacoes)}
-        </span>
+        <PlanDates plan={data} />
         {!!rows.length && (
           <button
             className="control"

@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import { Copy } from 'lucide-react'
-import { count } from './model'
+import { count, date } from './model'
+import { sourceWarnings } from './coverage'
 import type { Entity, Plan, Watch } from './types'
 import type { Portfolio } from './portfolio'
 import { useEffect, useState } from 'react'
@@ -156,6 +157,25 @@ type Desk = {
 const context = createContext<Desk | null>(null)
 export const DeskProvider = context.Provider
 export const useDesk = () => useContext(context)!
+export function PlanDates({ plan }: { plan: Plan }) {
+  const { db, visit } = useDesk()
+  const warnings = ['pt2030_plano', 'pt2030_operacoes', 'pt2030_entidades']
+    .flatMap((key) => sourceWarnings(db, key))
+    .map((w) => w.replace(/^pt2030_plano /, 'Plano Anual de Avisos '))
+  const title = ['Consultar fontes do Portugal 2030', ...warnings].join(' · ')
+  return (
+    <button
+      className="source-origin small"
+      title={title}
+      aria-label={title}
+      onClick={() => visit('data', 'pt2030')}
+    >
+      {warnings.length > 0 && <AlertCircle size={14} />}
+      Plano de {date(plan.edicao)} · Aprovações de {date(plan.edicao_operacoes)}{' '}
+      <ArrowUpRight size={12} />
+    </button>
+  )
+}
 export const entityId = (id: string): Destination => ({ type: 'profile', id })
 export function EntityLink({ nif, children }: { nif?: string; children: React.ReactNode }) {
   const { open } = useDesk()

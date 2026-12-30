@@ -31,7 +31,7 @@ test('Omarchy usa apenas cores sólidas com contraste suficiente', () => {
 test('A lista de fontes distingue famílias e anos sem confundir o plano com aprovações', () => {
   const db = {
     sources: ['base_anuncios_2026', 'gleif_elf', 'pt2030_plano', 'igf_doacoes_2022'].map(
-      (fonte) => ({ fonte }),
+      (fonte) => ({ fonte, rows_kept: 1 }),
     ),
   }
   for (const s of ['base', 'gleif', 'pt2030', 'base-convites', 'base-mod'])

@@ -13,17 +13,10 @@ import {
   useQuery,
 } from './shared'
 import { Options, Pick } from './entities'
+import { coverage, rankingGroup } from './coverage'
 import { sources } from './types'
 import type { Benchmark, Budget, Catalog, CatalogRow, Ranking, RankOptions } from './types'
 
-const edition: Partial<Record<Ranking, string>> = {
-  base: 'base_contratos_',
-  'base-mod': 'base_modificacoes_',
-  'base-anuncios': 'base_anuncios_',
-  'eu-fts': 'eu_fts_',
-  bf: 'at_beneficios_fiscais_',
-  igf: 'igf_subvencoes_',
-}
 const roles: Partial<Record<Ranking, Record<string, string>>> = {
   base: { adjudicatario: 'Fornecedores', adjudicante: 'Compradores' },
   'base-mod': { adjudicatario: 'Fornecedores', adjudicante: 'Compradores' },
@@ -47,15 +40,7 @@ export function Rankings({ initial = 'base' }: { initial?: Ranking }) {
     matches([e.nome_principal, e.nif, e.sede].join(' '), query),
   )
   const max = Math.max(1, ...(value?.entries || []).map((e) => Math.abs(e.valor_principal)))
-  const prefix = edition[source]
-  const years = prefix
-    ? db.sources
-        .filter((s) => s.fonte.startsWith(prefix))
-        .map((s) => s.fonte.slice(-4))
-        .filter((y) => /^\d{4}$/.test(y))
-        .sort()
-        .reverse()
-    : []
+  const { years, available } = coverage(db, rankingGroup[source])
   const choices = roles[source]
   const secondary =
     source === 'eu-fts'
@@ -131,7 +116,7 @@ export function Rankings({ initial = 'base' }: { initial?: Ranking }) {
           Repor
         </button>
       </div>
-      {!includesSource(db, source) || (options.startup && !includesSource(db, 'startup')) ? (
+      {!available || (options.startup && !includesSource(db, 'startup')) ? (
         <Notice>Esta edição não inclui todas as fontes necessárias para a classificação.</Notice>
       ) : !rows || !value ? (
         <Notice error={error} />

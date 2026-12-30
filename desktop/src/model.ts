@@ -21,7 +21,10 @@ const family: Record<Exclude<Fund, ''>, string[]> = {
 }
 export function includesSource(db: Status, source: Fund) {
   return (
-    !source || db.sources.some((s) => family[source].some((prefix) => s.fonte.startsWith(prefix)))
+    !source ||
+    db.sources.some(
+      (s) => s.rows_kept > 0 && family[source].some((prefix) => s.fonte.startsWith(prefix)),
+    )
   )
 }
 
@@ -69,7 +72,17 @@ export function compact(n: number | null) {
 }
 export function date(text: string | null) {
   if (!text) return '—'
-  const [year, month, day] = text.slice(0, 10).split('-')
+  // Mantém a data civil escrita na fonte, mesmo junto da meia-noite.
+  let stamp = /^(\d{4}-\d{2}-\d{2})(?:$|T| )/.exec(text)?.[1]
+  if (!stamp) {
+    const http = /^[A-Z][a-z]{2}, (\d{1,2}) ([A-Z][a-z]{2}) (\d{4}) /.exec(text)
+    if (!http) return '—'
+    const month = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').indexOf(http[2]) + 1
+    stamp = [http[3], String(month).padStart(2, '0'), http[1].padStart(2, '0')].join('-')
+  }
+  const valid = new Date(stamp + 'T00:00:00Z')
+  if (!Number.isFinite(valid.getTime()) || !valid.toISOString().startsWith(stamp)) return '—'
+  const [year, month, day] = stamp.split('-')
   return day + ' ' + months[Number(month) - 1] + ' ' + year
 }
 export function today() {

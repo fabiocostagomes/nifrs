@@ -33,7 +33,7 @@ import {
 } from './model'
 import type { Filters } from './model'
 import { programLabel } from './model'
-import { Notice, Official, PageTitle, SearchBox } from './shared'
+import { Notice, Official, PageTitle, SearchBox, PlanDates } from './shared'
 import type { Navigate, Remote } from './shared'
 import type { Forecast, Plan, Edition } from './types'
 import { comparableEditions } from './recurrence'
@@ -545,7 +545,7 @@ export function Planner({
               )}
             </div>
             <div className="source-line">
-              Plano de {date(data.value.edicao)} · Aprovações de {date(data.value.edicao_operacoes)}
+              <PlanDates plan={data.value} />
             </div>
           </div>
           {current ? (
