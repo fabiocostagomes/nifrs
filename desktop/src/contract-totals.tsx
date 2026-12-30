@@ -1,3 +1,4 @@
+import { deadlineLabels } from './deadlines'
 import { bookCaption } from './book-contracts'
 import { useExport } from './use-export'
 import { useLayoutEffect, useRef } from 'react'
@@ -35,6 +36,7 @@ export function ContractTotals({
       ? 'Fim estimado'
       : 'Publicação'
   const description = [
+    filter.mode === 'ending' && deadlineLabels[filter.deadline ?? 'initial'],
     filter.book && 'Carteira · ' + bookCaption(filter.book),
     filter.announcement && 'Anúncio #' + filter.announcement,
     filter.buyer && 'Comprador ' + filter.buyer,
@@ -97,6 +99,7 @@ export function ContractTotals({
           </h2>
           <p className="muted">
             {field} · {description || 'Todos os registos desta edição'}
+            {filter.mode === 'ending' && ' · Preços contratuais iniciais'}
           </p>
           {total > 0 && (
             <>

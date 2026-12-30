@@ -2,6 +2,7 @@ import { publicText, matcher } from './public-text.ts'
 import type { ContractBook, BookContracts } from './book-contracts'
 import { bookContracts, contractIds } from './book-contract-reader.ts'
 import { baseRecord, type BaseKey, type BaseRecord } from './base-record.ts'
+import { deadlines } from './deadline-query.ts'
 import { contractCsv } from './contract-csv.ts'
 import { asNif } from './identifiers.ts'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
@@ -86,15 +87,11 @@ export function procurement(
     const params: SQLInputValue[] = dateSpan(f)
     const notices = f.mode === 'notices',
       ending = f.mode === 'ending'
-    const when = notices
-      ? 'data_limite_propostas'
-      : ending
-        ? "date(data_celebracao, '+'||prazo_execucao||' days')"
-        : 'data_publicacao'
+    const calendar = ending ? deadlines(db, f.deadline) : null
+    const when = notices ? 'data_limite_propostas' : (calendar?.date ?? 'data_publicacao')
     const dated = when + ' BETWEEN ? AND ?'
     const where = [!ending && !f.from && !f.to ? '(' + dated + ' OR ' + when + ' IS NULL)' : dated]
-    if (ending)
-      where.unshift('prazo_execucao>=180 AND data_fecho IS NULL AND data_celebracao IS NOT NULL')
+    if (calendar) where.unshift(...calendar.filters)
     if (f.book !== undefined) {
       if (notices) throw new Error('Uma carteira de contratos não se aplica a anúncios.')
       const ids = contractIds(f.book, req.members)
@@ -176,7 +173,7 @@ export function procurement(
         params.push(q)
       }
     }
-    const from = `FROM ${notices ? 'base_anuncios' : 'base_contratos'} WHERE ${where.join(' AND ')}`
+    const from = `FROM ${notices ? 'base_anuncios' : 'base_contratos'}${calendar?.join ?? ''} WHERE ${where.join(' AND ')}`
     if (req.totals) {
       const price = notices ? 'preco_base' : 'preco_contratual'
       return db
@@ -193,7 +190,7 @@ export function procurement(
       modelo_anuncio AS procedure, nif_entidade AS buyer, designacao_entidade AS name, null AS signed,null AS days`
       : `id_contrato AS id,objeto AS description, preco_contratual AS price,
        tipo_procedimento AS procedure,data_celebracao AS signed,prazo_execucao AS days`
-    const select = `SELECT ${columns}, cpv, ${when} AS date
+    const select = `SELECT ${columns}${calendar?.columns ?? ''}, cpv, ${when} AS date
       ${from} ORDER BY date ${f.mode === 'published' ? 'DESC' : 'ASC'}, price DESC, id`
     const parties = notices
       ? null
@@ -219,6 +216,13 @@ export function procurement(
           procedure: clean(row.procedure),
           price: row.price === null ? null : Number(row.price),
           days: row.days === null ? null : Number(row.days),
+          ...(calendar?.revised
+            ? {
+                appliedDays: Number(row.appliedDays),
+                changeDay: clean(row.changeDay),
+                initialEnd: clean(row.initialEnd),
+              }
+            : {}),
           signed: clean(row.signed),
           date: clean(row.date),
           parties: members
@@ -227,7 +231,8 @@ export function procurement(
         }
       }
     }
-    if (req.output !== undefined) return contractCsv(req.output, records(true), f.mode, progress)
+    if (req.output !== undefined)
+      return contractCsv(req.output, records(true), f.mode, progress, calendar?.revised)
     return [...records(false)]
   } finally {
     db.close()

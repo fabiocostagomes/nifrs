@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { ArrowUpRight, Landmark, X } from 'lucide-react'
 import type { BaseKey, BaseRecord } from './base-record'
+import { contractEnds } from './deadlines'
 import { count, date, money } from './model'
 import { Notice, OperationLink, useDesk, useQuery } from './shared'
 import type { Contract } from './types'
@@ -155,6 +156,7 @@ function ContractHistory({
   jump: Jump
   close: () => void
 }) {
+  const estimate = contractEnds(r.signed, r.days, r.changes)
   const procurement = [r.procedure, r.type, r.location, r.status].filter(Boolean).join(' · ')
   const label = r.notice?.number || r.number || '#' + r.source
   const source = r.notice?.id
@@ -211,6 +213,36 @@ function ContractHistory({
           {date(r.signed)}{' '}
           <span className="subtle"> · Publicação do contrato a {date(r.published)}</span>
         </dd>
+        {!r.closed && (
+          <>
+            <dt>Fim estimado</dt>
+            <dd>
+              {estimate.initial
+                ? 'Inicial · ' + date(estimate.initial)
+                : 'Sem data inicial calculável'}
+              {estimate.state === 'published' && (
+                <div>
+                  Prazo de {date(estimate.changed)} · {date(estimate.latest)}
+                </div>
+              )}
+              {estimate.state === 'unavailable' && (
+                <div>Sem fonte de modificações nesta edição.</div>
+              )}
+              {estimate.state === 'conflict' && (
+                <div>Há prazos diferentes na mesma data. Confirma a sequência dos atos.</div>
+              )}
+              {estimate.state === 'undated' && (
+                <div>Há uma alteração sem data válida. Confirma a sequência dos atos.</div>
+              )}
+              {estimate.state === 'invalid' && (
+                <div>Não foi possível calcular a data com o novo prazo.</div>
+              )}
+              <div className="subtle">
+                Estimativa a partir da assinatura. Confirma o início da execução.
+              </div>
+            </dd>
+          </>
+        )}
         <dt>Fecho</dt>
         <dd>
           {r.closed ? (

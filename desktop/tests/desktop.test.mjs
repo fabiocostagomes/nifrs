@@ -1,3 +1,4 @@
+import { contractEnds, estimateEnd } from '../src/deadlines.ts'
 import { participationsCsv, selectedPeople } from '../src/participations.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -126,6 +127,94 @@ test('CPV conserva códigos que coincidem com NIFs e inclui categorias além das
     lookup(file, { mode: 'notices', cpv: '15870000' })[0].cpv,
     '18200000-1 - Casacos [NIF-RGPD] ; 15870000-7',
   )
+})
+test('Fim estimado em dias de calendário, incluindo anos bissextos, sem escolher alterações incertas', () => {
+  assert.equal(estimateEnd('2024-02-28', 2), '2024-03-01')
+  assert.equal(estimateEnd('2025-02-29', 365), null)
+  assert.equal(estimateEnd('2024-06-26', 365744304), null)
+  assert.equal(estimateEnd('2026-01-01', 180.5), null)
+  const term = (...values) =>
+    contractEnds(
+      '2026-01-01',
+      365,
+      values.map(([changed, days]) => ({ changed, days })),
+    )
+  assert.equal(contractEnds('2026-01-01', 365, null).state, 'unavailable')
+  assert.equal(term(['2026-04-04', null]).latest, '2027-01-01')
+  const shared = ['2026-02-01', 730]
+  assert.deepEqual(term(shared, ['2026-02-03', null], ['2026-01-25', 395], shared), {
+    initial: '2027-01-01',
+    latest: '2028-01-01',
+    changed: '2026-02-01',
+    state: 'published',
+  })
+  assert.equal(term(shared, ['2026-02-01', 410]).state, 'conflict')
+  assert.equal(term(shared, [null, 390]).state, 'undated')
+  assert.equal(term(shared, ['2026-02-30', 400]).state, 'undated')
+  assert.equal(term(shared, ['2026-04-01', 0]).state, 'invalid')
+  assert.equal(term(shared, ['2026-04-01', 0]).latest, null)
+})
+test('Último prazo, diferenças, limiar de 180 dias e CSV usam a mesma modificação', async (t) => {
+  const file = fixture(t)
+  const filter = { mode: 'ending', deadline: 'latest', text: '', cpv: '', from: '', to: '' }
+  assert.throws(() => lookup(file, filter), /não inclui modificações/)
+  assert.throws(() => lookup(file, { ...filter, deadline: 'inválido' }), /Critério de prazo/)
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`CREATE TABLE base_modificacoes(id_contrato TEXT,data_modificacao TEXT,prazo_alterado INTEGER);
+    INSERT INTO base_modificacoes VALUES ('100','2026-02-01',400),('100','2026-02-02',365),('100','2026-02-02',365),
+      ('101','2026-02-01',500), ('102','2026-12-05',180),('102','2026-12-07',NULL);
+    INSERT INTO base_contratos(id_contrato,data_celebracao,prazo_execucao,preco_contratual) VALUES
+      ('103','2026-01-01',600,1),('104','2026-01-01',730,1),('105','2026-01-01',730,1),
+      ('106','2026-01-01',730,1),('107','2026-01-01',730,1),('108','2026-01-01',730,1),
+      ('109','2026-01-01',730,1),('110','2026-01-01',730,1),('111','2026-01-01',730,1),
+      ('112','2026-02-29',365,1),('113','2026-01-01',365744304,1);
+    INSERT INTO base_modificacoes VALUES
+      ('104','2026-03-01',350),('104','2026-03-01',400),('105',NULL,365),('105','2026-04-01',365),
+      ('106','2026-01-15',365),('106','2026-03-01',0),('107','2026-02-29',400),('108','2026-01-01',179),
+      ('109','2026-03-01',500.5),('110','2026-02-01',365744304),('111','2026-03-01',NULL);`)
+  } finally {
+    db.close()
+  }
+  const latest = lookup(file, filter)
+  assert.deepEqual(
+    latest.map((x) => [x.id, x.date, x.appliedDays, x.changeDay]),
+    [
+      ['100', '2027-01-01', 365, '2026-02-02'],
+      ['102', '2027-05-30', 180, '2026-12-05'],
+      ['103', '2027-08-24', 600, null],
+      ['111', '2028-01-01', 730, null],
+    ],
+  )
+  assert.equal(latest[1].initialEnd, '2027-03-01')
+  assert.deepEqual(
+    lookup(file, { ...filter, deadline: 'changed' }).map((x) => x.id),
+    ['102'],
+  )
+  assert.deepEqual(
+    lookup(file, { ...filter, from: '2027-05-30', to: '2027-05-30' }).map((x) => x.id),
+    ['102'],
+  )
+  assert.deepEqual(
+    lookup(file, { ...filter, buyer: '500051070', cpv: '22' }).map((x) => x.id),
+    ['100'],
+  )
+  assert.deepEqual(
+    procurement(file, { filter, totals: true }).map((r) => [r.year, r.count, r.value]),
+    [
+      ['2028', 1, 1],
+      ['2027', 3, 111],
+    ],
+  )
+  const out = file + '.csv'
+  const result = await atomicExport(out, async (fd) =>
+    procurement(file, { filter: { ...filter, deadline: 'changed' }, output: fd.fd }),
+  )
+  assert.equal(result, 1)
+  const csv = readFileSync(out, 'utf8')
+  assert.ok(csv.includes('Fim estimado pelo último prazo conhecido'))
+  assert.match(csv, /"2027-05-30";10,00/)
+  assert.match(csv, /"2027-03-01";180;"2026-12-05"/)
 })
 test('Datas inclusivas, fechos, prazo mínimo e anúncios por número, ID e CPV secundário', (t) => {
   const file = fixture(t)

@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { Users, ArrowLeftRight, ChevronLeft, ChevronRight, ChartColumn, X } from 'lucide-react'
 import { bookCaption, contractOrigin, contractSeed } from './book-contracts'
+import { deadlineLabels } from './deadlines'
 import { ContractTotals } from './contract-totals'
 import { BaseDetails } from './base-details'
 import { asNif } from './identifiers'
 import { compact, count, date, money, today } from './model'
 import { coverage } from './coverage'
-import { EntityLink, Notice, PageTitle, SearchBox, Toggle, useDesk, useQuery } from './shared'
+import {
+  Choice,
+  EntityLink,
+  Notice,
+  PageTitle,
+  SearchBox,
+  Toggle,
+  useDesk,
+  useQuery,
+} from './shared'
 import type { ContractFilter } from './types'
 
 function period(seed: string): ContractFilter {
@@ -19,6 +29,7 @@ function period(seed: string): ContractFilter {
   const mode = seed.startsWith('notices') ? 'notices' : seed === 'ending' ? 'ending' : 'published'
   return {
     mode,
+    deadline: 'initial',
     announcement: '',
     cpv: '',
     text: direct ? '#' + first : '',
@@ -53,6 +64,8 @@ export function Contracts({ initial = '' }: { initial?: string }) {
     if (selected && item?.id === selected)
       list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [selected, item])
+  const deadline = filter.deadline ?? 'initial'
+  const changes = coverage(db, 'changes')
   const label = notices ? 'Prazo para propostas' : ending ? 'Fim estimado' : 'Publicação'
   const exact = /^#\d+$/.test(filter.text.trim())
   const constrained = Boolean(
@@ -290,6 +303,30 @@ export function Contracts({ initial = '' }: { initial?: string }) {
           Repor
         </button>
       </div>
+      {ending && (
+        <div className="toolbar deadline-tools">
+          {changes.available ? (
+            <Choice
+              label="Prazo para estimar o fim"
+              options={deadlineLabels}
+              value={deadline}
+              change={(deadline) => edit({ deadline })}
+            />
+          ) : (
+            <span>Prazo inicial · Sem fonte de modificações</span>
+          )}
+          <span className="muted">
+            {deadline === 'initial'
+              ? 'Assinatura + prazo inicial · Sem prorrogações'
+              : deadline === 'latest'
+                ? 'Usa o inicial se não houver outro prazo publicado.'
+                : 'O prazo mudou ou foi indicado pela primeira vez.'}
+          </span>
+          {changes.available && deadline !== 'initial' && (
+            <span className="subtle">BASE · {changes.period}</span>
+          )}
+        </div>
+      )}
       {!enabled ? (
         <Notice>Esta edição não inclui a fonte do Portal BASE selecionada.</Notice>
       ) : !rows ? (
@@ -397,6 +434,22 @@ export function Contracts({ initial = '' }: { initial?: string }) {
                     <dt>Prazo inicial</dt>
                     <dd>{item.days ? item.days + ' dias' : '—'}</dd>
                   </div>
+                  {item.appliedDays != null && (
+                    <>
+                      <div>
+                        <dt>Fim inicial estimado</dt>
+                        <dd>{date(item.initialEnd ?? null)}</dd>
+                      </div>
+                      <div>
+                        <dt>Prazo aplicado</dt>
+                        <dd>{count(item.appliedDays)} dias</dd>
+                      </div>
+                      <div>
+                        <dt>Modificação</dt>
+                        <dd>{item.changeDay ? date(item.changeDay) : 'Sem novo prazo'}</dd>
+                      </div>
+                    </>
+                  )}
                 </>
               )}
               <div>
@@ -440,8 +493,10 @@ export function Contracts({ initial = '' }: { initial?: string }) {
             ))}
             {ending && (
               <p className="caution">
-                Estimativa pela assinatura mais o prazo inicial, sem prorrogações. Apenas contratos
-                de pelo menos 180 dias sem data de fecho registada.
+                Assinatura mais o prazo escolhido, com pelo menos 180 dias e sem fecho registado.
+                {deadline !== 'initial' &&
+                  ' Não se estimam prazos sem data, contraditórios ou inválidos.'}{' '}
+                Confirma as datas no contrato. O preço é o inicial.
               </p>
             )}
             {notices && (

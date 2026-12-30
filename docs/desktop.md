@@ -74,8 +74,17 @@ Na visão geral, seleciona um mês no gráfico para abrir os contratos publicado
 - No detalhe de um contrato, **Ver histórico** mostra adjudicação, assinatura, fecho, concorrência e alterações de preço e prazo. Em `#10657232`, compara o preço contratual com os dois aditamentos. A diferença usa o valor mais recente de cada coluna. Para atos do mesmo dia com valores distintos, o asterisco identifica que se usou a ordem de importação para desempatar. Confirma a sequência nos documentos do contrato antes de tirar conclusões.
 - No histórico, **Anúncio 287/2024** leva ao anúncio original. Em **Ver procedimento**, podes voltar aos contratos desse anúncio e exportá-los em conjunto. O cruzamento usa o ID do anúncio. Se o número procurado ficar de fora de um intervalo de datas ou de outros filtros, podes repetir a pesquisa por ID exato sem esses filtros.
 - A ligação a contratos públicos do PRR exige uma referência explícita ao ID do BASE. Vários registos do PRR podem corresponder ao mesmo contrato. Consulta os valores separadamente. No contrato `#10690126` há quatro referências. A categoria CPV mostra as descrições disponíveis e os códigos adicionais que constam do índice.
-- **A terminar** soma o prazo de execução inicial à data de celebração. É uma estimativa para contratos de pelo menos 180 dias sem data de fecho registada. As prorrogações podem alterar essa data.
+- Em **A terminar**, escolhe entre o prazo inicial e o último prazo conhecido. A data depende da duração usada no cálculo.
 - **Rankings** mostra até 100 entidades em cada uma das nove classificações. Os filtros de ano, papel e imposto dependem da fonte. Em **Setores**, experimenta a CAE `62`. Em **Concelhos**, pesquisa `Porto`. A sede e a CAE têm cobertura parcial.
+
+### Rever o fim estimado dos contratos
+
+1. Em **Contratos → A terminar**, pesquisa `#10437231` e escolhe **05-01-2027** nas duas datas. Com **Prazo inicial**, a estimativa era 5 de janeiro de 2026 e o contrato fica fora do intervalo. Ao escolheres **Último prazo conhecido**, passa para 5 de janeiro de 2027, com a duração indicada na modificação de 30 de dezembro de 2025.
+2. **Só prazos alterados** mostra os contratos em que foi indicado um prazo diferente do inicial ou em que o prazo passou a estar disponível. O último prazo substitui a duração inicial por inteiro. Uma alteração só de preço conserva o prazo anterior. Sem modificações com duração publicada, **Último prazo conhecido** mantém o prazo inicial.
+3. **Ver histórico** apresenta as duas estimativas quando é possível calculá-las. Uma data inválida ou em falta numa alteração de prazo impede ordenar os atos com segurança. Se o último dia tem prazos incompatíveis, se a duração é nula ou se o cálculo fica fora das datas válidas, confirma os documentos de origem. Estes casos ficam fora das estimativas revistas.
+4. **Totais** e o CSV usam o mesmo critério e mantêm o preço contratual inicial. Na consulta com modificações, o CSV inclui também o fim inicial estimado, a duração aplicada e a data da modificação que indicou o prazo. **Repor** recupera o critério inicial, que também funciona em edições sem a fonte de modificações.
+
+A lista soma dias de calendário à data de celebração. Aplica o mínimo de 180 dias à duração escolhida e exclui contratos com data de fecho registada. Uma alteração pode colocar um contrato acima ou abaixo do limite. Confirma o início efetivo, as suspensões e as condições de execução na documentação do contrato. A ausência de fecho na base local, por si só, não permite concluir que continua em vigor.
 
 ## Avisos e aprovações
 

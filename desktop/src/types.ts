@@ -1,6 +1,7 @@
 import type { NoticeEdit, NoticeRef, SavedNotice } from './saved'
 import type { Book, BookEdit, OpenBook } from './books'
 import type { BookQuery, FundingFilter, BookFunding, FundingView } from './book-funding'
+import type { Deadline } from './deadlines'
 import type { ContractBook, BookContracts } from './book-contracts'
 import type { Brief } from './brief'
 import type { ReminderSelection } from './calendar'
@@ -588,6 +589,7 @@ export type Change = {
 export type Notifications = 'on' | 'off' | 'weekly'
 export type Palette = { name: string; bg: string; fg: string; accent: string; dark: boolean }
 export type ContractFilter = {
+  deadline?: Deadline
   book?: ContractBook
   mode: 'published' | 'ending' | 'notices'
   announcement?: string
@@ -601,6 +603,9 @@ export type ContractFilter = {
 }
 export type Party = { nif: string; name: string; role: string }
 export type Contract = {
+  appliedDays?: number
+  changeDay?: string | null
+  initialEnd?: string | null
   id: string
   description: string
   date: string | null

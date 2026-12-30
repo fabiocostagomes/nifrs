@@ -7,6 +7,7 @@ export function contractCsv(
   rows: Iterable<Contract>,
   mode: ContractFilter['mode'],
   progress?: (count: number) => void,
+  revised = false,
 ) {
   const notices = mode === 'notices'
   const columns = [
@@ -15,9 +16,15 @@ export function contractCsv(
     notices
       ? 'Prazo para propostas'
       : mode === 'ending'
-        ? 'Fim estimado pelo prazo inicial'
+        ? revised
+          ? 'Fim estimado pelo último prazo conhecido'
+          : 'Fim estimado pelo prazo inicial'
         : 'Publicação',
-    notices ? 'Preço base (EUR)' : 'Preço contratual (EUR)',
+    notices
+      ? 'Preço base (EUR)'
+      : revised
+        ? 'Preço contratual inicial (EUR)'
+        : 'Preço contratual (EUR)',
     'Procedimento',
     'CPV',
     'NIFs dos compradores',
@@ -25,6 +32,9 @@ export function contractCsv(
     ...(notices
       ? []
       : ['NIFs dos fornecedores', 'Fornecedores', 'Assinatura', 'Prazo inicial (dias)']),
+    ...(revised
+      ? ['Fim estimado inicial', 'Prazo aplicado (dias)', 'Data da modificação do prazo']
+      : []),
   ]
   return streamCsv(
     output,
@@ -47,6 +57,12 @@ export function contractCsv(
       ]
       if (!notices)
         fields.push(...parties('adjudicatario'), csvCell(item.signed), String(item.days ?? ''))
+      if (revised)
+        fields.push(
+          csvCell(item.initialEnd ?? null),
+          String(item.appliedDays ?? ''),
+          csvCell(item.changeDay ?? null),
+        )
       return fields
     },
     progress,

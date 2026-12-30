@@ -4,6 +4,7 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- [Fim estimado dos contratos](docs/desktop.md#rever-o-fim-estimado-dos-contratos) pelo prazo inicial ou pelo último prazo publicado. O detalhe sinaliza ambiguidades e os totais e o CSV aplicam o mesmo critério de duração.
 - [Contratação por carteira](docs/desktop.md#contratação-da-carteira) no desktop, com compras, fornecimentos, contratos partilhados e relações entre membros. O total conta cada contrato uma vez e abre a mesma seleção no Portal BASE local.
 - A Web local liga a ficha de cada entidade às operações de financiamento. Permite consultar um código exato, filtrar os participantes e seguir o aviso de origem.
 - **F4** no terminal abre as operações da ficha ou um código exato, com acesso aos participantes, valores individuais e respetivas entidades.
