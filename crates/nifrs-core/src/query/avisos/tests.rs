@@ -60,6 +60,50 @@ fn open(c: Connection) -> Database {
 }
 
 #[test]
+fn cached_summaries_follow_the_snapshot_of_each_database() {
+    let (file, tmp) =
+        crate::http::create_unique_temp_file(&std::env::temp_dir(), "nifrs-avisos").unwrap();
+    drop(file);
+    let writer = Connection::open(tmp.path()).unwrap();
+    crate::schema::init_schema(&writer).unwrap();
+    writer.execute_batch("PRAGMA journal_mode=WAL").unwrap();
+    let call = ("MPr-2024-2", "Atividade");
+    operacao(&writer, "1", call, 100., None, "25120", &[]);
+    let db = Database::open_readonly(tmp.path()).unwrap();
+    let reader = Database::open_readonly(tmp.path()).unwrap();
+    {
+        let _read = db.read_snapshot().unwrap();
+        assert_eq!(db.pesquisar_avisos(None, 1).unwrap().total, 1);
+        assert_eq!(db.aviso(call.0, 1).unwrap().unwrap().fundo_aprovado, 100.);
+        operacao(&writer, "2", call, 50., None, "01111", &[]);
+        projeto(&writer, "01/C05-i14/2025.P1", 10., None, &[]);
+        // A leitura iniciada antes do commit permanece coerente, incluindo o
+        // detalhe que é sempre lido do SQLite.
+        let first = db.aviso(call.0, 1).unwrap().unwrap();
+        assert_eq!(
+            (first.total_operacoes, first.operacoes_sem_entidade),
+            (1, 1)
+        );
+        assert_eq!(reader.pesquisar_avisos(None, 1).unwrap().total, 2);
+    }
+    let after = db.aviso(call.0, 1).unwrap().unwrap();
+    assert_eq!(
+        (
+            after.total_operacoes,
+            after.operacoes_sem_entidade,
+            after.fundo_aprovado
+        ),
+        (2, 2, 150.)
+    );
+    assert_eq!(db.pesquisar_avisos(None, 1).unwrap().total, 2);
+    writer
+        .execute_batch("DELETE FROM pt2030_operacoes")
+        .unwrap();
+    assert_eq!(db.pesquisar_avisos(None, 1).unwrap().total, 1);
+    assert_eq!(reader.pesquisar_avisos(None, 1).unwrap().total, 1);
+}
+
+#[test]
 fn portrait_counts_consortia_once_and_flags_missing_beneficiaries() {
     let c = base();
     let call = ("MPr-2024-2", "SICE – Inovação Produtiva – Baixa Densidade");

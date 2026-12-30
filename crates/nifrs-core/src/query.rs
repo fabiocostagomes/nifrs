@@ -222,6 +222,7 @@ pub struct Database {
     conn: Connection,
     path: String,
     caps: SchemaCaps,
+    avisos: Option<std::cell::RefCell<avisos::CacheAvisos>>,
 }
 
 impl Database {
@@ -274,7 +275,15 @@ impl Database {
     fn from_connection(conn: Connection, path: String) -> Result<Self> {
         register_sql_helpers(&conn)?;
         let caps = SchemaCaps::detect(&conn)?;
-        Ok(Self { conn, path, caps })
+        let avisos = conn
+            .is_readonly(rusqlite::DatabaseName::Main)?
+            .then(Default::default);
+        Ok(Self {
+            conn,
+            path,
+            caps,
+            avisos,
+        })
     }
 
     pub fn lookup_nif(&self, raw_nif: &str, limit: usize) -> Result<Option<EntityProfile>> {

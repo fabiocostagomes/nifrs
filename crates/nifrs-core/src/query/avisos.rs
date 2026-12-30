@@ -393,12 +393,23 @@ impl Soma {
 
 /// Um aviso e todas as formas em que a fonte escreve o seu código. Se
 /// `PACS-2025-04` e `PACS-2025-4` existirem na base, contam como um só.
+#[derive(Clone)]
 struct AvisoBase {
     /// Código normalizado, que identifica o aviso.
     chave: String,
     resumo: AvisoResumo,
     /// Códigos publicados, em JSON, para as consultas de detalhe.
     codigos: String,
+}
+
+/// Só nas ligações de leitura. As listas e os retratos usam o mesmo resumo
+/// de cada fonte enquanto a edição da base se mantiver. Não guarda fichas,
+/// listas de beneficiários ou filtros do utilizador.
+#[derive(Default)]
+pub(super) struct CacheAvisos {
+    versao: i64,
+    pt2030: Option<Vec<AvisoBase>>,
+    prr: Option<Vec<AvisoBase>>,
 }
 
 /// Valores das operações de um só aviso.
@@ -433,8 +444,36 @@ impl Database {
             .filter(|d| d.as_bytes()[4] == b'-'))
     }
 
-    /// Totais de todos os avisos de uma fonte, numa só leitura da tabela.
     fn resumos_avisos(&self, fonte: FonteAviso) -> Result<Vec<AvisoBase>> {
+        let Some(cache) = &self.avisos else {
+            return self.calcular_resumos_avisos(fonte);
+        };
+        // data_version é local à ligação e varia com os commits das outras
+        // ligações. A leitura faz parte da mesma transação que o detalhe.
+        let versao = self
+            .conn
+            .query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
+        let mut cache = cache.borrow_mut();
+        if cache.versao != versao {
+            *cache = CacheAvisos {
+                versao,
+                ..Default::default()
+            };
+        }
+        let resumos = match fonte {
+            FonteAviso::Pt2030 => &mut cache.pt2030,
+            FonteAviso::Prr => &mut cache.prr,
+        };
+        if let Some(all) = resumos {
+            return Ok(all.clone());
+        }
+        let all = self.calcular_resumos_avisos(fonte)?;
+        *resumos = Some(all.clone());
+        Ok(all)
+    }
+
+    /// Totais de todos os avisos de uma fonte, numa só leitura da tabela.
+    fn calcular_resumos_avisos(&self, fonte: FonteAviso) -> Result<Vec<AvisoBase>> {
         // As bases anteriores ao esquema v4 não têm a designação nem a nota.
         if !self.caps.has_pt2030_cofin || !self.caps.has_prr_nota {
             return Err(NifrsError::Other(
@@ -685,12 +724,16 @@ impl Database {
         let related = all
             .into_iter()
             .map(|call| {
-                let others = self.entidades_aviso(&call)?;
-                Ok(AvisoRelacionado {
-                    entidades_comuns: others
+                let entidades_comuns = if nifs.is_empty() {
+                    0
+                } else {
+                    self.entidades_aviso(&call)?
                         .iter()
                         .filter(|(e, _)| nifs.contains(e.nif.as_str()))
-                        .count() as u64,
+                        .count() as u64
+                };
+                Ok(AvisoRelacionado {
+                    entidades_comuns,
                     aviso: call.resumo,
                 })
             })
