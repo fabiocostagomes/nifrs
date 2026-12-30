@@ -64,3 +64,11 @@ class TestBatchAudit(unittest.TestCase):
         """)
         sql = next(q for fields, q in SOURCES if fields.startswith("pt2020_"))
         self.assertEqual(db.execute(sql).fetchall(), [("A", 3, 160, 2), ("B", 1, 0, 0)])
+
+    def test_incomplete_count_has_implicit_zero_only_if_coverage_is_complete(self):
+        field = "pt2020_sem_estimativa_count"
+        checks = [([field], ordered_values([("A", 0), ("B", 1)], 1))]
+        response = [{"nif": n, "status": "ok", "summary": {"nif": n}} for n in ("A", "B")]
+        errors = Counter()
+        reconcile(["A", "B"], response, checks, errors)
+        self.assertEqual(errors, {field: 1})

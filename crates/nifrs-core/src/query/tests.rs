@@ -712,6 +712,16 @@ fn incomplete_pt2020_shares_are_not_assigned_to_the_whole_consortium() {
     assert_eq!(first.operacoes.len(), 1);
     assert_eq!(first.operacoes[0].codigo_operacao, "PT-2");
     assert_eq!(first.operacoes[0].percentagem, None);
+    let encoded = serde_json::to_value(&first).unwrap();
+    assert_eq!(encoded["operacoes_sem_aprovado_estimado"], 1);
+    assert_eq!(encoded["operacoes_sem_executado_estimado"], 2);
+    let absent = db.load_pt2020("500051070", 1).unwrap();
+    let encoded = serde_json::to_value(&absent).unwrap();
+    assert!(encoded.get("operacoes_sem_percentagem").is_none());
+    assert!(encoded.get("operacoes_sem_executado_estimado").is_none());
+    assert!(encoded.get("operacoes_sem_aprovado_estimado").is_none());
+    let restored: super::Pt2020Summary = serde_json::from_value(encoded).unwrap();
+    assert!(restored.cobertura_completa());
     let alpha = db.lookup_nif(&ids[0], 10).unwrap().unwrap();
     let rows = &alpha.pt2020.operacoes;
     assert_eq!(rows.len(), 3);

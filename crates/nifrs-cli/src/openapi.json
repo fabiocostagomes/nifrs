@@ -2972,7 +2972,6 @@
             "type": "number"
           },
           "pt2020_sem_estimativa_count": {
-            "default": 0,
             "description": "Operações sem uma quota de apoio aprovado estimável.",
             "format": "uint64",
             "minimum": 0,
@@ -3008,7 +3007,6 @@
           "pt2030_operacoes_count",
           "pt2030_fundo_aprovado_eur",
           "pt2020_operacoes_count",
-          "pt2020_sem_estimativa_count",
           "pt2020_quota_estimada_eur",
           "eu_fts_registos_count",
           "eu_fts_contratado_eur",
@@ -4974,21 +4972,18 @@
             "type": "array"
           },
           "operacoes_sem_aprovado_estimado": {
-            "default": 0,
             "description": "Faltam a quota completa ou o montante aprovado da operação.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
           },
           "operacoes_sem_executado_estimado": {
-            "default": 0,
             "description": "Faltam a quota completa ou o montante executado da operação.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
           },
           "operacoes_sem_percentagem": {
-            "default": 0,
             "description": "Operações sem percentagem completa para o NIF. Contam para o total\nde operações e ficam fora das somas proporcionais.",
             "format": "uint64",
             "minimum": 0,
@@ -5002,9 +4997,6 @@
         },
         "required": [
           "total_operacoes",
-          "operacoes_sem_percentagem",
-          "operacoes_sem_aprovado_estimado",
-          "operacoes_sem_executado_estimado",
           "apoio_aprovado_proporcional_estimado",
           "apoio_executado_proporcional_estimado",
           "operacoes"

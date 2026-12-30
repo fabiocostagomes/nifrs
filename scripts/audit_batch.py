@@ -105,7 +105,9 @@ def reconcile(ids, response, checks, errors):
             continue
         for keys, values in checks:
             for key, expected in zip(keys, values(nif), strict=True):
-                if not matches(key, data.get(key), expected):
+                # Só o contador de lacunas tem zero implícito no contrato JSON.
+                value = data.get(key, 0) if key == "pt2020_sem_estimativa_count" else data.get(key)
+                if not matches(key, value, expected):
                     errors[key] += 1
 
 

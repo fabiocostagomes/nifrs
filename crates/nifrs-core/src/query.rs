@@ -15,6 +15,11 @@ mod source_types;
 mod sources;
 mod types;
 mod watch;
+// Contadores de lacunas só são serializados quando há dados em falta.
+// O zero implícito conserva as respostas das edições com cobertura completa.
+fn is_zero(count: &u64) -> bool {
+    *count == 0
+}
 
 pub use avisos::{
     AtividadeAviso, Aviso, AvisoRelacionado, AvisoResumo, DistribuicaoAviso, EdicoesAvisos,

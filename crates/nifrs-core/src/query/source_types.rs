@@ -339,13 +339,13 @@ pub struct Pt2020Summary {
     pub total_operacoes: u64,
     /// Operações sem percentagem completa para o NIF. Contam para o total
     /// de operações e ficam fora das somas proporcionais.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "super::is_zero")]
     pub operacoes_sem_percentagem: u64,
     /// Faltam a quota completa ou o montante aprovado da operação.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "super::is_zero")]
     pub operacoes_sem_aprovado_estimado: u64,
     /// Faltam a quota completa ou o montante executado da operação.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "super::is_zero")]
     pub operacoes_sem_executado_estimado: u64,
     pub apoio_aprovado_proporcional_estimado: f64,
     pub apoio_executado_proporcional_estimado: f64,

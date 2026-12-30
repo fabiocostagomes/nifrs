@@ -344,7 +344,7 @@ pub struct EntityCompactSummary {
     pub pt2030_fundo_aprovado_eur: f64,
     pub pt2020_operacoes_count: u64,
     /// Operações sem uma quota de apoio aprovado estimável.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "super::is_zero")]
     pub pt2020_sem_estimativa_count: u64,
     pub pt2020_quota_estimada_eur: f64,
     #[serde(default)]
