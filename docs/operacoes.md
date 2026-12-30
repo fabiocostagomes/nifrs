@@ -20,6 +20,12 @@ Em `nifrs tui 502286296`, usa **F4** para escolher entre as participações da f
 
 Em **F4**, a tecla **/** permite procurar outro código sem alterar a pesquisa de entidades. Se abrires **F4** diretamente no plano ou sem uma ficha, podes escrever o código logo de seguida. Usa **Ctrl+U** para limpar o campo e **Enter** para consultar. Os participantes surgem com os seus valores individuais e o número de parcelas agregadas. O traço indica que o montante é desconhecido.
 
+## Abrir uma operação na Web local
+
+Com `nifrs serve`, abre a ligação da interface Web local. Em **Operações**, cola o código completo e escolhe **Consultar**. Também podes procurar um NIF em **Entidades** e selecionar **Ver operação** nos separadores **PRR**, **PT2030** e **PT2020**. Nesse percurso, o NIF de origem aparece primeiro e **Voltar à entidade** devolve o foco à operação da ficha.
+
+O filtro por NIF, nome ou papel atua sobre as participações. Os montantes globais acima da tabela mantêm-se. Clica numa entidade para consultar a sua ficha ou no código do aviso para explorar as restantes aprovações. As fichas de operações requerem a API local. A demonstração estática não carrega estes dados e a mudança de modo limpa a consulta.
+
 ## Consultar vários projetos
 
 Na [aplicação de computador](desktop.md#operações-de-financiamento), a lista **Operações** agrega o apoio por fonte ou por NIF e permite exportar as linhas de todas as páginas. O CSV da ficha de uma operação tem outra unidade de análise. Cada linha corresponde a um participante e ao seu papel nesse projeto.

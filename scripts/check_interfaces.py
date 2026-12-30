@@ -255,7 +255,7 @@ def check_operations(command, db, get):
         if not result["beneficiario_identificado"]:
             assert result["designacao"] is None
     print("OK · Operações e participações por papel concordam nas três interfaces")
-    return codes[0]
+    return codes[:-1]
 
 
 def check_plan(command, get, sources):
@@ -347,7 +347,7 @@ def check(binary, db, previous=None, web=False):
         check_market(command, get, nif, market)
         check_outputs(command, get, nif)
         call = check_calls(command, db, get)
-        operation = check_operations(command, db, get)
+        operations = check_operations(command, db, get)
         check_plan(command, get, status["sources"])
         check_errors(command, base, opener)
         if status.get("indicator_coverage"):
@@ -374,7 +374,7 @@ def check(binary, db, previous=None, web=False):
             if path.endswith(("/vies", "/ine-cae", "/ine/{revisao}")):
                 continue
             url = path.replace("{nif}", nif).replace("{cae}", "62").replace("{sede}", "Lisboa")
-            code = operation if "/funding-operations/" in path else call
+            code = operations[0] if "/funding-operations/" in path else call
             url = url.replace("{codigo}", urllib.parse.quote(code, safe=""))
             url += {"search": "?q=Porto", "compare": f"?nifs={nif},500391670"}.get(
                 meta["get"]["operationId"], "")
@@ -390,6 +390,8 @@ def check(binary, db, previous=None, web=False):
             assert val, url
             print(f"OK · {path}")
         if web:
+            subprocess.run(["node", Path(__file__).with_name("check_operations_web.cjs"), base, *operations],
+                           check=True, timeout=120)
             for script in ("check_network_web.cjs", "check_calls_web.cjs"):
                 subprocess.run(["node", Path(__file__).with_name(script), base], check=True, timeout=120)
     print("OK · CLI, HTTP e MCP concordam. Histórico privado isolado.")

@@ -910,3 +910,15 @@ footer .split { flex-wrap: wrap; gap: 8px 18px }
   .wordmark { gap:5px }
   .wordmark img { width:21px; height:21px }
 }
+
+/* Participações individuais e montantes globais do projeto. */
+#operation-form .field { flex: 1 1 260px; min-width: 0 }
+#operation-body :is(h2,h3), #operation-form input { overflow-wrap: anywhere }
+#operation-body h2 { font-size: 19px; margin: 8px 0 }
+#operation-body h3 { margin-top: 20px }
+#operation-error { color: var(--danger) }
+#view-operations .note, #operation-error { margin: 10px 0 }
+#operation-filter { width: min(100%, 34rem); margin: 12px 0 }
+#operation-rows small { display: block }
+#operation-rows .link-btn { white-space: normal; overflow-wrap: anywhere; text-align: left }
+#operation-rows td:first-child { max-width: 28rem }

@@ -66,6 +66,11 @@ $("content").onclick = event => {
     openEntityPlan(button.dataset.entityPlan);
     return;
   }
+  if (button.dataset.openOperation) {
+    setAppMode("operations");
+    openOperation(button.dataset.openOperation, button);
+    return;
+  }
   if (button.dataset.openCall) {
     setAppMode("calls", button.dataset.openCall);
     return;

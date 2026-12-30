@@ -313,7 +313,7 @@ enum Commands {
     },
     /// Arranca o servidor MCP (Model Context Protocol) via stdio
     Mcp,
-    /// Abre a interface de terminal para consultar entidades e avisos previstos (F2)
+    /// Consulta entidades, avisos previstos (F2) e operações (F4) no terminal
     Tui {
         /// NIF ou pesquisa inicial. Com --previstos, ID, tema, programa ou região
         query: Option<String>,

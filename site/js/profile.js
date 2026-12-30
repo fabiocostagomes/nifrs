@@ -351,7 +351,7 @@ function prrView({ prr }) {
     return record(x.cd_projeto, x.ds_projeto, [x.papel_entidade, x.nota_final_candidatura != null && "Nota " + num(x.nota_final_candidatura)], [
       ["Entidade · contratado", eur(x.entidade_valor_contratado)], ["Entidade · pago", eur(x.entidade_valor_pago)],
       ["Projeto · aprovado", eur(x.projeto_valor_aprovado_total)], ["Projeto · pago", eur(x.projeto_valor_pago_total)]
-    ], dated(x.dt_inicio, "Início") + dated(x.dt_efetiva_conclusao, "Conclusão") + (partial ? tag("Consórcio · valor parcial") : "") + callLink(x.aviso_codigo));
+    ], dated(x.dt_inicio, "Início") + dated(x.dt_efetiva_conclusao, "Conclusão") + (partial ? tag("Consórcio · valor parcial") : "") + callLink(x.aviso_codigo) + operationLink(x.cd_projeto));
   });
 }
 
@@ -379,7 +379,7 @@ function pt2030View({ pt2030: p, nif }) {
       ["Entidade · aprovado", eur(op.entidade_fundo_aprovado)],
       ["Entidade · pago", eur(op.entidade_fundo_pago)],
       ["Operação · aprovado", eur(op.operacao_fundo_aprovado_total)]
-    ], share(op) + callLink(op.aviso_codigo)), p.total_operacoes);
+    ], share(op) + callLink(op.aviso_codigo) + operationLink(op.codigo_operacao)), p.total_operacoes);
 }
 
 function pt2020Coverage(p) {
@@ -410,7 +410,7 @@ function pt2020View({ pt2020: p }) {
       ["Parte estimada", eur(op.operacao_apoio_aprovado == null || op.percentagem == null ? null : op.operacao_apoio_aprovado * op.percentagem / 100)],
       ["Operação · aprovado", eur(op.operacao_apoio_aprovado)],
       ["Operação · executado", eur(op.operacao_apoio_executado)]
-    ], share(op)), p.total_operacoes);
+    ], share(op) + operationLink(op.codigo_operacao)), p.total_operacoes);
 }
 
 function euFtsView(p) {

@@ -136,7 +136,7 @@ O comando mostra a concentração por ano e compara a entidade com outras de val
 
 ## Operações por entidade
 
-`nifrs operacao COMPETE2030-FEDER-03125600` mostra o apoio global e a parte de cada entidade. Em `nifrs tui 502286296`, **F4** abre as operações da ficha e **/** permite consultar outro código. O [guia de operações](docs/operacoes.md) explica os papéis no PRR, as estimativas do Portugal 2020 e MAR 2020 e os dados em falta nas fontes.
+`nifrs operacao COMPETE2030-FEDER-03125600` mostra o apoio global e a parte de cada entidade. Em `nifrs tui 502286296`, **F4** abre as operações da ficha e **/** permite consultar outro código. Na Web local, seleciona **Operações** ou **Ver operação** na ficha de uma entidade. O [guia de operações](docs/operacoes.md) explica os papéis no PRR, as estimativas do Portugal 2020 e MAR 2020 e os dados em falta nas fontes.
 
 ## Avisos previstos e histórico de aprovações
 

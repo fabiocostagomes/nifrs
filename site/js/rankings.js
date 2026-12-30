@@ -12,6 +12,8 @@ function setAppMode(mode, call) {
   $("view-compare").hidden = mode !== "compare";
   $("view-aggregates").hidden = mode !== "aggregates";
   $("view-calls").hidden = mode !== "calls";
+  $("view-operations").hidden = mode !== "operations";
+  if (mode === "operations") $("operation-code").focus({ preventScroll: true });
   if (mode === "rankings") {
     syncRankingFilters();
     loadRankings();

@@ -174,6 +174,9 @@ document.addEventListener("focusin", event => {
 
 function setMode(live, status) {
   state.live = live;
+  resetOperations();
+  $("mode-operations").hidden = !live;
+  if (!live && state.appMode === "operations") setAppMode("entities");
   $("search-sector").hidden = true;
   $("query").placeholder = live ? "NIF, nome, cae:62, cpv:722 ou freguesias:Porto" : "Pesquisar por NIF ou nome da entidade";
   $("query").setAttribute("aria-label", $("query").placeholder);

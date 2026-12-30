@@ -21,6 +21,7 @@
           <button id="mode-compare" role="tab" aria-selected="false" data-app-mode="compare">Comparação <span id="compare-badge"></span></button>
           <button id="mode-aggregates" role="tab" aria-selected="false" data-app-mode="aggregates">Setores</button>
           <button id="mode-calls" role="tab" aria-selected="false" data-app-mode="calls">Avisos</button>
+          <button id="mode-operations" role="tab" aria-selected="false" data-app-mode="operations" hidden>Operações</button>
         </nav>
       </div>
       <div class="flex tools">
@@ -352,6 +353,21 @@
       <p id="call-error" role="alert" style="color:var(--danger);margin-bottom:12px" hidden></p>
       <div id="call-body"></div>
     </section>
+
+    <section id="view-operations" class="panel-box" hidden aria-label="Operações de financiamento">
+      <form class="filters-grid" id="operation-form">
+        <div class="field">
+          <label for="operation-code">Código exato da operação ou projeto</label>
+          <input id="operation-code" autocomplete="off" spellcheck="false" required aria-describedby="operation-help" placeholder="Ex. COMPETE2030-FEDER-03125600">
+        </div>
+        <button type="submit" class="btn-primary">Consultar</button>
+        <button type="button" class="btn-ghost" id="operation-return" hidden>Voltar à entidade</button>
+      </form>
+      <p class="note" id="operation-help">Portugal 2030, PRR, Portugal 2020 e MAR 2020. Conserva as maiúsculas, as barras, os sinais + e os zeros do código.</p>
+      <p id="operation-status" class="note" role="status"></p>
+      <p id="operation-error" role="alert" hidden></p>
+      <div id="operation-body"></div>
+    </section>
   </main>
 
   <footer class="wrap">
@@ -374,6 +390,7 @@
   <script src="js/rankings.js"></script>
   <script src="js/sectors.js"></script>
   <script src="js/calls.js"></script>
+  <script src="js/operations.js"></script>
   <script src="js/watch.js"></script>
   <script>
     "use strict";
