@@ -319,6 +319,7 @@ export function useTask() {
   return {
     pending,
     start,
+    clear: () => setFeedback(''),
     feedback: feedback ? (
       <p role="status" className="feedback">
         {feedback}

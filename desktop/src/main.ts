@@ -21,6 +21,7 @@ import { queries } from './queries'
 import { parsePalette } from './appearance'
 import { NoticeStore } from './notice-store'
 import { BookStore } from './book-store'
+import type { BookQuery } from './book-funding'
 import { portfolioCsv } from './portfolio'
 import type { Request } from './local-reader'
 import type { Bridge } from './types'
@@ -208,6 +209,10 @@ app.whenReady().then(() => {
   }
   handle('books', () => books.list())
   handle('openBook', (id) => books.open(id, readParties))
+  async function selectedBook({ id, revision, fund }: BookQuery) {
+    const { list } = await books.open(id, readParties, revision)
+    return { parties: list.parties, fund }
+  }
   handle('saveBook', (edit) => books.save(edit, readParties))
   handle('removeBook', async (id, revision) => {
     const saved = books.list().find((b) => b.id === id && b.revision === revision)
@@ -321,10 +326,20 @@ app.whenReady().then(() => {
   handle('exportOperations', (operations, expected) =>
     exportSelection('nifrs-operacoes', (output) => ({ operations, output }), expected),
   )
+  handle('exportBookFunding', async (query, filter, view, expected) => {
+    const funding = await selectedBook(query)
+    return exportSelection(
+      view === 'members' ? 'nifrs-financiamento-por-entidade' : 'nifrs-participacoes-da-carteira',
+      (output) => ({ funding, export: { filter, view }, output }),
+      expected,
+      () => books.requireVersion(query.id, query.revision),
+    )
+  })
   async function exportSelection(
     name: string,
     request: (output: number) => Request,
     expected: number,
+    validate?: () => void,
   ) {
     if (exporting) throw new Error('Já está em curso uma exportação.')
     const current = db
@@ -338,6 +353,7 @@ app.whenReady().then(() => {
         path,
         async (file) => {
           const count = await localRead(db_path, request(file.fd), action.signal)
+          validate?.()
           if (typeof count !== 'number' || count !== expected || db !== current)
             throw new Error('Os resultados mudaram. Atualiza a pesquisa e volta a exportar.')
           return count
@@ -370,6 +386,14 @@ app.whenReady().then(() => {
     totals = latest(),
     agenda = latest()
   const projects = latest()
+  const funding = latest()
+  handle('bookFunding', async (query) => {
+    const current = db
+    const result = await funding({ funding: await selectedBook(query) })
+    books.requireVersion(query.id, query.revision)
+    if (current !== db) throw new Error('A base mudou. Volta a consultar a carteira.')
+    return result
+  })
   handle('operations', (operations) => projects({ operations }))
   handle('contractTotals', (filter) => totals({ filter, totals: true }))
   handle('contracts', (filter, origin) => (origin === 'agenda' ? agenda : search)({ filter }))

@@ -78,8 +78,12 @@ export class BookStore {
       throw new Error('A carteira contém dados inválidos.')
     return { book: summary(row), nifs: nifs as string[] }
   }
-  async open(id: string, read: Read) {
-    const { book, nifs } = this.memberList(id)
+  requireVersion(id: string, revision: string) {
+    if (typeof revision !== 'string') throw new Error(conflict)
+    this.memberList(id, revision)
+  }
+  async open(id: string, read: Read, revision?: string) {
+    const { book, nifs } = this.memberList(id, revision)
     const list = await read(nifs.join('\n'))
     if (
       list.invalid ||
@@ -88,6 +92,7 @@ export class BookStore {
       list.parties.length + list.missing.length !== nifs.length
     )
       throw new Error('A carteira contém NIFs que a versão atual não permite consultar.')
+    this.requireVersion(id, book.revision)
     return { book, list }
   }
   async save(edit: BookEdit, read: Read): Promise<Book> {

@@ -109,3 +109,76 @@
   margin: 0;
   font-size: 12px;
 }
+
+.book-switch,
+.funding-filters,
+.funding-tools,
+.funding-filters > .row {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.book-switch {
+  padding: 4px 0 12px;
+}
+.book-switch .muted {
+  margin: 0;
+  font-size: 12px;
+}
+.book-funding {
+  padding-top: 14px;
+  border-top: var(--line);
+}
+.book-funding :is(.toggle button, .control, .link) {
+  font-size: 12px;
+}
+.book-funding .control {
+  height: 31px;
+  padding-inline: 10px;
+}
+.funding-tools {
+  margin: 12px 0;
+  gap: 18px;
+}
+.funding-tools label {
+  font-size: 12px;
+  gap: 6px;
+  cursor: pointer;
+}
+.funding-tools input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.funding-stats {
+  display: grid;
+  grid-template-columns: 0.75fr 0.9fr 1.15fr 1.15fr;
+  margin-block: 14px;
+}
+.funding-stats strong {
+  font-size: clamp(13px, 1.15vw, 16px);
+  white-space: nowrap;
+}
+.book-funding table :is(th, td) {
+  padding: 10px 8px;
+  font-size: 12px;
+}
+.book-funding td:first-child {
+  overflow-wrap: anywhere;
+}
+.book-funding .contract-number {
+  white-space: normal;
+  text-align: left;
+}
+.book-funding .holder-list {
+  color: var(--secondary);
+  font-size: 12px;
+  margin-top: 5px;
+}
+.holder-list summary {
+  cursor: pointer;
+}
+.holder-list > div {
+  padding: 6px 0;
+}
+.funding-pages {
+  padding: 6px 0;
+}

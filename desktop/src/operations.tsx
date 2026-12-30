@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
 import { count, date, money } from './model'
-import { Choice, Notice, PageTitle, SearchBox, Toggle, useDesk, useQuery, useTask } from './shared'
-import { useExport } from './use-export'
+import { Choice, Notice, PageTitle, SearchBox, Toggle, useDesk, useQuery } from './shared'
+import { ExportDialog } from './export-dialog'
 import { fundingNames } from './participations'
 import type { Call, ProjectSource, ProjectsFilter, ProjectResults } from './types'
 
@@ -46,99 +46,40 @@ function SaveProjects({
   result: ProjectResults
   close: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
-  const task = useTask()
-  const { progress, reset } = useExport(task.pending)
-  function save() {
-    reset()
-    void task.start(async () => {
-      const saved = await window.nifrs.exportOperations(filter, result.count)
-      return saved
-        ? 'CSV guardado com ' + count(saved) + (saved === 1 ? ' operação.' : ' operações.')
-        : 'Exportação cancelada.'
-    })
-  }
   return (
-    <dialog
-      ref={ref}
-      className="project-export"
-      aria-label="Exportar operações"
-      onCancel={(e) => {
-        e.preventDefault()
-        if (!task.pending) close()
-      }}
+    <ExportDialog
+      title="Exportar operações"
+      total={result.count}
+      close={close}
+      submit={() => window.nifrs.exportOperations(filter, result.count)}
     >
-      <header className="dialog-title row spread">
-        <span className="row">
-          <Download size={15} />
-          Exportar operações
-        </span>
-        <button className="icon" aria-label="Fechar" disabled={task.pending} onClick={close}>
-          <X size={15} />
-        </button>
-      </header>
-      <div className="totals-body">
-        <h2>
-          {names[filter.source]} · {count(result.count)}{' '}
-          {result.count === 1 ? 'operação' : 'operações'}
-        </h2>
-        <p className="caption-note">
-          {[
-            result.nif,
-            result.role,
-            filter.calls[0],
-            activityName(filter.activity),
-            filter.program,
-            filter.status,
-            filter.text,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
-        <p className="caption-note">
-          {amountTitle(filter)} · {money(result.total)}
-        </p>
-        <p className="caption-note">
-          O CSV inclui todas as páginas desta seleção, com uma linha por operação.{' '}
-          {result.nif
-            ? 'Inclui o NIF e apenas os montantes da entidade.'
-            : 'Usa os montantes globais, sem linhas individuais dos participantes.'}
-        </p>
-        {task.feedback}
-        <footer className="row spread">
-          {task.pending ? (
-            <>
-              <span className="row">
-                <progress
-                  value={progress}
-                  max={result.count}
-                  aria-label="Exportação de operações"
-                />
-                {count(progress)} de {count(result.count)}
-              </span>
-              <button className="link" onClick={() => void window.nifrs.cancelExport()}>
-                Cancelar exportação
-              </button>
-            </>
-          ) : (
-            <>
-              <button className="link" onClick={close}>
-                Voltar
-              </button>
-              <button className="control" onClick={save}>
-                <Download size={14} />
-                Guardar CSV
-              </button>
-            </>
-          )}
-        </footer>
-      </div>
-    </dialog>
+      <h2>
+        {names[filter.source]} · {count(result.count)}{' '}
+        {result.count === 1 ? 'operação' : 'operações'}
+      </h2>
+      <p className="caption-note">
+        {[
+          result.nif,
+          result.role,
+          filter.calls[0],
+          activityName(filter.activity),
+          filter.program,
+          filter.status,
+          filter.text,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+      <p className="caption-note">
+        {amountTitle(filter)} · {money(result.total)}
+      </p>
+      <p className="caption-note">
+        O CSV inclui todas as páginas desta seleção, com uma linha por operação.{' '}
+        {result.nif
+          ? 'Inclui o NIF e apenas os montantes da entidade.'
+          : 'Usa os montantes globais, sem linhas individuais dos participantes.'}
+      </p>
+    </ExportDialog>
   )
 }
 

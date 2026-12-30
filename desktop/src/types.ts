@@ -1,5 +1,6 @@
 import type { NoticeEdit, NoticeRef, SavedNotice } from './saved'
 import type { Book, BookEdit, OpenBook } from './books'
+import type { BookQuery, FundingFilter, BookFunding, FundingView } from './book-funding'
 import type { Brief } from './brief'
 import type { ReminderSelection } from './calendar'
 import type { BaseKey, BaseRecord } from './base-record'
@@ -633,6 +634,13 @@ export type Bridge = Omit<
   savedNotices(): Promise<SavedNotice[]>
   books(): Promise<Book[]>
   openBook(id: string): Promise<OpenBook>
+  bookFunding(query: BookQuery): Promise<BookFunding>
+  exportBookFunding(
+    query: BookQuery,
+    filter: FundingFilter,
+    view: FundingView,
+    expected: number,
+  ): Promise<number | null>
   saveBook(edit: BookEdit): Promise<Book>
   removeBook(id: string, revision: string): Promise<boolean>
   exportPortfolio(rows: (string | null)[][]): Promise<boolean>

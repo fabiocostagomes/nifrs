@@ -29,6 +29,15 @@ A pesquisa mostra até 100 entidades por consulta. Refina os resultados por font
 4. **Editar carteira** permite mudar o nome, acrescentar NIFs e retirar linhas. **Apagar carteira** remove a lista após confirmação. Estas ações mantêm as outras carteiras, o acompanhamento, os avisos e as notas.
 5. Ao mudar de base, os nomes são lidos de novo. Os NIFs ausentes ficam assinalados e são preservados na carteira. Quando voltares à edição anterior, as entidades ficam novamente disponíveis. **Atualizar carteiras** relê alterações feitas noutra janela.
 
+### Financiamento da carteira
+
+Em **Carteiras**, abre uma lista e escolhe **Financiamento**. Se indicares um nome ou NIF na pesquisa, os totais e as participações em comum são recalculados para as entidades visíveis. A edição das operações pode ser diferente da edição das participações. Ambas são indicadas no CSV.
+
+1. Cria uma carteira de exemplo com `502286296,501668454,500971285`. Na edição de dezembro de 2026 do Portugal 2030, a NERLEI, a AIDA e a AEBRAGA acumulam 41 participações em 36 projetos distintos. **Por entidade** apresenta o apoio de cada uma. O número de projetos abre a lista individual. Usa **Todas as entidades** para regressar ao grupo.
+2. Em **Por projeto**, ativa **Só projetos partilhados**. Neste exemplo há quatro projetos em que participam pelo menos duas entidades da seleção. Abre **Participações do grupo** em `COMPETE2030-FEDER-03125600` para consultar os três valores. A soma de 515 569,68 € diz respeito às entidades escolhidas. O código abre a ficha completa, com os sete participantes e o total da operação.
+3. Experimenta outras fontes. No PRR escolhe entre **Beneficiário Final** e **Beneficiário Direto**. O resumo da carteira exclui contratos de fornecimento, parcerias e intermediação. Na ficha da entidade encontras os outros papéis. Portugal 2020 e MAR 2020 apresentam [estimativas individuais](operacoes.md#como-interpretar) em separado. Um travessão significa ausência de valor. Um zero publicado continua visível.
+4. **Exportar CSV** em **Por entidade** cria uma linha por entidade, com o número de projetos e a cobertura dos valores. Em **Por projeto** cria uma linha por NIF e projeto, mesmo que haja vários pagamentos ou parcelas no mesmo papel. Cada exportação inclui a seleção completa, com os nomes e NIFs. O nome da carteira e as notas privadas ficam de fora. Se a carteira mudar durante a consulta, atualiza-a antes de exportar.
+
 ### Operações de financiamento
 
 1. Em **Operações**, escolhe Portugal 2030, PRR ou PT e MAR 2020. Pesquisa parte do código, aviso ou título. Para procurar o código completo, usa `#COMPETE2030-FEDER-03125600` ou `#01/C15-i05/2021.P25`. Combina a pesquisa com o programa, investimento ou estado, consoante a fonte. **Repor** limpa os filtros dessa fonte.
@@ -175,6 +184,8 @@ A segunda prova também verifica o carregamento da fonte e a mudança de cores. 
 A quarta prova, de cruzamentos, testa a navegação por teclado e o percurso entre previsão, edição e ficha. Verifica a separação da lista temporária, da comparação e do acompanhamento. Verifica ainda o CSV, o HTML e a impressão A4 sem pedidos externos, bem como as datas previstas no calendário. A prova de favoritos testa também a exportação de lembretes futuros sem o texto das notas. Usa duas cópias temporárias da base para simular a troca para uma edição parcial e confirmar que a aplicação assinala a falta da fonte.
 
 A quinta prova exercita a criação e a edição de carteiras, o cancelamento sem escrita, a comparação, o reinício e a remoção com confirmação. Numa cópia da base muda o nome de uma entidade e retira outra. Confirma depois que o regresso à base completa recupera ambas.
+
+Na mesma prova, uma carteira de três entidades permite conferir as participações e os projetos partilhados. O ensaio verifica os dois formatos CSV, o valor do grupo face ao da operação completa e a exportação de várias páginas.
 
 A sexta prova percorre as operações por fonte, aviso e entidade. Confere a paginação, a diferença entre valores da operação e de cada participante, um projeto do PRR com 13 parcelas e o cancelamento de uma exportação em curso.
 

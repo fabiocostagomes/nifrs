@@ -4,6 +4,10 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- [Financiamento das carteiras](docs/desktop.md#financiamento-da-carteira) por entidade e por projeto. As operações em comum contam uma vez e os montantes representam as participações do grupo escolhido. No MAR 2020 a edição da participação corresponde à publicação das operações.
+
+- As aprovações mostram a cobertura das atividades, com acesso às operações de cada divisão CAE. A API e o MCP reutilizam os totais da mesma edição nas consultas sucessivas de avisos.
+
 - [Ficha de operação](docs/operacoes.md) na CLI, API e MCP para consultar os valores globais, os participantes coletivos e as parcelas individuais por papel. A ficha distingue dados publicados de estimativas proporcionais.
 
 - [Operações de financiamento](docs/desktop.md#operações-de-financiamento) na aplicação de computador. As aprovações, a ficha de cada entidade e os contratos ligados ao PRR abrem os projetos correspondentes. A pesquisa distingue o montante global da participação selecionada e permite exportar todas as páginas para CSV.

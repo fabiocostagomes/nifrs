@@ -94,3 +94,21 @@ test('Uma edição concorrente durante a validação de novos NIFs não é subst
   left.remove(second.id, second.revision)
   await assert.rejects(right.save({ ...second, nifs: [a] }, reader()), /alterada/)
 })
+
+test('Uma edição concorrente invalida o financiamento enquanto os nomes estão a ser lidos', async (t) => {
+  const { left, right } = local(t)
+  const initial = await left.save({ name: 'Primeira', nifs: [a, b] }, reader())
+  await assert.rejects(
+    left.open(
+      initial.id,
+      async (raw) => {
+        await right.save({ ...initial, name: 'Segunda', nifs: [a] }, reader())
+        return reader()(raw)
+      },
+      initial.revision,
+    ),
+    /outra janela/,
+  )
+  assert.throws(() => left.requireVersion(initial.id, initial.revision), /outra janela/)
+  await assert.rejects(left.open(initial.id, reader(), initial.revision), /outra janela/)
+})

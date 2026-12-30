@@ -7,6 +7,7 @@ A v0.19.0 já permite consultar o [histórico dos avisos do Portugal 2030 e do P
 - [Plano Anual de Avisos](docs/avisos.md#avisos-previstos-com-histórico) ligado às aprovações e aos beneficiários identificados em edições comparáveis.
 - [Aplicação de computador](docs/desktop.md) com fichas por NIF, comparação de entidades, análise de fontes e acompanhamento privado de avisos.
 - [Cruzamentos de listas de NIFs com o plano](docs/desktop.md#cruzar-entidades-com-avisos) e exportação por edição.
+- [Financiamento da carteira](docs/desktop.md#financiamento-da-carteira), projetos partilhados e [ficha de operação](docs/operacoes.md) com os valores de cada participante.
 
 ## Preparação da v1.0
 

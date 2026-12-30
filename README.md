@@ -165,6 +165,8 @@ Em **Avisos previstos** e **Aprovações**, podes [marcar favoritos, escrever no
 
 Em **Acompanhar → Cruzamentos**, [cruza uma lista de entidades com as previsões](docs/desktop.md#cruzar-entidades-com-avisos). Usa as entidades que acompanhas, a comparação, uma lista temporária ou [carteiras privadas](docs/desktop.md#carteiras-privadas) com até 500 NIFs cada. Na ficha de uma só entidade, escolhe **Avisos**. O CSV conserva as datas das fontes e as participações por edição. Podes também [imprimir o relatório ou guardar datas no calendário](docs/desktop.md#relatório-e-calendário).
 
+Em **Carteiras → Financiamento**, [consulta o apoio por entidade e os projetos partilhados](docs/desktop.md#financiamento-da-carteira). Em **Operações**, pesquisa por código, título, aviso ou NIF. Abre uma operação para conferir o que cabe a cada participante.
+
 A interface inclui a fonte JetBrains Mono. Em [Cores da aplicação](docs/desktop.md#cores-da-aplicação), escolhe o modo claro ou escuro, segue o sistema ou usa a paleta ativa do Omarchy em Linux.
 
 Em **Contratos → Partes**, pesquisa pelo NIF do comprador, do fornecedor ou pelos dois. A contagem nas relações de uma entidade abre os [contratos entre as duas partes](docs/desktop.md#contratação-e-análise). **Totais** mostra a repartição anual e permite exportar todas as páginas para CSV.

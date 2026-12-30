@@ -16,6 +16,9 @@ const api: Bridge = {
   savedNotices: () => ipcRenderer.invoke('savedNotices'),
   books: () => ipcRenderer.invoke('books'),
   openBook: (id) => ipcRenderer.invoke('openBook', id),
+  bookFunding: (query) => ipcRenderer.invoke('bookFunding', query),
+  exportBookFunding: (query, filter, view, expected) =>
+    ipcRenderer.invoke('exportBookFunding', query, filter, view, expected),
   saveBook: (edit) => ipcRenderer.invoke('saveBook', edit),
   removeBook: (id, revision) => ipcRenderer.invoke('removeBook', id, revision),
   noticeNote: (ref, revision) => ipcRenderer.invoke('noticeNote', ref, revision),

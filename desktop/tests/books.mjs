@@ -1,3 +1,4 @@
+import { checkBookFunding } from './book-funding.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { _electron } from 'playwright-core'
 import { constants, copyFile, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
@@ -216,6 +217,8 @@ try {
   await main()
     .getByText(/A carteira foi removida/)
     .waitFor()
+  await nav('Carteiras')
+  await checkBookFunding({ app, w, button, editor, control, main, work, size, shot })
   assert.deepEqual(faults, [])
   console.log(
     'Carteiras · cancelamento, privacidade, reinício, cruzamentos, perfis, edição e remoção confirmados.',

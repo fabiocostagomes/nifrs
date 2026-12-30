@@ -11,10 +11,21 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react'
+import { BookReport } from './book-report'
 import { BookEditor } from './book-editor'
 import { Pick } from './entities'
 import { count, matches } from './model'
-import { EntityLink, Nif, Notice, PageTitle, SearchBox, useDesk, useQuery, useTask } from './shared'
+import {
+  EntityLink,
+  Nif,
+  Notice,
+  PageTitle,
+  SearchBox,
+  Toggle,
+  useDesk,
+  useQuery,
+  useTask,
+} from './shared'
 import type { Book } from './books'
 
 export function Library({ initial = '' }: { initial?: string }) {
@@ -22,13 +33,16 @@ export function Library({ initial = '' }: { initial?: string }) {
   const [id, choose] = useState(initial)
   const [text, change] = useState('')
   const [query, filter] = useState('')
+  const [section, view] = useState<'members' | 'funding'>('members')
   const [editing, edit] = useState(false)
-  const { start, feedback, pending } = useTask()
+  const { start, feedback, pending, clear } = useTask()
   const book = books.value?.find((b) => b.id === id)
   const current = useQuery(id + ':' + book?.revision, () =>
     book ? window.nifrs.openBook(id) : Promise.resolve(null),
   )
   function show(next: string) {
+    clear()
+    view('members')
     choose(next)
     filter('')
   }
@@ -187,7 +201,13 @@ export function Library({ initial = '' }: { initial?: string }) {
           <Notice error={current.error} />
         ) : (
           <>
-            <div className="row spread">
+            <div className="row spread book-switch">
+              <Toggle
+                label="Vista da carteira"
+                options={{ members: 'Entidades', funding: 'Financiamento' }}
+                value={section}
+                change={view}
+              />
               <p className="muted">
                 {count(value.list.parties.length)} de {count(book.size)}{' '}
                 {book.size === 1 ? 'entidade identificada' : 'entidades identificadas'} nesta edição
@@ -204,7 +224,9 @@ export function Library({ initial = '' }: { initial?: string }) {
                 novamente quando mudares de base.
               </p>
             )}
-            {!rows?.length && !missing?.length ? (
+            {section === 'funding' ? (
+              <BookReport key={book.revision} value={value} text={query} change={filter} />
+            ) : !rows?.length && !missing?.length ? (
               <Notice>Sem entidades para esta pesquisa.</Notice>
             ) : (
               <table aria-label="Entidades da carteira">
