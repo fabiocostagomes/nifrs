@@ -1,0 +1,111 @@
+.books .book-title {
+  margin: 0 0 8px;
+  align-items: flex-start;
+}
+.book-title h2,
+.book-link {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.book-title .row {
+  flex-shrink: 0;
+}
+.books .book-link {
+  display: inline-flex;
+  gap: 9px;
+  align-items: baseline;
+}
+.books .book-link svg {
+  flex: none;
+  color: var(--secondary);
+}
+.books td:last-child,
+.books .action-cell {
+  width: 1%;
+  white-space: nowrap;
+}
+.books table {
+  margin-top: 16px;
+}
+.books .action-row {
+  cursor: pointer;
+}
+.portfolio-source select:first-child {
+  max-width: min(23vw, 300px);
+}
+.book-editor {
+  width: 580px;
+}
+.book-editor form {
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+}
+.book-editor .editor-body {
+  padding: 18px 24px;
+  overflow: auto;
+}
+.book-editor fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.book-editor label {
+  font-weight: 550;
+  display: block;
+  margin-bottom: 14px;
+}
+.book-editor label :is(input, textarea, select.control) {
+  display: block;
+  width: 100%;
+  margin: 6px 0 0;
+  max-width: 100%;
+  font-weight: 400;
+}
+.book-editor .book-count {
+  border-top: var(--line);
+  margin-top: 17px;
+  padding: 12px 0 4px;
+}
+.book-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 25vh;
+  overflow: auto;
+}
+.book-members li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  font-size: 12px;
+  border-bottom: var(--line);
+}
+.book-members code {
+  color: var(--secondary);
+  font-family: inherit;
+}
+.book-members li span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.book-members .icon {
+  margin-left: auto;
+  flex: none;
+}
+.book-editor footer {
+  background: var(--shade);
+  padding: 12px 24px;
+  border-top: var(--line);
+  justify-content: space-between;
+}
+.book-editor footer .row {
+  flex: none;
+}
+.book-editor footer p.feedback {
+  margin: 0;
+  font-size: 12px;
+}

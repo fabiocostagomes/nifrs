@@ -8,6 +8,7 @@ import {
   ChevronsRight,
   Database,
   FolderOpen,
+  Folders,
   RotateCw,
   MapPinned,
   ChartNoAxesColumn,
@@ -24,6 +25,7 @@ import { Planner } from './plan'
 import { Approvals, Records } from './records'
 import { Entities, Comparison, Watching } from './entities'
 import { Home, Contracts } from './overview'
+import { Library } from './library'
 import { Rankings, Directory } from './analysis'
 import { count, date, matches } from './model'
 import { coverage, indicators, sourceWarnings } from './coverage'
@@ -49,6 +51,7 @@ const pages = [
   { id: 'home', title: 'Visão geral', icon: PanelsTopLeft },
   { id: 'entities', title: 'Entidades', icon: Building2 },
   { id: 'compare', title: 'Comparar', icon: Scale },
+  { id: 'books', title: 'Carteiras', icon: Folders },
   { id: 'watch', title: 'Acompanhar', icon: Bell },
   { id: 'contracts', title: 'Contratos', icon: Landmark, group: 'Contratação e fundos' },
   { id: 'plan', title: 'Avisos previstos', icon: CalendarDays },
@@ -243,6 +246,9 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
   const [temporary, setTemporary] = useState<Portfolio>()
   const [revision, update] = useState(0)
   const watched = useQuery(String(revision), window.nifrs.watchList)
+  const [bookVersion, reload] = useState(0)
+  const reloadBooks = () => reload((v) => v + 1)
+  const books = useQuery(String(bookVersion), window.nifrs.books)
   const [mini, collapse] = useState(localStorage.getItem('mini') === 'true')
   const plan = useQuery('plan', window.nifrs.plan)
   const visit: Visit = (section, seed) => {
@@ -294,6 +300,8 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
         return <Entities initial={seed} />
       case 'compare':
         return <Comparison />
+      case 'books':
+        return <Library initial={seed} />
       case 'watch':
         return <Watching initial={seed} />
       case 'contracts':
@@ -343,6 +351,8 @@ function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: 
         selection,
         toggle,
         watched,
+        books,
+        reloadBooks,
         updateWatch: () => update((v) => v + 1),
       }}
     >

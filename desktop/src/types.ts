@@ -1,4 +1,5 @@
 import type { NoticeEdit, NoticeRef, SavedNotice } from './saved'
+import type { Book, BookEdit, OpenBook } from './books'
 
 // Subconjunto utilizado pela janela dos resultados JSON do nifrs.
 export type Source = {
@@ -520,6 +521,10 @@ export type Bridge = Omit<
   contracts(filter: ContractFilter): Promise<Contract[]>
   remove(nif: string): Promise<boolean>
   savedNotices(): Promise<SavedNotice[]>
+  books(): Promise<Book[]>
+  openBook(id: string): Promise<OpenBook>
+  saveBook(edit: BookEdit): Promise<Book>
+  removeBook(id: string, revision: string): Promise<boolean>
   exportPortfolio(rows: (string | null)[][]): Promise<boolean>
   noticeNote(ref: NoticeRef, revision: string | null): Promise<string>
   saveNotice(edit: NoticeEdit): Promise<SavedNotice[]>

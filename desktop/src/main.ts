@@ -16,6 +16,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { queries } from './queries'
 import { parsePalette } from './appearance'
 import { NoticeStore } from './notice-store'
+import { BookStore } from './book-store'
 import { portfolioCsv } from './portfolio'
 import type { Request } from './procurement'
 import type { Bridge } from './types'
@@ -177,6 +178,33 @@ app.whenReady().then(() => {
     })
   }
   handle('status', () => db.status())
+  const books = new BookStore(app.getPath('userData'))
+  app.once('will-quit', () => books.close())
+  const readParties = async (raw: string) => {
+    const current = db
+    const result = await current.portfolio(raw)
+    if (current !== db) throw new Error('A base mudou. Volta a consultar a carteira.')
+    return result
+  }
+  handle('books', () => books.list())
+  handle('openBook', (id) => books.open(id, readParties))
+  handle('saveBook', (edit) => books.save(edit, readParties))
+  handle('removeBook', async (id, revision) => {
+    const saved = books.list().find((b) => b.id === id && b.revision === revision)
+    if (!saved) throw new Error('A carteira mudou. Atualiza a lista.')
+    const result = await dialog.showMessageBox({
+      type: 'warning',
+      message: 'Apagar a carteira «' + saved.name + '»?',
+      detail:
+        'Só será removida esta lista de NIFs. O acompanhamento e os avisos guardados mantêm-se.',
+      buttons: ['Cancelar', 'Apagar carteira'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    if (result.response !== 1) return false
+    books.remove(id, revision)
+    return true
+  })
   let privateStore: { store: NoticeStore; schedule: () => void } | undefined
   function notices() {
     if (!privateStore) {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowUpRight, Download, ChevronRight } from 'lucide-react'
 import { coverage, measured } from './coverage'
+import { StoreMembers } from './book-editor'
 import { Follow, Pick } from './entities'
 import { Reference, Budgets } from './analysis'
 import { ProfileForecasts } from './crossings'
@@ -942,6 +943,7 @@ export function Profile({ id }: { id: string }) {
         <p className="eyebrow">NIF {p.nif}</p>
         <div className="row">
           <Pick entity={p} full />
+          <StoreMembers key={p.nif} parties={[{ nif: p.nif, name: p.nome_principal }]} />
           <Follow nif={p.nif} />
           <label className="control export">
             <Download size={15} />

@@ -14,6 +14,7 @@ import { count, date, money, includesSource, sharedNames } from './model'
 import { comparisonValue, coverage, indicators } from './coverage'
 import { filters } from './types'
 import { SavedList } from './saved-list'
+import type { Origin } from './books'
 import { PortfolioView, PasteList, crossingIssue } from './crossings'
 import type { Change, Criteria, Entity, Figures, Fund, Notifications } from './types'
 import {
@@ -675,10 +676,18 @@ function Changes() {
 export function Watching({ initial }: { initial?: string }) {
   const { db, watched, updateWatch, visit, plan, temporary, setTemporary } = useDesk()
   const [mode, pick] = useState<'list' | 'changes' | 'notices' | 'crossings'>(
-    initial === 'reminders' ? 'notices' : initial === 'comparison' ? 'crossings' : 'list',
+    initial === 'reminders'
+      ? 'notices'
+      : initial === 'comparison' || initial?.startsWith('book:')
+        ? 'crossings'
+        : 'list',
   )
-  const [source, choose] = useState<'watched' | 'comparison' | 'temporary'>(
-    initial === 'comparison' ? 'comparison' : temporary ? 'temporary' : 'watched',
+  const [source, choose] = useState<Origin>(
+    initial === 'comparison' || initial?.startsWith('book:')
+      ? (initial as Origin)
+      : temporary
+        ? 'temporary'
+        : 'watched',
   )
   const [paste, showPaste] = useState(false)
   const [listVersion, replaceList] = useState(0)

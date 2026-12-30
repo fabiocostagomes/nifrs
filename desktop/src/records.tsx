@@ -279,6 +279,7 @@ export function Records({
         className="record-dialog"
         aria-label="Detalhes"
         onCancel={(e) => {
+          if (e.target !== e.currentTarget) return
           e.preventDefault()
           back()
         }}

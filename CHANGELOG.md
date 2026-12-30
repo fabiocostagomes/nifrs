@@ -4,6 +4,8 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- [Carteiras privadas](docs/desktop.md#carteiras-privadas) por nome na aplicação de computador. As listas mantêm os NIFs ao mudar de base, identificam as entidades ausentes e permitem consultar fichas, comparar e cruzar avisos sem ativar o acompanhamento.
+
 - Pesquisa de entidades por teclado, com indicação de nomes partilhados por vários NIFs nos resultados.
 - A comparação de entidades distingue ausência de dados, falta de registos e totais a zero. Os períodos dão acesso às fontes, às datas de incorporação e aos avisos de atualização.
 - [Do NIF ao plano](docs/avisos.md#do-nif-ao-plano) na CLI, TUI, Web, API e MCP. O filtro por beneficiário pesquisa as listas completas de aprovações comparáveis e preserva os totais por edição. Usa **F3** sobre uma entidade na TUI ou a ligação na ficha **PT2030** da Web local.

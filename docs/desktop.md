@@ -21,6 +21,14 @@ Em Linux, abre o atalho **nifrs** se estiver instalado. Para usar o pacote já c
 
 A pesquisa mostra até 100 entidades por consulta. Refina os resultados por fonte, sede, CAE, estatuto PME, startup e CPV de fornecimento. A ficha apresenta até 200 registos detalhados por fonte. Os totais podem incluir mais registos. Na comparação, **Sem fonte** indica que faltam dados necessários à consulta. **Sem registos** indica que a fonte está presente e não há registos para a entidade nesse papel. Um total de zero com registos pode resultar da ausência de um montante discriminado. A cobertura de cada fonte pode ser parcial.
 
+### Carteiras privadas
+
+1. Abre **Carteiras → Nova carteira**. Dá um nome à lista e cola, por exemplo, `502286296,500330212,508085888`. Usa **Adicionar NIFs**, revê os nomes e só depois escolhe **Guardar carteira**. Podes juntar até 500 NIFs coletivos diferentes por carteira. O motor valida as novas entradas contra a edição em uso e assinala os registos rejeitados. **Cancelar** permite descartar as alterações.
+2. Na ficha de uma entidade, **Carteira** permite criar uma lista ou acrescentar a entidade a uma já existente. Em **Acompanhar → Cruzamentos**, usa o ícone de pasta junto à origem para guardar a lista temporária, a seleção da comparação ou as entidades acompanhadas. Só são acrescentados os NIFs em falta.
+3. Volta a **Carteiras** e abre a lista. Filtra por nome ou NIF, abre uma ficha, escolhe entidades para comparar ou usa **Cruzar avisos** para consultar a carteira completa. Para comparar, confirma ainda as entidades selecionadas noutras áreas.
+4. **Editar carteira** permite mudar o nome, acrescentar NIFs e retirar linhas. **Apagar carteira** remove a lista após confirmação. Estas ações mantêm as outras carteiras, o acompanhamento, os avisos e as notas.
+5. Ao mudar de base, os nomes são lidos de novo. Os NIFs ausentes ficam assinalados e são preservados na carteira. Quando voltares à edição anterior, as entidades ficam novamente disponíveis. **Atualizar carteiras** relê alterações feitas noutra janela.
+
 ## Contratação e análise
 
 Na visão geral, seleciona um mês no gráfico para abrir os contratos publicados nesse período. Cada contrato contribui uma vez para o número e valor mensal, mesmo com vários fornecedores. O mês mais recente pode estar incompleto.
@@ -42,7 +50,7 @@ Em **Visão geral**, pesquisa `502286296`, abre a NERLEI e escolhe **Avisos** na
 
 Para trabalhar com várias entidades, escolhe **Acompanhar → Cruzamentos**.
 
-1. Seleciona **Acompanhadas** ou **Comparação**. Também podes ir diretamente de **Comparar** para **Cruzar avisos**.
+1. Seleciona **Acompanhadas**, **Comparação** ou uma das tuas **Carteiras**. Também podes ir diretamente de **Comparar** para **Cruzar avisos**.
 2. Para uma análise pontual, escolhe **Colar NIFs**. Cola uma coluna de até 500 NIFs ou separa-os por vírgulas, pontos e vírgulas ou tabulações. Experimenta `502286296,500330212,508085888`. A aplicação indica quantos NIFs estão repetidos, são inválidos, foram excluídos por privacidade ou não constam da base. A lista temporária fica em memória até a limpares no **×** junto à seleção, releres a base ou fechares a aplicação. O acompanhamento de entidades mantém-se independente.
 3. Pesquisa por NIF, nome, programa, ID ou código histórico. O filtro **Em duas ou mais edições** exige pelo menos duas participações do mesmo NIF em edições diferentes da mesma previsão. Na previsão `8614`, por exemplo, a NERLEI e a Cefamol participaram nas edições de 2024 e 2025. Abre o detalhe no fim da lista para consultar as entidades sem participação identificada no plano completo.
 4. **Exportar CSV** inclui apenas os resultados visíveis, com uma linha por NIF, previsão e edição histórica, o número de operações distintas e as datas das fontes. O ficheiro usa UTF-8 e ponto e vírgula. Contém nomes e NIFs. Guarda-o num local adequado. Uma operação conjunta pode constar de várias linhas.
@@ -91,6 +99,8 @@ A janela consulta o executável Rust através de uma interface isolada. O gráfi
 
 O [acompanhamento de entidades](acompanhamento.md) usa o ficheiro privado `<base>.watch.sqlite` junto à base. As notificações de alterações são opcionais e dependem da sincronização. Cada caminho de base tem um histórico independente.
 
+O primeiro pedido para guardar uma carteira cria `privado/carteiras.sqlite` no perfil da aplicação, com acesso reservado ao utilizador em Linux e macOS. O ficheiro contém os nomes das carteiras e os NIFs em texto simples, com identificadores, revisões e datas de alteração. Nunca armazena as fichas, a coluna original nem os resultados. As carteiras são independentes da base pública e não ativam o acompanhamento.
+
 Os favoritos, notas e lembretes dos avisos ficam em `privado/avisos.sqlite` no perfil local da aplicação. Em Linux, por omissão, o caminho é `~/.config/nifrs-desktop/privado/avisos.sqlite`. O ficheiro tem permissões de leitura e escrita apenas para o utilizador em Linux e macOS. O conteúdo fica em texto simples. Quem tiver acesso ao perfil pode ler as notas. O nifrs mantém o texto fora das listas, notificações, dossiês e exportações. A aplicação não sincroniza estes dados entre computadores nem instala serviços em segundo plano.
 
 A aplicação partilha o formato de dados com a CLI e a [TUI](avisos.md#no-terminal-interativo). A prioridade no arranque é o argumento `--db=...`, a variável `NIFRS_DB`, o último ficheiro escolhido e a base habitual. Antes de recorrer à base habitual, o lançador Linux e o arranque em desenvolvimento procuram `data/nifrs.sqlite` no projeto.
@@ -136,6 +146,8 @@ A segunda prova também verifica o carregamento da fonte e a mudança de cores. 
 
 A quarta prova, de cruzamentos, testa a navegação por teclado e o percurso entre previsão, edição e ficha. Verifica a separação da lista temporária, da comparação e do acompanhamento. Confirma ainda que o CSV respeita os filtros e exclui as notas. Usa duas cópias temporárias da base para simular a troca para uma edição parcial e confirmar que a aplicação assinala a falta da fonte.
 
-Em Linux, o executável por omissão é `./abrir`. Nos outros sistemas, passa o caminho do executável do pacote depois de `--`. As quatro provas correm em série. Para repetir apenas uma, usa por exemplo `NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir`.
+A quinta prova exercita a criação e a edição de carteiras, o cancelamento sem escrita, a comparação, o reinício e a remoção com confirmação. Numa cópia da base muda o nome de uma entidade e retira outra. Confirma depois que o regresso à base completa recupera ambas.
+
+Em Linux, o executável por omissão é `./abrir`. Nos outros sistemas, passa o caminho do executável do pacote depois de `--`. As provas correm em série. Para repetir apenas uma, usa por exemplo `NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir`.
 
 Para testar o plano em desenvolvimento, usa `NIFRS_DB=/caminho/com-plano.sqlite npm run smoke` depois de compilar o executável Rust de desenvolvimento.

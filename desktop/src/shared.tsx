@@ -4,6 +4,7 @@ import { count, date } from './model'
 import { sourceWarnings } from './coverage'
 import type { Entity, Plan, Watch } from './types'
 import type { Portfolio } from './portfolio'
+import type { Book } from './books'
 import { useEffect, useState } from 'react'
 import { AlertCircle, ArrowUpRight, LoaderCircle, Search, X } from 'lucide-react'
 import type { OfficialPage, Status } from './types'
@@ -148,6 +149,7 @@ export type Section =
   | 'home'
   | 'entities'
   | 'compare'
+  | 'books'
   | 'watch'
   | 'contracts'
   | 'plan'
@@ -167,6 +169,8 @@ type Desk = {
   selection: Entity[]
   toggle: (entity: Entity) => void
   watched: Remote<Watch[]>
+  books: Remote<Book[]>
+  reloadBooks: () => void
   updateWatch: () => void
 }
 const context = createContext<Desk | null>(null)

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, ClipboardList, Download, X } from 'lucide-react'
+import { CalendarDays, ClipboardList, Download, Folders, X } from 'lucide-react'
 import { count, date, names, today } from './model'
 import {
   crossings,
@@ -11,6 +11,8 @@ import {
   type Portfolio,
   type Scope,
 } from './portfolio'
+import { listInfo, StoreMembers } from './book-editor'
+import type { Origin } from './books'
 import { NoticeTools } from './private-notices'
 import { forecastRef } from './saved'
 import {
@@ -23,6 +25,7 @@ import {
   PlanDates,
   SearchBox,
   useDesk,
+  useQuery,
   useTask,
 } from './shared'
 import type { Entity, Plan, Status } from './types'
@@ -134,17 +137,6 @@ export function PasteList({
       </form>
     </dialog>
   )
-}
-
-function listInfo(list: Portfolio) {
-  return [
-    list.duplicates && 'Repetidos ' + count(list.duplicates),
-    list.excluded && 'Excluídos por privacidade ' + count(list.excluded),
-    list.invalid && 'Inválidos ' + count(list.invalid),
-    list.missing.length && 'Sem registo na base ' + count(list.missing.length),
-  ]
-    .filter(Boolean)
-    .join(' · ')
 }
 
 function ResultsTable({ plan, rows, single }: { plan: Plan; rows: Crossing[]; single: boolean }) {
@@ -327,8 +319,7 @@ export function ProfileForecasts({ entity }: { entity: Entity }) {
   return reason ? <Unavailable reason={reason} /> : <Matches parties={parties} />
 }
 
-type Source = 'watched' | 'comparison' | 'temporary'
-export function PortfolioView({ source, choose }: { source: Source; choose: (s: Source) => void }) {
+export function PortfolioView({ source, choose }: { source: Origin; choose: (s: Origin) => void }) {
   const { selection, watched, temporary, setTemporary, visit, plan, db } = useDesk()
   const [query, search] = useState('')
   const [scope, pick] = useState<Scope>('all')
@@ -340,8 +331,15 @@ export function PortfolioView({ source, choose }: { source: Source; choose: (s: 
     () => selection.map((e) => ({ nif: e.nif, name: e.nome_principal })),
     [selection],
   )
+  const { books } = useDesk()
+  const id = source.startsWith('book:') ? source.slice(5) : ''
+  const book = books.value?.find((b) => b.id === id)
+  const result = useQuery(id + ':' + book?.revision, () =>
+    book ? window.nifrs.openBook(id) : Promise.resolve(null),
+  )
+  const list = id ? result.value?.list : source === 'temporary' ? temporary : undefined
   const parties =
-    source === 'watched' ? watched.value : source === 'temporary' ? temporary?.parties : compared
+    source === 'watched' ? watched.value : source === 'comparison' ? compared : list?.parties
   const reason = crossingIssue(db) || plan.error
   if (reason) return <Unavailable reason={reason} />
   return (
@@ -351,14 +349,42 @@ export function PortfolioView({ source, choose }: { source: Source; choose: (s: 
           className="control"
           aria-label="Origem dos NIFs"
           value={source}
-          onChange={(e) => choose(e.target.value as Source)}
+          onChange={(e) => choose(e.target.value as Origin)}
         >
           <option value="watched">Acompanhadas · {count(watched.value?.length ?? 0)}</option>
           <option value="comparison">Comparação · {count(selection.length)}</option>
           {temporary && (
             <option value="temporary">Lista temporária · {count(temporary.parties.length)}</option>
           )}
+          {!!books.value?.length && (
+            <optgroup label="Carteiras">
+              {books.value.map((b) => (
+                <option key={b.id} value={'book:' + b.id}>
+                  {b.name} · {count(b.size)}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {id && !book && (
+            <option value={source} disabled>
+              Carteira indisponível
+            </option>
+          )}
         </select>
+        {id ? (
+          <button
+            className="icon"
+            aria-label="Ver carteira"
+            title="Ver carteira"
+            onClick={() => visit('books', book?.id ?? '')}
+          >
+            <Folders size={15} />
+          </button>
+        ) : (
+          !!parties?.length && (
+            <StoreMembers key={parties.map((p) => p.nif).join(',')} parties={parties} compact />
+          )
+        )}
         {source === 'temporary' && (
           <button
             className="icon"
@@ -388,8 +414,12 @@ export function PortfolioView({ source, choose }: { source: Source; choose: (s: 
           </>
         )}
       </div>
-      {!parties ? (
-        <Notice error={watched.error} />
+      {id && books.value && !book ? (
+        <Notice>A carteira foi removida. Escolhe outra origem.</Notice>
+      ) : id && list && !list.parties.length ? (
+        <Notice>Nenhuma entidade desta carteira consta da base atual.</Notice>
+      ) : !parties ? (
+        <Notice error={id ? books.error || result.error : watched.error} />
       ) : parties.length ? (
         <Matches
           parties={parties}
@@ -397,7 +427,7 @@ export function PortfolioView({ source, choose }: { source: Source; choose: (s: 
             query,
             scope,
             reset,
-            info: source === 'temporary' && temporary ? listInfo(temporary) : undefined,
+            info: list ? listInfo(list) : undefined,
           }}
         />
       ) : (
