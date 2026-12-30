@@ -12,6 +12,7 @@ import type { Recurrence } from './recurrence'
 
 export type Destination =
   | { type: 'call' | 'profile' | 'forecast'; id: string }
+  | { type: 'operation'; id: string; nif?: string }
   | { type: 'recurring'; id: string; title: string; report: Recurrence }
 export type Navigate = (to: Destination) => void
 export type Remote<T> = { value?: T; error?: string }
@@ -204,6 +205,18 @@ export function EntityLink({ nif, children }: { nif?: string; children: React.Re
     </button>
   ) : (
     <>{children || '—'}</>
+  )
+}
+export function OperationLink({ code, nif }: { code: string; nif?: string }) {
+  const { open } = useDesk()
+  return (
+    <button
+      className="link contract-number"
+      onClick={() => open({ type: 'operation', id: code, nif })}
+    >
+      {code}
+      <ArrowUpRight size={12} />
+    </button>
   )
 }
 export function Nif({ value }: { value: string }) {

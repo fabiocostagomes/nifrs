@@ -219,6 +219,39 @@ try {
   // e garantir que as exportações incluem mais do que a primeira página.
   await nav('Entidades')
   await profile('502286296')
+  await button('Fundos', dialog).click()
+  await button('COMPETE2030-FEDER-03125600', dialog).click()
+  const opSheet = dialog.locator('article:visible .operation-detail')
+  const people = opSheet.getByRole('table', { name: 'Valores individuais por participante' })
+  await people.waitFor()
+  assert.equal(await people.locator('tbody tr').count(), 7)
+  assert.match((await opSheet.locator('.stats').innerText()).replace(/\s/g, ''), /793550,37/)
+  assert.match(
+    (await people.locator('tr[data-origin=true]').innerText()).replace(/\s/g, ''),
+    /159821,04/,
+  )
+  await shot('operation-pt2030')
+  await opSheet.getByLabel('NIF, nome ou papel').fill('PT 502 286 296')
+  assert.equal(await people.locator('tbody tr').count(), 1)
+  const participations = join(work, 'participacoes.csv')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, participations)
+  await button('Exportar CSV', opSheet).click()
+  await opSheet.getByText('Participações guardadas em CSV.').waitFor()
+  const parts = (await readFile(participations, 'utf8')).trim().split('\r\n')
+  assert.equal(parts.length, 2)
+  assert.match(parts[1], /502286296/)
+  assert.match(parts[1], /159821,044518/)
+  assert.doesNotMatch(parts[1], /793550/)
+  await button('Aviso COMPETE2030-2025-4', opSheet).click()
+  await dialog
+    .locator('article:visible')
+    .getByText(/Entidades beneficiárias/)
+    .waitFor()
+  await button('Voltar', dialog).click()
+  assert.equal(await opSheet.getByLabel('NIF, nome ou papel').inputValue(), 'PT 502 286 296')
+  await button('Voltar', dialog).click()
   await button('Relações', dialog).click()
   await dialog.getByRole('button', { name: /Ver contratos com Ordem dos Contabilistas/ }).click()
   const buyer = main.getByLabel('NIF do comprador')
@@ -241,13 +274,14 @@ try {
   assert.equal(await main.locator('.plan-row').count(), 1)
   await main.getByText('BASE · Contrato 10606738', { exact: true }).waitFor()
   await button('Repor').click()
+  // Aguarda o resultado sem filtros. A pesquisa de Repor também é diferida.
+  await main.locator('.contract-info h2').waitFor()
   const superseded = await w.evaluate(async () => {
     const filter = { mode: 'published', from: '', to: '', cpv: '', text: 'serviços' }
     const slow = window.nifrs.contracts(filter).then(
       () => 'done',
       (e) => e.message,
     )
-    await new Promise((ok) => setTimeout(ok, 190))
     const results = await Promise.all([
       slow,
       window.nifrs.contracts({ ...filter, text: '#10606738' }),

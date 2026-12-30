@@ -6,7 +6,17 @@ import { Follow, Pick } from './entities'
 import { Reference, Budgets } from './analysis'
 import { ProfileForecasts } from './crossings'
 import { count, date, money } from './model'
-import { useDesk, useTask, useQuery, has, EntityLink, Limit, Notice, Toggle } from './shared'
+import {
+  useDesk,
+  useTask,
+  useQuery,
+  has,
+  EntityLink,
+  Limit,
+  Notice,
+  Toggle,
+  OperationLink,
+} from './shared'
 import type { Profile as ProfileData } from './types'
 
 export function Metric({ label, children }: { label: string; children: React.ReactNode }) {
@@ -52,7 +62,8 @@ function PreviousFunds({ p }: { p: ProfileData }) {
               {a.operacoes.map((op, i) => (
                 <tr key={i}>
                   <td>
-                    {op.nome || op.codigo_operacao}
+                    {op.nome}
+                    <OperationLink code={op.codigo_operacao} nif={p.nif} />
                     <small>{op.estado}</small>
                   </td>
                   <td>
@@ -102,10 +113,9 @@ function PreviousFunds({ p }: { p: ProfileData }) {
               {b.operacoes.map((op, i) => (
                 <tr key={i}>
                   <td>
-                    {op.designacao || op.codigo_operacao}
-                    <small>
-                      {op.codigo_operacao} · {op.estado}
-                    </small>
+                    {op.designacao}
+                    <OperationLink code={op.codigo_operacao} nif={p.nif} />
+                    <small>{op.estado}</small>
                   </td>
                   <td className="num">{money(op.operacao_apoio_aprovado)}</td>
                 </tr>
@@ -382,10 +392,9 @@ function Funding({ p }: Props) {
         head={['Projeto', 'Aviso', '#Contratado', '#Pago']}
         rows={prr.projetos.map((t) => [
           <>
-            {t.ds_projeto || t.cd_projeto}
-            <small>
-              {[t.ds_projeto && t.cd_projeto, t.papel_entidade].filter(Boolean).join(' · ')}
-            </small>
+            {t.ds_projeto}
+            <OperationLink code={t.cd_projeto} nif={p.nif} />
+            <small>{t.papel_entidade}</small>
           </>,
           t.aviso_codigo ? (
             <button className="link" onClick={() => open({ type: 'call', id: t.aviso_codigo! })}>

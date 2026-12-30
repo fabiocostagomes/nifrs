@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, CircleAlert, X } from 'lucide-react'
 import { count, date, matches, money } from './model'
 import { Profile, Metric } from './profile'
+import { OperationDetail } from './operation-detail'
 import { Recurring } from './recurring'
 import { Inspector } from './plan'
 import { FavoritesFilter, Markers, NoticeTools, useNotices } from './private-notices'
@@ -231,6 +232,7 @@ function Portrait({ id, open, db }: { id: string; open: Navigate; db: Status }) 
 const recordTitles = {
   profile: 'Ficha da entidade',
   call: 'Retrato do aviso',
+  operation: 'Ficha da operação',
   forecast: 'Aviso previsto',
   recurring: 'Beneficiários recorrentes',
 }
@@ -299,7 +301,9 @@ export function Records({
         </div>
         {stack.map((entry, i) => (
           <article key={entry.id + entry.type} hidden={i !== stack.length - 1}>
-            {entry.type === 'recurring' ? (
+            {entry.type === 'operation' ? (
+              <OperationDetail code={entry.id} origin={entry.nif} />
+            ) : entry.type === 'recurring' ? (
               <Recurring entry={entry} open={open} />
             ) : entry.type === 'forecast' ? (
               <ForecastSheet id={entry.id} />

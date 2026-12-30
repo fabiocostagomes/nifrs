@@ -1,0 +1,49 @@
+.operation-detail h2 {
+  overflow-wrap: anywhere;
+}
+.operation-origin {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.operation-origin .link {
+  flex-shrink: 0;
+}
+.operation-facts {
+  margin-block: 15px;
+  font-size: 12px;
+}
+.operation-facts div {
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr);
+  gap: 4px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: var(--line);
+}
+.operation-facts dt {
+  color: var(--secondary);
+}
+.operation-detail .participant-actions {
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.operation-detail .participant-actions .control {
+  font-size: 12px;
+}
+.operation-detail .participants td,
+.operation-detail .participants th {
+  padding: 10px 8px;
+  font-size: 12px;
+}
+.participants .record-link {
+  text-wrap: pretty;
+  font-size: 12px;
+}
+.participants tr[data-origin='true'] td {
+  background: var(--shade);
+}
+.participants tr[data-origin='true'] td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}

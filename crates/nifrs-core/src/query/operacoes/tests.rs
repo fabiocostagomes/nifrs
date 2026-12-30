@@ -14,7 +14,7 @@ fn separates_project_values_from_participants_and_protects_free_text() {
         INSERT INTO pt2030_operacoes
             (codigo_operacao,nome,aviso_codigo,programa,nota_candidatura,fundo_aprovado,fundo_executado,fundo_pago,data_inicio_prevista)
             VALUES('P-FSE+-001','Rede 215123140','MPr-2024-5','P',4.25,100,70,50,'2025-01-05'),
-            ('P-FSE+-002','Sem identificação','MPr-2024-5','P',NULL,800,NULL,NULL,NULL);
+            ('P-FSE+-002','Sem identificação','ACORES2030-2023-5','P',NULL,800,NULL,NULL,NULL);
         INSERT INTO pt2030_entidades(codigo_operacao,nif,designacao,papel,percentagem,valor_contratualizado,fundo_aprovado,fundo_pago)
             VALUES('P-FSE+-001','500100144','A','Beneficiário Principal',60,75,60,35),
                   ('P-FSE+-001','500391670','B 215123140','Outros Beneficiários',0,0,0,NULL),
@@ -41,6 +41,7 @@ fn separates_project_values_from_participants_and_protects_free_text() {
     let other = db.operacao("P-FSE+-002").unwrap().unwrap();
     assert_eq!(other.aprovado, Some(800.));
     assert_eq!(other.total_entidades, 0);
+    assert_eq!(other.aviso_codigo.as_deref(), Some("ACORES2030-2023-5"));
     assert!(!other.beneficiario_identificado);
     assert!(other.designacao.is_none());
     assert!(other.participacoes.is_empty());

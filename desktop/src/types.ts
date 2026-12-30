@@ -102,6 +102,49 @@ export type Entity = {
   sede: string | null
   cae: string | null
 }
+export type Participation = {
+  nif: string
+  nome: string
+  papel: string | null
+  parcelas: number
+  percentagem: number | null
+  contratado: number | null
+  aprovado: number | null
+  executado: number | null
+  pago: number | null
+}
+export type Operation = {
+  fonte: 'pt2030' | 'pt2020' | 'mar2020' | 'prr'
+  codigo: string
+  designacao: string | null
+  edicao: string | null
+  edicao_entidades: string | null
+  programa: string | null
+  fundo: string | null
+  investimento: string | null
+  estado: string | null
+  aviso_codigo: string | null
+  aviso_designacao: string | null
+  area_tematica: string | null
+  cae: string | null
+  concelho: string | null
+  inicio: string | null
+  inicio_previsto: string | null
+  conclusao_prevista: string | null
+  conclusao: string | null
+  nota: number | null
+  custo_elegivel: number | null
+  cofinanciamento_pct: number | null
+  aprovado: number | null
+  executado: number | null
+  pago: number | null
+  subvencoes: number | null
+  emprestimos: number | null
+  total_entidades: number
+  beneficiario_identificado: boolean
+  quotas_estimadas: boolean
+  participacoes: Participation[]
+}
 export type Funds = Entity & {
   pt2030: {
     total_operacoes: number
@@ -534,6 +577,7 @@ export type Bridge = Omit<
   months(year: string): Promise<Month[]>
   contracts(filter: ContractFilter, origin?: 'agenda'): Promise<Contract[]>
   baseRecord(key: BaseKey): Promise<BaseRecord>
+  saveParticipations(code: string, filter: string, expected: number): Promise<boolean>
   exportContracts(filter: ContractFilter, expected: number): Promise<number | null>
   cancelContractsExport(): Promise<void>
   onContractProgress(listener: (completed: number) => void): () => void

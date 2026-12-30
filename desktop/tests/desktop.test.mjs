@@ -1,3 +1,4 @@
+import { participationsCsv, selectedPeople } from '../src/participations.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
@@ -286,4 +287,43 @@ test('Histórico separa valores finais, aditamentos e referências explícitas a
   assert.ok(!JSON.stringify(detail).includes('215123140'))
   const closed = record('101')
   assert.deepEqual([closed.effective, closed.lastPrice, closed.lastDays], [210, 0, 0])
+})
+test('O CSV de participantes protege o texto e conserva apenas as quotas individuais filtradas', () => {
+  const first = {
+    nif: '502286296',
+    nome: '=A1; Agência',
+    papel: 'Principal',
+    percentagem: 20.14,
+    aprovado: 159821.044518,
+    executado: null,
+    pago: 0,
+    contratado: 188024.75,
+    parcelas: 1,
+  }
+  const item = {
+    codigo: 'P-FSE+-001',
+    fonte: 'pt2030',
+    edicao_entidades: '2026-12-15',
+    aviso_codigo: 'MPr-2024-5',
+    aprovado: 793550.37,
+    participacoes: [
+      first,
+      { ...first, nif: '500391670', nome: 'Associação', papel: 'Participante' },
+    ],
+  }
+  assert.equal(selectedPeople(item, 'agencia principal').length, 1)
+  assert.equal(selectedPeople(item, 'PT 502-286-296')[0], first)
+  assert.throws(() => participationsCsv(item, '', 1), /seleção mudou/)
+  const csv = participationsCsv(item, '502286296', 1)
+  assert.ok(csv.includes("'=A1; Agência"))
+  assert.ok(csv.includes('20,14;159821,044518;;0'))
+  assert.ok(!csv.includes('793550'))
+  assert.ok(!csv.includes('500391670'))
+  assert.ok(
+    participationsCsv({ ...item, fonte: 'pt2020', quotas_estimadas: true }, '', 2).includes(
+      'Aprovado estimado',
+    ),
+  )
+  const prr = participationsCsv({ ...item, fonte: 'prr' }, '', 2)
+  assert.ok(prr.includes('Parcelas') && prr.includes('188024,75') && !prr.includes('159821'))
 })

@@ -29,6 +29,12 @@ A pesquisa mostra até 100 entidades por consulta. Refina os resultados por font
 4. **Editar carteira** permite mudar o nome, acrescentar NIFs e retirar linhas. **Apagar carteira** remove a lista após confirmação. Estas ações mantêm as outras carteiras, o acompanhamento, os avisos e as notas.
 5. Ao mudar de base, os nomes são lidos de novo. Os NIFs ausentes ficam assinalados e são preservados na carteira. Quando voltares à edição anterior, as entidades ficam novamente disponíveis. **Atualizar carteiras** relê alterações feitas noutra janela.
 
+### Ficha de operação
+
+Procura `502286296` em **Entidades**. Em **Fundos**, seleciona `COMPETE2030-FEDER-03125600` na secção Portugal 2030. Compara o total aprovado com a linha destacada da entidade. Os campos de datas e condições distinguem início previsto, início efetivo, conclusão e financiamento. Podes abrir o aviso original ou a ficha de outro participante e regressar com **Voltar**.
+
+A tabela pesquisa por nome, NIF ou papel. **Exportar CSV** inclui os registos filtrados com os montantes individuais, sem replicar o apoio global em cada linha. No PRR um NIF pode ter vários papéis. No Portugal 2020 e MAR 2020 os valores por entidade são estimativas. Consulta o [guia de operações](operacoes.md) para interpretar esses valores e a cobertura dos beneficiários.
+
 ## Contratação e análise
 
 Na visão geral, seleciona um mês no gráfico para abrir os contratos publicados nesse período. Cada contrato contribui uma vez para o número e valor mensal, mesmo com vários fornecedores. O mês mais recente pode estar incompleto.

@@ -16,6 +16,7 @@ import type {
   Market,
   Notifications,
   Plan,
+  Operation,
   Profile,
   Ranking,
   RankOptions,
@@ -104,6 +105,9 @@ export function queries(binary: string, database?: string) {
       if (list.total > list.avisos.length)
         throw new Error('A lista de aprovações excede o limite de leitura.')
       return list.avisos
+    },
+    operation(code: string) {
+      return read<Operation>('operacao', '--', term(code))
     },
     async call(code: string) {
       if (

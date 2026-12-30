@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { ArrowUpRight, Landmark, X } from 'lucide-react'
 import type { BaseKey, BaseRecord } from './base-record'
 import { count, date, money } from './model'
-import { Notice, useDesk, useQuery } from './shared'
+import { Notice, OperationLink, useDesk, useQuery } from './shared'
 import type { Contract } from './types'
 
 type History = Extract<BaseRecord, { kind: 'contract' }>
@@ -235,7 +235,7 @@ function ContractHistory({ record: r, jump }: { record: History; jump: Jump }) {
                     <small>{date(p.signed)}</small>
                   </td>
                   <td>
-                    {p.project || '—'}
+                    {p.project ? <OperationLink code={p.project} /> : '—'}
                     {p.description && <small>{p.description}</small>}
                   </td>
                   <td className="num">{money(p.value)}</td>

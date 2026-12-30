@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { readFile } from 'node:fs/promises'
 import { atomicExport, writeExport } from './export-file'
+import { participationsCsv } from './participations'
 import { printBrief } from './brief'
 import { planCalendar, reminderCalendar } from './calendar'
 import { queries } from './queries'
@@ -257,6 +258,14 @@ app.whenReady().then(() => {
   })
   handle('exportPortfolio', (rows) => save(portfolioCsv(rows), 'nifrs-avisos-por-entidade', 'csv'))
   handle('history', () => db.history())
+  handle('operation', (code) => db.operation(code))
+  handle('saveParticipations', async (code, q, expected) => {
+    const current = db
+    const item = await current.operation(code)
+    const csv = participationsCsv(item, q, expected)
+    if (current !== db) throw new Error('A base mudou. Volta a abrir a operação.')
+    return save(csv, 'nifrs-participacoes', 'csv')
+  })
   handle('call', (code) => db.call(code))
   handle('search', (...args) => db.search(...args))
   handle('profile', (nif) => db.profile(nif))

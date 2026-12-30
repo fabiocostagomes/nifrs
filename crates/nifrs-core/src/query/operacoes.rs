@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use rusqlite::{OptionalExtension, Row, types::FromSql};
 use serde::Serialize;
 
-use super::{Database, avisos::aviso_do_projeto};
+use super::{Database, avisos::aviso_do_projeto, normalizar_aviso};
 use crate::error::{NifrsError, Result};
 use crate::nif::{
     NifParseOutcome, parse_collective_nif, redact_personal_nifs_cow, sanitize_cp1252_control_chars,
@@ -166,7 +166,9 @@ fn operation(row: &Row<'_>, codigo: &str, source: FonteOperacao) -> rusqlite::Re
         aviso_codigo: if prr {
             aviso_do_projeto(codigo).map(str::to_owned)
         } else {
-            text("aviso_codigo")?
+            // Um código como ACORES2030-2023-5 pode coincidir com o dígito
+            // de controlo de um NIF. Validar o campo estruturado como aviso.
+            field::<String>(row, "aviso_codigo")?.filter(|s| normalizar_aviso(s).is_some())
         },
         aviso_designacao: text("aviso_designacao")?,
         area_tematica: text("area_tematica")?,
