@@ -11,6 +11,7 @@
     "start": "npm run build && electron .",
     "check": "tsc --noEmit && prettier --check src scripts tests",
     "test": "npm run build && node --test tests/*.test.mjs",
+    "test:package": "node scripts/test-package.mjs",
     "smoke": "npm run build && node tests/smoke.mjs",
     "package": "npm run build && node scripts/package.mjs"
   },

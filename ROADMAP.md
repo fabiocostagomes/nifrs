@@ -2,6 +2,12 @@
 
 A v0.19.0 já permite consultar o [histórico dos avisos do Portugal 2030 e do PRR](docs/avisos.md) na CLI, na Web, na API e no MCP. O próximo marco é a estabilização das interfaces para a v1.0.
 
+## Em revisão local
+
+- [Plano Anual de Avisos](docs/avisos.md#avisos-previstos-com-histórico) ligado às aprovações e aos beneficiários identificados em edições comparáveis.
+- [Aplicação de computador](docs/desktop.md) com fichas por NIF, comparação de entidades, análise de fontes e acompanhamento privado de avisos.
+- [Cruzamentos de listas de NIFs com o plano](docs/desktop.md#cruzar-entidades-com-avisos) e exportação por edição.
+
 ## Preparação da v1.0
 
 - [ ] Manter os [formatos da v0.17.0](docs/compatibilidade.md) sem alterações durante algumas semanas e recolher opiniões antes de declarar a v1.0.
@@ -23,7 +29,7 @@ Já estão disponíveis a [fórmula Homebrew](contrib/homebrew/nifrs.rb), os [pa
 
 ## Decisões fechadas
 
-- O `nifrs` é escrito integralmente em Rust. O workspace Cargo reúne `nifrs-core` e `nifrs-cli` sob a licença `MIT OR Apache-2.0`.
+- O motor e a CLI são escritos em Rust. O workspace Cargo reúne `nifrs-core` e `nifrs-cli` sob a licença `MIT OR Apache-2.0`. A aplicação de computador usa Electron e React com o executável Rust local.
 - A [política de privacidade e RGPD](README.md#privacidade-e-rgpd) limita a consulta a pessoas coletivas e entidades públicas. Excluem-se os NIF de pessoas singulares e de empresários em nome individual.
 - A base local usa SQLite com FTS5 e é distribuída com compressão Zstandard (`.zst`).
 - O MVP cobriu o Portal BASE de 2024 a 2026 (`data-latest`). A variante completa alargou o histórico a 2012–2026 (`data-full`). As duas variantes [incorporam os novos anos disponíveis](docs/automacao.md#construir-apenas-quando-há-alterações).

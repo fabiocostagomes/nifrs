@@ -129,14 +129,13 @@ Em Linux, o pacote em `desktop/release/` precisa de todos os ficheiros da respet
 Em `desktop/`, executa as provas de integração com o pacote compilado. A primeira percorre o plano, o histórico e as fichas. Com `NIFRS_OLD_DB`, abre também uma base anterior sem plano. A segunda usa os exemplos da edição de dezembro de 2026, incluindo os dados de contratação, e cria uma cópia temporária da base para simular uma nova edição, testar o acompanhamento e validar as exportações. Reserva espaço para essa cópia. A terceira guarda favoritos, notas e lembretes, interceta as notificações e verifica o resultado após reiniciar e trocar de base. Todas usam perfis temporários e a janela em modo offline.
 
 ```bash
-NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite node tests/smoke.mjs ./abrir
-NIFRS_DB=/caminho/com-plano.sqlite node tests/desktop.mjs ./abrir
-NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite node tests/saved.mjs ./abrir
-NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir
+NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite npm run test:package -- ./abrir
 ```
 
 A segunda prova também verifica o carregamento da fonte e a mudança de cores. Em Linux, simula a troca e a ausência temporária da paleta do Omarchy numa pasta pessoal isolada.
 
-A prova de cruzamentos clona a base numa pasta temporária, testa o percurso entre previsão, edição e ficha, e verifica a separação da lista temporária, da comparação e do acompanhamento. Confirma ainda que o CSV respeita os filtros e exclui as notas.
+A quarta prova, de cruzamentos, clona a base numa pasta temporária, testa a navegação por teclado e o percurso entre previsão, edição e ficha. Verifica a separação da lista temporária, da comparação e do acompanhamento. Confirma ainda que o CSV respeita os filtros e exclui as notas. Por fim, retira a referência a uma fonte da cópia e verifica que o resultado indica essa lacuna.
+
+Em Linux, o executável por omissão é `./abrir`. Nos outros sistemas, passa o caminho do executável do pacote depois de `--`. As quatro provas correm em série. Para repetir apenas uma, usa por exemplo `NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir`.
 
 Para testar o plano em desenvolvimento, usa `NIFRS_DB=/caminho/com-plano.sqlite npm run smoke` depois de compilar o executável Rust de desenvolvimento.
