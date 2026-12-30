@@ -60,6 +60,16 @@
           "type": "string"
         }
       },
+      "cobertura": {
+        "description": "Incluir contagens de montantes em falta nos anúncios do BASE e nos fundos EU FTS.",
+        "in": "query",
+        "name": "cobertura",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
       "cpv": {
         "in": "query",
         "name": "cpv",
@@ -764,6 +774,11 @@
               "$ref": "#/components/schemas/BaseAnuncioItem"
             },
             "type": "array"
+          },
+          "sem_preco_base": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           },
           "total_anuncios": {
             "format": "uint64",
@@ -2231,6 +2246,9 @@
       },
       "CompareEntityItem": {
         "properties": {
+          "cobertura": {
+            "$ref": "#/components/schemas/ComparisonCoverage"
+          },
           "found": {
             "type": "boolean"
           },
@@ -2252,6 +2270,32 @@
           "$ref": "#/components/schemas/CompareEntityItem"
         },
         "type": "array"
+      },
+      "ComparisonCoverage": {
+        "description": "Contagens de valores ausentes nas séries em que a ausência não\nequivale a zero. Só se incluem na comparação detalhada.",
+        "properties": {
+          "anuncios_sem_preco_base": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eu_fts_sem_consumido": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eu_fts_sem_contratado_ou_estimado": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "anuncios_sem_preco_base",
+          "eu_fts_sem_contratado_ou_estimado",
+          "eu_fts_sem_consumido"
+        ],
+        "type": "object"
       },
       "Concentracao": {
         "properties": {
@@ -3523,6 +3567,16 @@
           },
           "programa": {
             "type": "string"
+          },
+          "sem_consumido": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sem_contratado_ou_estimado": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -3555,6 +3609,16 @@
               "$ref": "#/components/schemas/EuFtsGrantItem"
             },
             "type": "array"
+          },
+          "sem_consumido": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sem_contratado_ou_estimado": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           },
           "totais_por_programa": {
             "items": {
@@ -6418,6 +6482,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/nifs"
+          },
+          {
+            "$ref": "#/components/parameters/cobertura"
           }
         ],
         "responses": {

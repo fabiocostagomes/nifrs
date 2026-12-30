@@ -375,9 +375,21 @@ impl EntityCompactSummary {
     }
 }
 
+/// Contagens de valores ausentes nas séries em que a ausência não
+/// equivale a zero. Só se incluem na comparação detalhada.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ComparisonCoverage {
+    pub anuncios_sem_preco_base: u64,
+    pub eu_fts_sem_contratado_ou_estimado: u64,
+    pub eu_fts_sem_consumido: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CompareEntityItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cobertura: Option<ComparisonCoverage>,
     pub nif: String,
     pub found: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

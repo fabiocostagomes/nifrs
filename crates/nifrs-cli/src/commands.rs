@@ -302,9 +302,10 @@ pub(super) fn cmd_compare(
     db_path: &Path,
     nifs: &[String],
     as_json: bool,
+    cobertura: bool,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(db_path)?;
-    let items = db.compare_nifs(nifs)?;
+    let items = db.compare_with_coverage(nifs, cobertura || !as_json)?;
     if as_json {
         println!("{}", serde_json::to_string_pretty(&items)?);
     } else {

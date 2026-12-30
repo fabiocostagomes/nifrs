@@ -120,6 +120,21 @@ def check_outputs(command, get, nif):
         check_contract(SPEC, SPEC["x-cli"][name], value, name)
         assert value == answer, tool
         assert value == get(path), path
+    compared = json.loads(subprocess.check_output(
+        [*command, "compare", "--cobertura", nif, other, "--json"]))
+    check_contract(SPEC, "Comparison", compared, "compare --cobertura")
+    assert compared == get(f"/api/v1/compare?nifs={nif},{other}&cobertura=true")
+    args = {"nifs": [nif, other], "cobertura": True}
+    assert [compared] == call_tools(command, [("compare_entities", args)])
+    for item in compared:
+        if not item["found"]:
+            continue
+        p = get("/api/v1/entities/" + item["nif"] + "?limit=1")
+        assert item["cobertura"] == {
+            "anuncios_sem_preco_base": p["portal_base"]["anuncios"].get("sem_preco_base", 0),
+            "eu_fts_sem_contratado_ou_estimado": p["eu_fts"].get("sem_contratado_ou_estimado", 0),
+            "eu_fts_sem_consumido": p["eu_fts"].get("sem_consumido", 0),
+        }
     group = json.loads(subprocess.check_output(
         [*command, "grupo", "--cae", "62", "--concelho", "Porto", "--json"]))
     check_contract(SPEC, "EntityCohort", group, "grupo")
@@ -326,6 +341,27 @@ def check_plan(command, get, sources):
     print("OK · Plano Anual de Avisos na CLI, na API e no MCP")
 
 
+def check_comparison_web(base, db):
+    # Uma entidade sem preços, outra com preços parciais e uma com cobertura
+    # incompleta na gestão direta. Estas situações podem faltar noutras edições.
+    with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        samples = []
+        for source, key, clause in (
+            ("base_anuncios", "nif_entidade", "COUNT(preco_base) = 0"),
+            ("base_anuncios", "nif_entidade", "COUNT(preco_base) BETWEEN 1 AND COUNT(*)-1"),
+            ("eu_fts_grants", "nif", "COUNT(montante_consumido) < COUNT(*)"),
+        ):
+            row = conn.execute(f"""
+                SELECT {source}.{key} FROM {source} JOIN entidades e ON e.nif={source}.{key}
+                GROUP BY {source}.{key} HAVING {clause} ORDER BY COUNT(*) DESC,{source}.{key} LIMIT 1
+            """).fetchone()
+            if row:
+                samples.append(row[0])
+    ids = list(dict.fromkeys([*samples, "506811913", "508085888"]))
+    subprocess.run(["node", Path(__file__).with_name("check_comparison_web.cjs"), base, *ids],
+                   check=True, timeout=100)
+
+
 def check(binary, db, previous=None, web=False):
     command = [binary, "--db", db]
     nif = "506811913"
@@ -397,6 +433,7 @@ def check(binary, db, previous=None, web=False):
             assert val, url
             print(f"OK · {path}")
         if web:
+            check_comparison_web(base, db)
             subprocess.run(["node", Path(__file__).with_name("check_operations_web.cjs"), base, *operations],
                            check=True, timeout=120)
             for script in ("check_network_web.cjs", "check_calls_web.cjs"):

@@ -34,6 +34,48 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
         );
     }
 
+    for it in items {
+        if let (Some(s), Some(c)) = (&it.summary, &it.cobertura) {
+            for (name, missing, total) in [
+                (
+                    "BASE · preço base",
+                    c.anuncios_sem_preco_base,
+                    s.base_anuncios_count,
+                ),
+                (
+                    "EU FTS · contratado ou estimado",
+                    c.eu_fts_sem_contratado_ou_estimado,
+                    s.eu_fts_registos_count,
+                ),
+                (
+                    "EU FTS · consumido",
+                    c.eu_fts_sem_consumido,
+                    s.eu_fts_registos_count,
+                ),
+            ] {
+                if missing > 0 {
+                    let _ = writeln!(
+                        out,
+                        "{name} · {} · Com valor em {} de {total} registos",
+                        s.nif,
+                        total.saturating_sub(missing)
+                    );
+                }
+            }
+        }
+    }
+
+    let reported = |s: &nifrs_core::query::EntityCompactSummary,
+                    value: f64,
+                    total: u64,
+                    gap: fn(&nifrs_core::query::ComparisonCoverage) -> u64| {
+        let c = items
+            .iter()
+            .find(|it| it.nif == s.nif)
+            .and_then(|it| it.cobertura.as_ref());
+        (!c.is_some_and(|c| gap(c) >= total)).then_some(value)
+    };
+
     if items.len() <= 4 && !items.is_empty() {
         // Tabela lado-a-lado alinhada com destaque do líder por linha e contagens preservadas
         let label_w = 24usize;
@@ -201,13 +243,21 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
         push_money_row(
             &mut out,
             "Fundos UE (EU FTS)",
-            &|s| Some(s.eu_fts_contratado_eur),
+            &|s| {
+                reported(s, s.eu_fts_contratado_eur, s.eu_fts_registos_count, |c| {
+                    c.eu_fts_sem_contratado_ou_estimado
+                })
+            },
             Some(&|s| s.eu_fts_registos_count),
         );
         push_money_row(
             &mut out,
             "EU FTS (Consumido)",
-            &|s| Some(s.eu_fts_consumido_eur),
+            &|s| {
+                reported(s, s.eu_fts_consumido_eur, s.eu_fts_registos_count, |c| {
+                    c.eu_fts_sem_consumido
+                })
+            },
             None,
         );
         push_money_row(
@@ -231,7 +281,14 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
         push_money_row(
             &mut out,
             "BASE (Anúncios)",
-            &|s| Some(s.base_anuncios_preco_base_eur),
+            &|s| {
+                reported(
+                    s,
+                    s.base_anuncios_preco_base_eur,
+                    s.base_anuncios_count,
+                    |c| c.anuncios_sem_preco_base,
+                )
+            },
             Some(&|s| s.base_anuncios_count),
         );
         push_money_row(
@@ -300,9 +357,19 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
                     let _ = writeln!(
                         out,
                         "  Fundos UE (FTS):  {:>18} ({:>3}) | Consumido UE: {:>18}",
-                        fmt_eur(s.eu_fts_contratado_eur),
+                        super::fmt_amount(reported(
+                            s,
+                            s.eu_fts_contratado_eur,
+                            s.eu_fts_registos_count,
+                            |c| c.eu_fts_sem_contratado_ou_estimado
+                        )),
                         s.eu_fts_registos_count,
-                        fmt_eur(s.eu_fts_consumido_eur),
+                        super::fmt_amount(reported(
+                            s,
+                            s.eu_fts_consumido_eur,
+                            s.eu_fts_registos_count,
+                            |c| c.eu_fts_sem_consumido
+                        )),
                     );
                 }
                 let _ = writeln!(
@@ -318,7 +385,12 @@ pub(super) fn format_comparison(items: &[CompareEntityItem], pal: &Palette) -> S
                 let _ = writeln!(
                     out,
                     "  BASE Anúncios:    {:>18} ({:>4}) | IGF Recebido:  {:>18} ({:>4}) | Benef. Fisc.: {:>16} ({:>3})",
-                    fmt_eur(s.base_anuncios_preco_base_eur),
+                    super::fmt_amount(reported(
+                        s,
+                        s.base_anuncios_preco_base_eur,
+                        s.base_anuncios_count,
+                        |c| c.anuncios_sem_preco_base
+                    )),
                     s.base_anuncios_count,
                     fmt_eur(s.igf_recebido_eur),
                     s.igf_recebido_count,

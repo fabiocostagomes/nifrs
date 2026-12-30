@@ -107,16 +107,23 @@ pub(super) fn render_html(
         );
     }
     if p.eu_fts.total_registos > 0 {
-        let exec = execution_bar_html(
-            p.eu_fts.montante_consumido_total,
-            p.eu_fts.montante_contratado_total,
-            "Cons.",
-        );
+        let exec = if p.eu_fts.comparable() {
+            execution_bar_html(
+                p.eu_fts.montante_consumido_total,
+                p.eu_fts.montante_contratado_total,
+                "Cons.",
+            )
+        } else {
+            format!(
+                "Consumido · {}",
+                escape_html(&p.eu_fts.format_consumed(fmt_eur))
+            )
+        };
         let _ = writeln!(
             out,
-            "<tr><td>Fundos UE diretos (EU FTS)</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+            "<tr><td>Fundos UE diretos (EU FTS) · contratado ou estimado</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
             fmt_int(p.eu_fts.total_registos),
-            escape_html(&fmt_eur(p.eu_fts.montante_contratado_total)),
+            escape_html(&p.eu_fts.format_contracted(fmt_eur)),
             exec,
         );
     }
@@ -157,7 +164,7 @@ pub(super) fn render_html(
             out,
             "<tr><td>Portal BASE — Anúncios</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num small\">Preço base</td></tr>",
             fmt_int(an.total_anuncios),
-            escape_html(&fmt_eur(an.preco_base_total)),
+            escape_html(&an.format_prices(fmt_eur)),
         );
     }
     if p.subvencoes.total_recebidas > 0 {
@@ -431,14 +438,8 @@ pub(super) fn render_html(
                     g.ano,
                     escape_html(g.programa.as_deref().unwrap_or("-")),
                     escape_html(subj),
-                    escape_html(&fmt_eur(
-                        g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0)
-                    )),
-                    escape_html(
-                        &g.montante_consumido
-                            .map(fmt_eur)
-                            .unwrap_or_else(|| "-".into())
-                    ),
+                    escape_html(&g.format_contracted(fmt_eur)),
+                    escape_html(&g.format_consumed(fmt_eur)),
                 );
             }
             let _ = writeln!(out, "</tbody></table>");

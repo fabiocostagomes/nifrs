@@ -248,11 +248,11 @@ pub fn print_profile(p: &EntityProfile) {
             ))
         );
         println!(
-            "  Registos: {} ({} projetos) | contratado: {} | consumido: {}",
+            "  Registos: {} ({} projetos) | contratado ou estimado: {} | consumido: {}",
             fmt_int(fts.total_registos),
             fmt_int(fts.total_projetos_distintos),
-            pal.green_bold(&fmt_eur(fts.montante_contratado_total)),
-            fmt_eur(fts.montante_consumido_total),
+            pal.green_bold(&fts.format_contracted(fmt_eur)),
+            fts.format_consumed(fmt_eur),
         );
         if !fts.totais_por_programa.is_empty() {
             let progs: Vec<String> = fts
@@ -263,7 +263,12 @@ pub fn print_profile(p: &EntityProfile) {
                     format!(
                         "{}: {} ({})",
                         truncate(&pr.programa, 34),
-                        fmt_eur(pr.montante_contratado),
+                        nifrs_core::query::covered_amount(
+                            pr.montante_contratado,
+                            pr.num_registos,
+                            pr.sem_contratado_ou_estimado,
+                            fmt_eur
+                        ),
                         fmt_int(pr.num_registos)
                     )
                 })
@@ -292,14 +297,14 @@ pub fn print_profile(p: &EntityProfile) {
                 .or(g.assunto.as_deref())
                 .or(g.programa.as_deref())
                 .unwrap_or("-");
-            let val = g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0);
+            let val = g.format_contracted(fmt_eur);
             println!(
                 "    - [{} | {}] {} | {} (consumido: {}){}",
                 g.ano,
                 truncate(g.programa.as_deref().unwrap_or("-"), 32),
                 truncate(title, 52),
-                fmt_eur(val),
-                fmt_eur(g.montante_consumido.unwrap_or(0.0)),
+                val,
+                g.format_consumed(fmt_eur),
                 tag_str,
             );
         }
@@ -425,7 +430,7 @@ pub fn print_profile(p: &EntityProfile) {
             println!(
                 "  Anúncios publicados (entidade adjudicante): {} | preço base acumulado: {}",
                 fmt_int(an.total_anuncios),
-                fmt_eur(an.preco_base_total),
+                an.format_prices(fmt_eur),
             );
             for item in &an.registos {
                 let num_lbl = item

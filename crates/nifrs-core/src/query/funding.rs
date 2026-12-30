@@ -16,22 +16,25 @@ impl Database {
             return Ok(EuFtsSummary::default());
         }
 
-        let (total_registos, total_projetos, montante_contratado_total, montante_consumido_total): (
+        let (total_registos, total_projetos, montante_contratado_total, montante_consumido_total, sem_contratado_ou_estimado, sem_consumido): (
             i64,
             i64,
             f64,
             f64,
+            u64,u64,
         ) = self.conn.query_row(
             r#"
             SELECT COUNT(*),
                    COUNT(DISTINCT COALESCE(NULLIF(project_id, ''), NULLIF(ref_compromisso_legal, ''), CAST(id AS TEXT))),
                    COALESCE(SUM(COALESCE(montante_contratado, montante_estimado, 0.0)), 0.0),
-                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0)
+                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0),
+                   COUNT(*)-COUNT(COALESCE(montante_contratado,montante_estimado)),
+                   COUNT(*)-COUNT(montante_consumido)
             FROM eu_fts_grants
             WHERE nif = ?1
             "#,
             [nif],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?,r.get(4)?,r.get(5)?)),
         )?;
 
         if total_registos == 0 {
@@ -50,7 +53,9 @@ impl Database {
             SELECT COALESCE(programa, 'Outro'),
                    COUNT(*),
                    COALESCE(SUM(COALESCE(montante_contratado, montante_estimado, 0.0)), 0.0),
-                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0)
+                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0),
+                   COUNT(*)-COUNT(COALESCE(montante_contratado,montante_estimado)),
+                   COUNT(*)-COUNT(montante_consumido)
             FROM eu_fts_grants
             WHERE nif = ?1
             GROUP BY COALESCE(programa, 'Outro')
@@ -61,6 +66,8 @@ impl Database {
         let totais_por_programa = stmt_prog
             .query_map([nif], |r| {
                 Ok(EuFtsProgramaTotal {
+                    sem_contratado_ou_estimado: r.get(4)?,
+                    sem_consumido: r.get(5)?,
                     programa: r.get(0)?,
                     num_registos: r.get::<_, i64>(1)? as u64,
                     montante_contratado: r.get(2)?,
@@ -114,6 +121,8 @@ impl Database {
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
         Ok(EuFtsSummary {
+            sem_contratado_ou_estimado,
+            sem_consumido,
             total_registos: total_registos as u64,
             total_projetos_distintos: total_projetos as u64,
             montante_contratado_total,

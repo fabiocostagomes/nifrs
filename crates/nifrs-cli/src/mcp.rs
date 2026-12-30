@@ -171,6 +171,11 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         "inputSchema": {
                             "type": "object",
                             "properties": {
+                                "cobertura": {
+                                    "type":"boolean",
+                                    "description":"Inclui contagens de montantes em falta nos anúncios do BASE e nos fundos EU FTS.",
+                                    "default":false
+                                },
                                 "nifs": {
                                     "type": "array",
                                     "items": { "type": "string" },
@@ -531,7 +536,10 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                     .ok_or_else(|| "Cada elemento de 'nifs' deve ser uma string".to_string())?;
                 nifs.push(s.to_string());
             }
-            let res = db.compare_nifs(&nifs).map_err(|e| e.to_string())?;
+            let coverage = optional_bool(args, "cobertura")?.unwrap_or(false);
+            let res = db
+                .compare_with_coverage(&nifs, coverage)
+                .map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
         }
         "convert_ine_cae" => {

@@ -312,17 +312,19 @@ pub(super) fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     }
 
     lines.push(Line::from(format!(
-        "Registos: {} ({} projetos) | Contratado: {} | Consumido: {}",
+        "Registos: {} ({} projetos) | Contratado ou estimado: {} | Consumido: {}",
         fmt_int(fts.total_registos),
         fmt_int(fts.total_projetos_distintos),
-        fmt_eur(fts.montante_contratado_total),
-        fmt_eur(fts.montante_consumido_total),
+        fts.format_contracted(fmt_eur),
+        fts.format_consumed(fmt_eur),
     )));
-    if let Some(bar) = exec_bar_line(
-        "Taxa de consumo",
-        fts.montante_consumido_total,
-        fts.montante_contratado_total,
-    ) {
+    if fts.comparable()
+        && let Some(bar) = exec_bar_line(
+            "Taxa de consumo",
+            fts.montante_consumido_total,
+            fts.montante_contratado_total,
+        )
+    {
         lines.push(bar);
     }
     lines.push(Line::from(""));
@@ -340,8 +342,18 @@ pub(super) fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'_>> {
                 Span::raw(format!(
                     "({} reg.) — contratado: {} | consumido: {}",
                     fmt_int(pr.num_registos),
-                    fmt_eur(pr.montante_contratado),
-                    fmt_eur(pr.montante_consumido)
+                    nifrs_core::query::covered_amount(
+                        pr.montante_contratado,
+                        pr.num_registos,
+                        pr.sem_contratado_ou_estimado,
+                        fmt_eur
+                    ),
+                    nifrs_core::query::covered_amount(
+                        pr.montante_consumido,
+                        pr.num_registos,
+                        pr.sem_consumido,
+                        fmt_eur
+                    )
                 )),
             ]));
         }
@@ -384,7 +396,7 @@ pub(super) fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'_>> {
         head.push(Span::raw(clean(title)));
         lines.push(Line::from(head));
 
-        let val = g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0);
+        let val = g.format_contracted(fmt_eur);
         let period = match (g.data_inicio.as_deref(), g.data_fim.as_deref()) {
             (Some(s), Some(e)) => format!(" | {s} → {e}"),
             (Some(s), None) => format!(" | início {s}"),
@@ -393,14 +405,14 @@ pub(super) fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'_>> {
         lines.push(Line::from(vec![
             Span::raw("    Contratado: "),
             Span::styled(
-                fmt_eur(val),
+                val,
                 Style::default()
                     .fg(Color::Green)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::raw(format!(
                 " | Consumido: {} | {}{}",
-                fmt_eur(g.montante_consumido.unwrap_or(0.0)),
+                g.format_consumed(fmt_eur),
                 clean(
                     g.departamento
                         .as_deref()

@@ -39,6 +39,7 @@ fn formats_pt_pt_numbers_and_normalizes_negative_zero() {
 #[test]
 fn renders_side_by_side_comparison_without_ansi_when_plain() {
     let make = |nif: &str, nome: &str, base: f64| CompareEntityItem {
+        cobertura: None,
         nif: nif.into(),
         found: true,
         summary: Some(EntityCompactSummary {

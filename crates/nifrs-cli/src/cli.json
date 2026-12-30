@@ -243,7 +243,15 @@
     },
     "compare": {
       "commands": {},
-      "options": [],
+      "options": [
+        {
+          "long": [
+            "cobertura"
+          ],
+          "max": 0,
+          "min": 0
+        }
+      ],
       "positionals": [
         {
           "max": 10,

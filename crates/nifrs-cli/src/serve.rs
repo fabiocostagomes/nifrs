@@ -109,6 +109,7 @@ struct PlannedCallsQuery {
 #[derive(Debug, Deserialize)]
 struct CompareQuery {
     nifs: Option<String>,
+    cobertura: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -901,9 +902,12 @@ async fn compare_entities(
         ));
     }
     let pool = Arc::clone(&state.db_pool);
-    let res = tokio::task::spawn_blocking(move || pool.checkout()?.compare_nifs(&unique_nifs))
-        .await
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let res = tokio::task::spawn_blocking(move || {
+        pool.checkout()?
+            .compare_with_coverage(&unique_nifs, q.cobertura.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
 
     Ok(Json(res))
 }

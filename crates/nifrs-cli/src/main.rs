@@ -162,6 +162,9 @@ enum Commands {
     },
     /// Compara 2 a 10 entidades coletivas lado-a-lado através de todas as fontes oficiais
     Compare {
+        /// Inclui contagens de montantes em falta nos anúncios do BASE e nos fundos EU FTS
+        #[arg(long)]
+        cobertura: bool,
         /// Lista de 2 a 10 NIFs portugueses de pessoas coletivas/públicas
         #[arg(required = true, num_args = 2..=10)]
         nifs: Vec<String>,
@@ -406,7 +409,9 @@ fn main() -> ExitCode {
         }) => cmd_search(
             &db_path, query, sede, cae, cpv, pme, startup, fonte, limit, cli.json,
         ),
-        Some(Commands::Compare { nifs }) => cmd_compare(&db_path, &nifs, cli.json),
+        Some(Commands::Compare { nifs, cobertura }) => {
+            cmd_compare(&db_path, &nifs, cli.json, cobertura)
+        }
         Some(Commands::Batch { input, format }) => cmd_batch(&db_path, input, &format, cli.json),
         Some(Commands::Top {
             fonte,

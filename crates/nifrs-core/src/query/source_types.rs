@@ -216,6 +216,10 @@ pub struct IneFinancasMunicipaisAno {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EuFtsSummary {
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_contratado_ou_estimado: u64,
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_consumido: u64,
     pub total_registos: u64,
     pub total_projetos_distintos: u64,
     pub montante_contratado_total: f64,
@@ -225,9 +229,50 @@ pub struct EuFtsSummary {
     pub registos: Vec<EuFtsGrantItem>,
 }
 
+/// Apresenta a soma apenas quando existe pelo menos um valor publicado.
+/// A contagem refere-se a toda a seleção, independentemente do limite de detalhe.
+pub fn covered_amount(value: f64, total: u64, missing: u64, format: fn(f64) -> String) -> String {
+    if total == 0 {
+        return "Sem registos".into();
+    }
+    if missing >= total {
+        return format!("Sem valor (0 de {total})");
+    }
+    if missing > 0 {
+        return format!("{} ({} de {total})", format(value), total - missing);
+    }
+    format(value)
+}
+
+impl EuFtsSummary {
+    pub fn format_contracted(&self, euros: fn(f64) -> String) -> String {
+        covered_amount(
+            self.montante_contratado_total,
+            self.total_registos,
+            self.sem_contratado_ou_estimado,
+            euros,
+        )
+    }
+    pub fn format_consumed(&self, euros: fn(f64) -> String) -> String {
+        covered_amount(
+            self.montante_consumido_total,
+            self.total_registos,
+            self.sem_consumido,
+            euros,
+        )
+    }
+    pub fn comparable(&self) -> bool {
+        self.total_registos > 0 && self.sem_consumido == 0 && self.sem_contratado_ou_estimado == 0
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EuFtsProgramaTotal {
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_contratado_ou_estimado: u64,
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_consumido: u64,
     pub programa: String,
     pub num_registos: u64,
     pub montante_contratado: f64,
@@ -284,6 +329,22 @@ pub struct EuFtsGrantItem {
     pub codigo_postal: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nuts2: Option<String>,
+}
+
+impl EuFtsGrantItem {
+    pub fn format_contracted(&self, euros: fn(f64) -> String) -> String {
+        match (self.montante_contratado, self.montante_estimado) {
+            (Some(value), _) => euros(value),
+            (None, Some(value)) => format!("{} (est.)", euros(value)),
+            (None, None) => "—".into(),
+        }
+    }
+
+    pub fn format_consumed(&self, euros: fn(f64) -> String) -> String {
+        self.montante_consumido
+            .map(euros)
+            .unwrap_or_else(|| "—".into())
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -485,9 +546,22 @@ pub struct PortalBaseSummary {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseAnunciosSummary {
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_preco_base: u64,
     pub total_anuncios: u64,
     pub preco_base_total: f64,
     pub registos: Vec<BaseAnuncioItem>,
+}
+
+impl BaseAnunciosSummary {
+    pub fn format_prices(&self, euros: fn(f64) -> String) -> String {
+        covered_amount(
+            self.preco_base_total,
+            self.total_anuncios,
+            self.sem_preco_base,
+            euros,
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

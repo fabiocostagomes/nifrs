@@ -344,7 +344,7 @@ async function loadCompare() {
         return { nif, found: !!p, summary: p ? profileToCompact(p) : null };
       });
     } else {
-      items = await get("compare?nifs=" + encodeURIComponent(unique.join(",")), controller.signal);
+      items = await get("compare?nifs=" + encodeURIComponent(unique.join(",")) + "&cobertura=true", controller.signal);
     }
     if (controller !== state.cmpReq) return;
     const labels = ["Indicador", ...items.map(it => it.summary ? it.summary.nome_principal : it.nif)];
@@ -354,18 +354,25 @@ async function loadCompare() {
         : `<span class="mono">${esc(it.nif)}</span><small>Sem registo</small>`
     )];
     const val = (it, fn) => it.summary ? fn(it.summary) : "—";
-    const moneyRow = (label, eurFn, subFn) => {
-      const vals = items.map(it => it.summary ? eurFn(it.summary) ?? null : null);
+    const moneyRow = (label, eurFn, subFn, total, gap) => {
+      const vals = items.map(it => {
+        if (!it.summary) return null;
+        const missing = it.cobertura?.[gap] || 0;
+        if (missing && missing >= it.summary[total]) return null;
+        return eurFn(it.summary) ?? null;
+      });
       const positives = vals.filter(v => v != null && v > 0);
       const maxV = positives.length >= 1 ? Math.max(...positives) : null;
       const maxCount = maxV != null ? vals.filter(v => v === maxV).length : 0;
       return [label, ...items.map((it, idx) => {
         if (!it.summary) return "—";
         const v = vals[idx];
-        if (v == null) return "—";
+        const missing = it.cobertura?.[gap] || 0;
+        if (v == null) return missing ? "Sem valor" : "—";
+        const detail = missing ? intNum(it.summary[total]-missing) + " de " + intNum(it.summary[total]) + " com valor" : subFn(it.summary);
         const isMax = maxV != null && maxCount === 1 && v === maxV;
         return {
-          html: barCell(eur(v), v, maxV, subFn(it.summary)),
+          html: barCell(eur(v), v, maxV, detail),
           extraClass: isMax ? "cmp-max" : ""
         };
       })];
@@ -379,11 +386,12 @@ async function loadCompare() {
       moneyRow("PT2020 (Quota estimada)",
         s => s.pt2020_operacoes_count && s.pt2020_sem_estimativa_count === s.pt2020_operacoes_count ? null : s.pt2020_quota_estimada_eur,
         s => s.pt2020_sem_estimativa_count ? `${intNum(s.pt2020_operacoes_count - s.pt2020_sem_estimativa_count)}/${intNum(s.pt2020_operacoes_count)} op.` : `${intNum(s.pt2020_operacoes_count)} op.`),
-      moneyRow("Fundos UE (EU FTS)", s => s.eu_fts_contratado_eur, s => `${intNum(s.eu_fts_registos_count)} reg.`),
+      moneyRow("EU FTS (Contratado ou estimado)", s => s.eu_fts_contratado_eur, s => `${intNum(s.eu_fts_registos_count)} reg.`, "eu_fts_registos_count", "eu_fts_sem_contratado_ou_estimado"),
+      moneyRow("EU FTS (Consumido)", s => s.eu_fts_consumido_eur, s => `${intNum(s.eu_fts_registos_count)} reg.`, "eu_fts_registos_count", "eu_fts_sem_consumido"),
       moneyRow("BASE (Adjudicatário)", s => s.base_hist_adjudicatario_eur, s => `${intNum(s.base_hist_adjudicatario_count)} contr.`),
       moneyRow("BASE (Adjudicante)", s => s.base_hist_adjudicante_eur, s => `${intNum(s.base_hist_adjudicante_count)} contr.`),
       moneyRow("BASE (Derrapagem mod.)", s => s.base_mod_delta_preco_eur, s => `${intNum(s.base_mod_count)} mod.`),
-      moneyRow("BASE (Anúncios)", s => s.base_anuncios_preco_base_eur, s => `${intNum(s.base_anuncios_count)} anún.`),
+      moneyRow("BASE (Anúncios)", s => s.base_anuncios_preco_base_eur, s => `${intNum(s.base_anuncios_count)} anún.`, "base_anuncios_count", "anuncios_sem_preco_base"),
       moneyRow("IGF (Recebido)", s => s.igf_recebido_eur, s => `${intNum(s.igf_recebido_count)} reg.`),
       moneyRow("Benefícios Fiscais (AT)", s => s.bf_total_eur, s => `${intNum(s.bf_registos_count)} reg.`)
     ];

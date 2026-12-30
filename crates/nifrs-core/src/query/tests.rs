@@ -874,3 +874,88 @@ fn cohort_members_preserve_unknown_quotas_and_distinguish_zero_from_no_activity(
     let evora = db.cohort_members(None, Some("evora")).unwrap();
     assert_eq!(evora.entidades.len(), 2);
 }
+
+#[test]
+fn value_gaps_survive_detail_limits_and_leave_the_default_comparison_unchanged() {
+    let conn = Connection::open_in_memory().unwrap();
+    init_schema(&conn).unwrap();
+    register_sql_helpers(&conn).unwrap();
+    conn.execute_batch(r#"
+        INSERT INTO entidades(nif,kind,nome_principal) VALUES
+          ('508633346','pessoa_coletiva','ALFA'),('501461108','pessoa_coletiva','BETA');
+        INSERT INTO base_anuncios(id_anuncio,nif_entidade,ano,preco_base) VALUES
+          ('A1','508633346',2025,NULL),('A2','508633346',2025,0),('A3','501461108',2025,NULL);
+        INSERT INTO eu_fts_grants(ano,nif,programa,nome_beneficiario,ref_compromisso_legal,montante_contratado,montante_estimado,montante_consumido)
+        VALUES (2025,'508633346','A','ALFA','1',NULL,100,NULL),
+          (2025,'508633346','A','ALFA','2',NULL,NULL,0),
+          (2025,'508633346','B','ALFA','3',200,123,100);
+    "#).unwrap();
+    let db = Database::from_connection(conn, ":memory:".into()).unwrap();
+    let ids = vec!["508633346".to_owned(), "501461108".to_owned()];
+    let original = db.compare_nifs(&ids).unwrap();
+    assert!(
+        serde_json::to_value(&original).unwrap()[0]
+            .get("cobertura")
+            .is_none()
+    );
+    let detail = db.compare_with_coverage(&ids, true).unwrap();
+    let c = detail[0].cobertura.as_ref().unwrap();
+    assert_eq!(
+        (
+            c.anuncios_sem_preco_base,
+            c.eu_fts_sem_contratado_ou_estimado,
+            c.eu_fts_sem_consumido
+        ),
+        (1, 1, 1)
+    );
+    assert_eq!(
+        serde_json::to_value(&original[0].summary).unwrap(),
+        serde_json::to_value(&detail[0].summary).unwrap()
+    );
+    let all = db.lookup_nif(&ids[0], 3).unwrap().unwrap().eu_fts;
+    let values: Vec<_> = all
+        .registos
+        .iter()
+        .map(|g| {
+            (
+                g.format_contracted(|x| x.to_string()),
+                g.format_consumed(|x| x.to_string()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        values,
+        [
+            ("200".into(), "100".into()),
+            ("100 (est.)".into(), "—".into()),
+            ("—".into(), "0".into())
+        ]
+    );
+    let profile = db.lookup_nif(&ids[0], 1).unwrap().unwrap();
+    let notices = profile.portal_base.anuncios;
+    assert_eq!(notices.registos.len(), 1);
+    assert_eq!(notices.format_prices(|x| x.to_string()), "0 (1 de 2)");
+    let eu = profile.eu_fts;
+    assert_eq!(eu.registos.len(), 1);
+    assert_eq!(eu.format_contracted(|x| x.to_string()), "300 (2 de 3)");
+    assert_eq!(eu.format_consumed(|x| x.to_string()), "100 (2 de 3)");
+    assert!(!eu.comparable());
+    let first = eu
+        .totais_por_programa
+        .iter()
+        .find(|r| r.programa == "A")
+        .unwrap();
+    assert_eq!(
+        (
+            first.num_registos,
+            first.sem_contratado_ou_estimado,
+            first.sem_consumido
+        ),
+        (2, 1, 1)
+    );
+    let empty = db.lookup_nif(&ids[1], 1).unwrap().unwrap();
+    assert_eq!(
+        empty.portal_base.anuncios.format_prices(|x| x.to_string()),
+        "Sem valor (0 de 1)"
+    );
+}

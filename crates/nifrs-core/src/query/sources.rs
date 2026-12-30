@@ -521,15 +521,16 @@ impl Database {
         nif: &str,
         limit: usize,
     ) -> Result<BaseAnunciosSummary> {
-        let (total_anuncios, preco_base_total): (i64, f64) = self
+        let (total_anuncios, preco_base_total, sem_preco_base): (i64, f64, u64) = self
             .conn
             .prepare_cached(
-                "SELECT COUNT(*), COALESCE(SUM(preco_base), 0.0) FROM base_anuncios WHERE nif_entidade = ?1",
+                "SELECT COUNT(*), COALESCE(SUM(preco_base), 0.0), COUNT(*) - COUNT(preco_base) FROM base_anuncios WHERE nif_entidade = ?1",
             )?
-            .query_row([nif], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            .query_row([nif], |r| Ok((r.get(0)?, r.get(1)?,r.get(2)?)))?;
 
         if total_anuncios == 0 || limit == 0 {
             return Ok(BaseAnunciosSummary {
+                sem_preco_base,
                 total_anuncios: total_anuncios as u64,
                 preco_base_total,
                 registos: Vec::new(),
@@ -573,6 +574,7 @@ impl Database {
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
         Ok(BaseAnunciosSummary {
+            sem_preco_base,
             total_anuncios: total_anuncios as u64,
             preco_base_total,
             registos,

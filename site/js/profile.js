@@ -186,7 +186,7 @@ function overview(p) {
   if (!hasBaseRow && base.anuncios?.total_anuncios) {
     hasBaseRow = true;
     const an = base.anuncios;
-    addRow(5, "Portal BASE", "Anúncios publicados", `<span class="muted">Preço base</span>`, an.total_anuncios, eur(an.preco_base_total));
+    addRow(5, "Portal BASE", "Anúncios publicados", `<span class="muted">Preço base</span>`, an.total_anuncios, knownAmount(an.preco_base_total, an.total_anuncios, an.sem_preco_base));
   }
   if (!hasBaseRow) {
     omitted.push("Portal BASE");
@@ -227,8 +227,8 @@ function overview(p) {
   }
 
   if (fts.total_registos) {
-    addRow(4, "Fundos UE (FTS)", "Comissão Europeia · gestão direta", microExec(fts.montante_consumido_total, fts.montante_contratado_total), fts.total_registos,
-      eur(fts.montante_contratado_total) + `<small>Consumido ${eur(fts.montante_consumido_total)}</small>`);
+    addRow(4, "Fundos UE (FTS)", "Comissão Europeia · gestão direta", ftsComplete(fts) ? microExec(fts.montante_consumido_total, fts.montante_contratado_total) : "Cobertura parcial", fts.total_registos,
+      knownAmount(fts.montante_contratado_total, fts.total_registos, fts.sem_contratado_ou_estimado) + `<small>Consumido ${knownAmount(fts.montante_consumido_total, fts.total_registos, fts.sem_consumido)}</small>`);
   } else {
     omitted.push("Fundos UE");
   }
@@ -413,6 +413,14 @@ function pt2020View({ pt2020: p }) {
     ], share(op) + operationLink(op.codigo_operacao)), p.total_operacoes);
 }
 
+function knownAmount(value, count, missing = 0) {
+  if (!missing) return eur(value);
+  return missing >= count ? "Sem valor" : eur(value) + " (" + intNum(count - missing) + " de " + intNum(count) + ")";
+}
+function ftsComplete(fts) {
+  return !fts.sem_consumido && !fts.sem_contratado_ou_estimado;
+}
+
 function euFtsView(p) {
   const fts = p.eu_fts || { total_registos: 0, total_projetos_distintos: 0, montante_contratado_total: 0, montante_consumido_total: 0, anos_abrangidos: [], totais_por_programa: [], registos: [] };
   if (!fts.total_registos) return empty("Sem fundos europeus de gestão direta registados no EU FTS.");
@@ -420,19 +428,19 @@ function euFtsView(p) {
     ? String(fts.anos_abrangidos[0])
     : `${Math.min(...fts.anos_abrangidos)}–${Math.max(...fts.anos_abrangidos)}`;
   let html = kpiGrid([
-    { label: "Montante contratado", value: eur(fts.montante_contratado_total), tone: "accent" },
-    { label: "Montante consumido", value: eur(fts.montante_consumido_total), tone: "blue" },
+    { label: "Contratado ou estimado", value: knownAmount(fts.montante_contratado_total, fts.total_registos, fts.sem_contratado_ou_estimado), tone: "accent" },
+    { label: "Montante consumido", value: knownAmount(fts.montante_consumido_total, fts.total_registos, fts.sem_consumido), tone: "blue" },
     { label: "Registos / Projetos", value: `${intNum(fts.total_registos)} / ${intNum(fts.total_projetos_distintos)}`, sub: `Período ${yearsSpan}` }
-  ]) + execBar("Taxa de consumo EU FTS", fts.montante_consumido_total, fts.montante_contratado_total);
+  ]) + (ftsComplete(fts) ? execBar("Taxa de consumo EU FTS", fts.montante_consumido_total, fts.montante_contratado_total) : "");
   if (fts.totais_por_programa?.length) {
     const maxProg = Math.max(...fts.totais_por_programa.map(pr => pr.montante_contratado || 0));
     html += "<h3>Por programa europeu</h3>" + table(
-      ["Programa", "Registos", "Contratado", "Consumido"],
+      ["Programa", "Registos", "Contratado ou estimado", "Consumido"],
       fts.totais_por_programa.map(pr => [
         esc(pr.programa),
         intNum(pr.num_registos),
-        barCell(eur(pr.montante_contratado), pr.montante_contratado, maxProg),
-        eur(pr.montante_consumido)
+        barCell(knownAmount(pr.montante_contratado, pr.num_registos, pr.sem_contratado_ou_estimado), pr.montante_contratado, maxProg),
+        knownAmount(pr.montante_consumido, pr.num_registos, pr.sem_consumido)
       ]),
       [1, 2, 3], { wrap: [0], cardFull: [0] }
     );
@@ -446,7 +454,7 @@ function euFtsView(p) {
       dated(g.data_inicio, "Início") +
       dated(g.data_fim, "Fim");
     const amts = [
-      ["Contratado", eur(val)],
+      [g.montante_contratado == null && val != null ? "Estimado" : "Contratado", eur(val)],
       ["Consumido", eur(g.montante_consumido)]
     ];
     if (execPct != null) amts.push(["Execução", percent(Math.min(100, execPct))]);
@@ -494,7 +502,7 @@ function baseView({ portal_base: b }) {
   const anSection = an.total_anuncios ? `<h3>Anúncios publicados (adjudicante) · ${intNum(an.total_anuncios)}</h3>` +
     kpiGrid([
       { label: "Anúncios publicados", value: intNum(an.total_anuncios), tone: "blue" },
-      { label: "Preço base acumulado", value: eur(an.preco_base_total), tone: "accent" }
+      { label: "Preço base acumulado", value: knownAmount(an.preco_base_total, an.total_anuncios, an.sem_preco_base), tone: "accent" }
     ]) +
     records("Anúncios de procedimento", an.registos, item => {
       const dr = safeUrl(item.url_dr);

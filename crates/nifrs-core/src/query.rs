@@ -47,10 +47,11 @@ pub use source_types::{
     IneFinancasMunicipaisAno, IneFinancasMunicipaisSummary, PortalBaseSummary,
     PrrContratualizacaoItem, PrrProjectItem, PrrRoleTotal, PrrSummary, Pt2020Operation,
     Pt2020Summary, Pt2030Operation, Pt2030Summary, StartupInfo, SubvencaoItem, SubvencoesSummary,
+    covered_amount,
 };
 pub use types::{
     BaseProcurementSignals, BatchEntityRow, BatchStatus, BucketCount, CohortMeasure, CohortMember,
-    CohortTotals, CompareEntityItem, ConcentrationAlert, DatabaseStatus,
+    CohortTotals, CompareEntityItem, ComparisonCoverage, ConcentrationAlert, DatabaseStatus,
     DirectAwardThresholdCluster, EntityAnalytics, EntityAnalyticsReport, EntityCohort,
     EntityCompactSummary, EntityProfile, PartnerSummary, ProcurementIndicators, RankingEntry,
     RankingFilter, RankingResult, RankingSource, RegionRankEntry, RegionSummary, SearchFilter,

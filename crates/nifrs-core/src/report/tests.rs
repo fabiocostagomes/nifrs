@@ -194,6 +194,7 @@ fn renders_markdown_and_xss_safe_html_with_procurement_indicators_and_charts() {
         eu_fts: EuFtsSummary::default(),
         portal_base: PortalBaseSummary {
             anuncios: BaseAnunciosSummary {
+                sem_preco_base: 0,
                 total_anuncios: 1,
                 preco_base_total: 120_000.0,
                 registos: vec![BaseAnuncioItem {
