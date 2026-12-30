@@ -1,3 +1,4 @@
+import { printComparison, comparisonCsv } from './comparison'
 import { membersCsv, availableMetrics } from './cohort'
 import { isDeepStrictEqual } from 'node:util'
 import { changesCsv } from './change-history'
@@ -293,6 +294,24 @@ app.whenReady().then(() => {
   handle('catalog', (kind, text) => db.catalog(kind, text))
   handle('leaders', (source, options) => db.leaders(source, options))
   handle('doctor', () => db.doctor())
+  handle('exportComparison', async (entries, edition, format) => {
+    if (
+      !Array.isArray(entries) ||
+      entries.length < 2 ||
+      entries.length > 10 ||
+      !['csv', 'html'].includes(format)
+    )
+      throw new Error('Comparação inválida.')
+    const current = db
+    const [data, status] = await Promise.all([
+      current.compare(entries.map((e) => e.nif)),
+      current.status(),
+    ])
+    if (db !== current || edition !== status.built_at || !isDeepStrictEqual(data, entries))
+      throw new Error('A comparação mudou. Atualiza os dados e volta a exportar.')
+    const output = format === 'csv' ? comparisonCsv(status, data) : printComparison(status, data)
+    return save(output, 'nifrs-comparacao', format)
+  })
   handle('compare', (ids) => db.compare(ids))
   handle('market', (nif, cpv) => db.market(nif, cpv))
   handle('indicators', (nif) => db.indicators(nif))

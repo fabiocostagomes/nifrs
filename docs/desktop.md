@@ -30,7 +30,18 @@ A pesquisa mostra até cinco resultados por categoria, sem histórico de consult
 4. Adiciona a entidade à comparação e procura outra, por exemplo `500051070`. Em **Comparar**, as barras usam a mesma escala em cada linha e o valor absoluto de cada montante. Seleciona o período do indicador para ver as fontes que o sustentam. Os anos em falta interrompem o intervalo apresentado. A seleção de duas a dez entidades dura até fechares a aplicação ou releres a base.
 5. Escolhe **Acompanhar** na ficha. A primeira leitura guarda uma referência local. **Acompanhar → Alterações → Sincronizar** compara os dados com a última observação e mostra as diferenças por data de deteção. A lista de entidades também dá acesso ao histórico de cada NIF. A remoção pede confirmação e elimina também o histórico local desse NIF.
 
-A pesquisa mostra até 100 entidades por consulta. Refina os resultados por fonte, sede, CAE, estatuto PME, startup e CPV de fornecimento. A ficha apresenta até 200 registos detalhados por fonte. Os totais podem incluir mais registos. Na comparação, **Sem fonte** indica que faltam dados necessários à consulta. **Sem registos** indica que a fonte está presente e não há registos para a entidade nesse papel. Um total de zero com registos pode resultar da ausência de um montante discriminado. A cobertura de cada fonte pode ser parcial.
+A pesquisa mostra até 100 entidades por consulta. Refina os resultados por fonte, sede, CAE, estatuto PME, startup e CPV de fornecimento. A ficha apresenta até 200 registos detalhados por fonte. Os totais podem incluir mais registos. Na comparação, **Sem fonte** indica que faltam dados necessários à consulta. **Sem registos** indica que a fonte está presente e não há registos para a entidade nesse papel. **Sem valor** indica que há registos mas nenhum tem montante disponível. **Sem estimativa** aplica-se à quota do PT e MAR 2020 quando não é possível calculá-la. A cobertura de cada fonte pode ser parcial.
+
+### Comparar e preparar uma reunião
+
+Em **Comparar**, adiciona os NIFs um a um. Escolhe uma **Referência** para manter essa entidade à vista ao percorrer a tabela na horizontal. A escala mede o valor absoluto por linha e mantém o sinal dos valores. Cada fonte tem o seu universo e período. Evita somar linhas ou colunas. Um mesmo contrato pode figurar em várias entidades. A data do resumo histórico do BASE indica a edição, sem restringir os contratos a esse dia.
+
+Experimenta `502790024`, `504527380` e `503933813`. Na base de dezembro de 2026, a primeira entidade tem quatro anúncios sem preço base. A segunda tem montante contratado ou estimado em 52 de 53 registos EU FTS e consumido em 44. A terceira tem preço em 1394 de 1402 anúncios. Os valores conhecidos entram na soma, inclusive um zero publicado. Na ficha, a contagem abrange a seleção inteira, mesmo quando o detalhe mostra apenas as primeiras linhas.
+
+**Exportar comparação** permite escolher entre dois ficheiros locais. Ambos incluem nome, NIF e dados da seleção. Guarda-os em local privado. As notas pessoais e os nomes das carteiras ficam de fora.
+
+- **Relatório A4 · HTML** abre sem rede e permite imprimir ou guardar em PDF no navegador. Cada grupo inclui a referência e até duas outras entidades. A impressão pode variar com o tipo de letra e as margens do navegador.
+- **Folha de cálculo · CSV** inclui uma linha por entidade e indicador, assinala a referência e conserva o valor numérico disponível sem o arredondamento da vista. Usa ponto e vírgula como separador e vírgula decimal. Quando falta o valor, o campo fica vazio e a coluna de cobertura indica o motivo. Um subtotal tem a indicação **Parcial** e o número de registos sem valor.
 
 ### Carteiras privadas
 
@@ -262,6 +273,8 @@ A quinta prova exercita a criação e a edição de carteiras, o cancelamento se
 Na mesma prova, uma carteira de três entidades permite conferir as participações e os projetos partilhados. O ensaio verifica os dois formatos CSV, o valor do grupo face ao da operação completa e a exportação de várias páginas.
 
 A sexta prova percorre as operações por fonte, aviso e entidade. Confere a paginação, a diferença entre valores da operação e de cada participante, um projeto do PRR com 13 parcelas e o cancelamento de uma exportação em curso.
+
+As provas seguintes cobrem a pesquisa rápida, o histórico de alterações numa base de ensaio, os filtros de grupo e a comparação. A última verifica a referência fixa, valores em falta, subtotais, ligação às fichas, relatório, CSV e recusa de exportar uma seleção desatualizada. As amostras de valores e de contagens usam a edição de dezembro de 2026.
 
 Em Linux, o executável por omissão é `./abrir`. Nos outros sistemas, passa o caminho do executável do pacote depois de `--`. As provas correm em série. Para repetir apenas uma, usa por exemplo `NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir`.
 

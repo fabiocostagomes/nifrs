@@ -1,5 +1,5 @@
 import type { Compared, Counts, Figures, Profile, Ranking, Source, Status } from './types'
-import { date } from './model.ts'
+import { count, date } from './model.ts'
 
 // Os totais vêm de load_compact_summary. Um resumo histórico do BASE e os
 // contratos anuais são séries distintas, mesmo que partilhem o mesmo portal.
@@ -69,7 +69,7 @@ export const indicators: Record<keyof Figures, Indicator> = {
     records: 'pt2020_operacoes_count',
   },
   eu_fts_contratado_eur: {
-    label: 'UE · contratado',
+    label: 'UE · contratado ou estimado',
     group: 'eu',
     records: 'eu_fts_registos_count',
   },
@@ -138,17 +138,40 @@ export function measured(
   if (records == null || value == null || !Number.isFinite(value)) return 'Sem informação'
   return records > 0 ? value : 'Sem registos'
 }
+export function comparisonGaps(entity: Compared, field: keyof Figures) {
+  if (!entity.summary) return 0
+  if (field === 'pt2020_quota_estimada_eur') return entity.summary.pt2020_sem_estimativa_count ?? 0
+  const c = entity.cobertura
+  if (field === 'base_anuncios_preco_base_eur') return c?.anuncios_sem_preco_base ?? 0
+  if (field === 'eu_fts_contratado_eur') return c?.eu_fts_sem_contratado_ou_estimado ?? 0
+  if (field === 'eu_fts_consumido_eur') return c?.eu_fts_sem_consumido ?? 0
+  return 0
+}
+
 export function comparisonValue(entity: Compared, field: keyof Figures, available: boolean) {
   if (!entity.found || !entity.summary) return 'NIF ausente'
   const records = entity.summary[indicators[field].records]
-  if (
-    available &&
-    field === 'pt2020_quota_estimada_eur' &&
-    records &&
-    records === entity.summary.pt2020_sem_estimativa_count
-  )
-    return 'Sem estimativa'
+  if (available && records && comparisonGaps(entity, field) >= records)
+    return field === 'pt2020_quota_estimada_eur' ? 'Sem estimativa' : 'Sem valor'
   return measured(entity.summary[field], records, available)
+}
+
+// A grelha e ambos os ficheiros partilham a mesma leitura de ausências e somas parciais.
+export function comparisonMeasure(entity: Compared, field: keyof Figures, available: boolean) {
+  const value = comparisonValue(entity, field, available)
+  const records =
+    entity.found && available ? (entity.summary?.[indicators[field].records] ?? null) : null
+  const missing = records == null ? null : comparisonGaps(entity, field)
+  const covered =
+    records == null || missing == null
+      ? ''
+      : missing
+        ? count(records - missing) + ' de ' + count(records) + ' com valor'
+        : records === 1
+          ? '1 registo'
+          : count(records) + ' registos'
+  const status = typeof value !== 'number' ? value : missing ? 'Parcial' : 'Com valor'
+  return { value, records, missing, covered, status }
 }
 
 export function support2020(data: Profile['pt2020']) {

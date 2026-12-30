@@ -293,6 +293,11 @@ export type Counts = {
   base_anuncios_count: number
 }
 export type Compared = {
+  cobertura?: {
+    anuncios_sem_preco_base: number
+    eu_fts_sem_contratado_ou_estimado: number
+    eu_fts_sem_consumido: number
+  }
   nif: string
   found: boolean
   summary?: Entity &
@@ -465,6 +470,8 @@ export type Profile = Funds & {
     }[]
   }
   eu_fts: {
+    sem_contratado_ou_estimado?: number
+    sem_consumido?: number
     total_registos: number
     montante_contratado_total: number
     montante_consumido_total: number
@@ -472,8 +479,9 @@ export type Profile = Funds & {
       assunto: string
       ano: number
       programa: string
-      montante_contratado: number
-      montante_consumido: number
+      montante_contratado: number | null
+      montante_estimado?: number | null
+      montante_consumido: number | null
     }[]
   }
   portal_base: {
@@ -486,12 +494,13 @@ export type Profile = Funds & {
     como_adjudicatario: Deal
     como_adjudicante: Deal
     anuncios: {
+      sem_preco_base?: number
       total_anuncios: number
       preco_base_total: number
       registos: {
         descricao: string
-        preco_base: number
-        data_limite_propostas: string
+        preco_base: number | null
+        data_limite_propostas: string | null
         n_anuncio: string
       }[]
     }
@@ -667,6 +676,11 @@ export type Bridge = Omit<
   ): Promise<number | null>
   saveBook(edit: BookEdit): Promise<Book>
   removeBook(id: string, revision: string): Promise<boolean>
+  exportComparison(
+    entries: Compared[],
+    edition: string | null,
+    format: 'csv' | 'html',
+  ): Promise<boolean>
   exportGroup(
     query: GroupQuery,
     filter: MemberFilter,

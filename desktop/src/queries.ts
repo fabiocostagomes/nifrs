@@ -165,7 +165,7 @@ export function queries(binary: string, database?: string) {
         new Set(ids).size !== ids.length
       )
         throw new Error('Escolhe entre duas e dez entidades distintas.')
-      return read<Compared[]>('compare', ...ids.map(identifier))
+      return read<Compared[]>('compare', '--cobertura', ...ids.map(identifier))
     },
     group: async (q: GroupQuery) => read<Cohort>(...groupArgs(q)),
     async catalog(kind: 'region' | 'sector', text: string) {

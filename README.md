@@ -134,6 +134,10 @@ nifrs market 500051070 --cpv 452
 
 O comando mostra a concentração por ano e compara a entidade com outras de valor próximo na mesma categoria de contratos. Na interface Web, a ficha inclui também uma rede interativa de relações. O [guia de relações e comparação](https://github.com/fabiocostagomes/nifrs/blob/main/docs/mercado.md) explica os critérios e as limitações.
 
+[Compara duas a dez entidades](docs/desktop.md#comparar-e-preparar-uma-reunião) no computador e exporta um relatório imprimível ou uma folha de cálculo. No terminal, usa `nifrs compare 502790024 504527380 503933813`. Quando há montantes em falta, a tabela indica quantos registos contribuíram para cada soma.
+
+O JSON habitual da comparação mantém-se. Para receber também as contagens de montantes em falta nos anúncios do BASE e nos fundos EU FTS usa `nifrs compare --cobertura 502790024 504527380 --json`, o parâmetro `cobertura=true` de `GET /api/v1/compare` ou o booleano `cobertura` da ferramenta MCP `compare_entities`. Nos fundos de gestão direta, a estimativa entra apenas quando falta o montante contratado. As contagens de montantes em falta na ficha por NIF são omitidas quando valem zero.
+
 ## Operações por entidade
 
 `nifrs operacao COMPETE2030-FEDER-03125600` mostra o apoio global e a parte de cada entidade. Em `nifrs tui 502286296`, **F4** abre as operações da ficha e **/** permite consultar outro código. Na Web local, seleciona **Operações** ou **Ver operação** na ficha de uma entidade. O [guia de operações](docs/operacoes.md) explica os papéis no PRR, as estimativas do Portugal 2020 e MAR 2020 e os dados em falta nas fontes.

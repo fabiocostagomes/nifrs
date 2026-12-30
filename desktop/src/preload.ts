@@ -39,6 +39,8 @@ const api: Bridge = {
   profile: (nif) => ipcRenderer.invoke('profile', nif),
   open: (page) => ipcRenderer.invoke('open', page),
   leaders: (source, filters) => ipcRenderer.invoke('leaders', source, filters),
+  exportComparison: (entries, edition, format) =>
+    ipcRenderer.invoke('exportComparison', entries, edition, format),
   compare: (ids) => ipcRenderer.invoke('compare', ids),
   group: (q) => ipcRenderer.invoke('group', q),
   exportGroup: (q, filter, ids, edition) =>

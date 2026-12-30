@@ -170,7 +170,9 @@ function Sheet({
   rows,
   total,
   amount,
+  missing = 0,
 }: {
+  missing?: number
   heading?: string
   head: string[]
   rows: Line[]
@@ -184,7 +186,13 @@ function Sheet({
         <h3>
           {heading}
           {total != null ? ' · ' + count(total) : ''}
-          {amount != null ? ' · ' + money(amount) : ''}
+          {amount != null ? ' · ' + (total && missing >= total ? 'Sem valor' : money(amount)) : ''}
+          {total != null && missing > 0 && (
+            <span className="muted">
+              {' '}
+              · {count(total - missing)} de {count(total)} com valor
+            </span>
+          )}
         </h3>
       )}
       {total != null && <Limit total={total} shown={rows.length} />}
@@ -241,7 +249,14 @@ function Summary({ p }: Props) {
       p.pt2020.total_operacoes,
       support2020(p.pt2020).approved,
     ],
-    ['Fundos UE · contratado', p.eu_fts.total_registos, p.eu_fts.montante_contratado_total],
+    [
+      'Fundos UE · contratado ou estimado' +
+        (p.eu_fts.sem_contratado_ou_estimado ? ' (parcial)' : ''),
+      p.eu_fts.total_registos,
+      p.eu_fts.sem_contratado_ou_estimado === p.eu_fts.total_registos
+        ? null
+        : p.eu_fts.montante_contratado_total,
+    ],
     ['IGF · recebido', p.subvencoes.total_recebidas, p.subvencoes.valor_total_recebido],
     ['IGF · concedido', p.subvencoes.total_concedidas, p.subvencoes.valor_total_concedido],
     ['Benefícios fiscais', p.beneficios_fiscais.total_registos, p.beneficios_fiscais.valor_total],
@@ -464,21 +479,38 @@ function Funding({ p }: Props) {
       ) : !eu.total_registos ? (
         <p className="muted">Sem registos nesta edição.</p>
       ) : (
-        <Sheet
-          heading="Contratado"
-          amount={eu.montante_contratado_total}
-          total={eu.total_registos}
-          head={['Programa e projeto', 'Ano', '#Contratado', '#Consumido']}
-          rows={eu.registos.map((t) => [
-            <>
-              {t.programa}
-              <small>{t.assunto}</small>
-            </>,
-            t.ano,
-            money(t.montante_contratado),
-            money(t.montante_consumido),
-          ])}
-        />
+        <>
+          <p className="muted">
+            Consumido ·{' '}
+            {eu.sem_consumido === eu.total_registos
+              ? 'Sem valor'
+              : money(eu.montante_consumido_total)}
+            {!!eu.sem_consumido &&
+              ' · ' +
+                count(eu.total_registos - eu.sem_consumido) +
+                ' de ' +
+                count(eu.total_registos) +
+                ' com valor'}
+          </p>
+          <Sheet
+            heading="Contratado ou estimado"
+            missing={eu.sem_contratado_ou_estimado}
+            amount={eu.montante_contratado_total}
+            total={eu.total_registos}
+            head={['Programa e projeto', 'Ano', '#Contratado', '#Consumido']}
+            rows={eu.registos.map((t) => [
+              <>
+                {t.programa}
+                <small>{t.assunto}</small>
+              </>,
+              t.ano,
+              t.montante_contratado == null && t.montante_estimado != null
+                ? money(t.montante_estimado) + ' (est.)'
+                : money(t.montante_contratado),
+              money(t.montante_consumido),
+            ])}
+          />
+        </>
       )}
     </>
   )
@@ -701,6 +733,7 @@ function Tenders({ p }: Props) {
           <Sheet
             heading="Anúncios · preço base"
             amount={b.anuncios.preco_base_total}
+            missing={b.anuncios.sem_preco_base}
             total={b.anuncios.total_anuncios}
             head={['Anúncio', 'Prazo', '#Preço base']}
             rows={b.anuncios.registos.map((a) => [

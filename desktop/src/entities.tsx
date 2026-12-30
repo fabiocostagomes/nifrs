@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
 import {
   Bell,
   CalendarDays,
@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { count, date, money, includesSource, sharedNames } from './model'
-import { comparisonValue, coverage, indicators } from './coverage'
+import { comparisonMeasure, coverage, indicators } from './coverage'
 import { filters } from './types'
 import { SavedList } from './saved-list'
 import type { Origin } from './books'
@@ -381,97 +381,143 @@ export function Entities({ initial = '' }: { initial?: string }) {
   )
 }
 
+const indicatorWidth = 222
 function ComparisonGrid({ ids }: { ids: string[] }) {
   const { db, visit } = useDesk()
-  const { value, error } = useQuery(ids.join(','), () => window.nifrs.compare(ids))
-  if (!value) return <Notice error={error} />
+  const { value: entries, error } = useQuery(ids.join(','), () => window.nifrs.compare(ids))
+  const [reference, setReference] = useState(ids[0])
+  const [format, setFormat] = useState<'csv' | 'html'>('html')
+  const task = useTask()
+  const section = useRef<HTMLDivElement>(null)
+  if (!entries) return <Notice error={error} />
+  const first = entries.find((e) => e.nif === reference) ?? entries[0]
+  const value = [first, ...entries.filter((e) => e !== first)]
+  const exportRows = () =>
+    task.start(async () => {
+      if (await window.nifrs.exportComparison(value, db.built_at, format))
+        return 'Comparação guardada.'
+    })
   return (
-    <div className="page-scroll">
-      <table className="compare-grid" style={{ minWidth: 222 + value.length * 202 }}>
-        <colgroup>
-          <col style={{ width: 222 }} />
-          {value.map((e) => (
-            <col key={e.nif} />
-          ))}
-        </colgroup>
-        <thead>
-          <tr>
-            <th>Indicador</th>
+    <>
+      <div className="toolbar comparison-tools">
+        <span className="muted">Referência</span>
+        <Choice
+          label="Entidade de referência"
+          value={first.nif}
+          change={(nif: string) => {
+            setReference(nif)
+            task.clear()
+            section.current?.scrollTo({ left: 0 })
+          }}
+          options={Object.fromEntries(
+            entries.map((e) => [
+              e.nif,
+              e.nif + ' · ' + (e.summary?.nome_principal ?? 'NIF ausente'),
+            ]),
+          )}
+        />
+        <Choice
+          label="Formato da comparação"
+          value={format}
+          change={setFormat}
+          options={{ html: 'Relatório A4 · HTML', csv: 'Folha de cálculo · CSV' }}
+        />
+        <button className="control" disabled={task.pending} onClick={exportRows}>
+          <FileSpreadsheet size={15} />
+          Exportar comparação
+        </button>
+      </div>
+      {task.feedback}
+      <div className="page-scroll" ref={section}>
+        <table
+          className="compare-grid"
+          style={
+            {
+              '--indicator-width': indicatorWidth + 'px',
+              minWidth: indicatorWidth + value.length * 202,
+            } as CSSProperties
+          }
+        >
+          <colgroup>
+            <col style={{ width: indicatorWidth }} />
             {value.map((e) => (
-              <th key={e.nif}>
-                <EntityLink nif={e.nif}>{e.summary?.nome_principal || e.nif}</EntityLink>
-              </th>
+              <col key={e.nif} />
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {(['nif', 'sede', 'cae', 'lei'] as const).map((f) => (
-            <tr key={f}>
-              <td>{f === 'sede' ? 'Sede' : f.toUpperCase()}</td>
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Indicador</th>
               {value.map((e) => (
-                <td key={e.nif}>{f === 'nif' ? <Nif value={e.nif} /> : (e.summary?.[f] ?? '—')}</td>
+                <th key={e.nif}>
+                  <EntityLink nif={e.nif}>{e.summary?.nome_principal || e.nif}</EntityLink>
+                </th>
               ))}
             </tr>
-          ))}
-          {(Object.keys(indicators) as (keyof Figures)[]).map((field) => {
-            const { label, group, records } = indicators[field]
-            const { available, period } = coverage(db, group)
-            const amounts = value.map((e) => comparisonValue(e, field, available))
-            const max = Math.max(
-              ...amounts.map((n) => (typeof n === 'number' ? Math.abs(n) : 0)),
-              1,
-            )
-            return (
-              <tr key={field}>
-                <td>
-                  {label}
-                  <small>
-                    <button
-                      className="source-origin"
-                      aria-label={'Ver fontes de ' + label + ' · ' + period}
-                      onClick={() => visit('data', field)}
-                    >
-                      {period}
-                      <ChevronRight size={12} />
-                    </button>
-                  </small>
-                </td>
-                {amounts.map((n, i) => (
-                  <td key={value[i].nif} className="num">
-                    {typeof n !== 'number' ? (
-                      <span className="muted small">{n}</span>
-                    ) : (
-                      <>
-                        <span title={'Registos · ' + count(value[i].summary![records])}>
-                          {money(n)}
-                        </span>
-                        {field === 'pt2020_quota_estimada_eur' &&
-                          !!value[i].summary?.pt2020_sem_estimativa_count && (
-                            <small>
-                              Sem estimativa em {value[i].summary?.pt2020_sem_estimativa_count} de{' '}
-                              {value[i].summary?.pt2020_operacoes_count}
-                            </small>
-                          )}
-                        <meter
-                          min={0}
-                          max={max}
-                          value={Math.abs(n)}
-                          aria-label={'Valor absoluto · ' + label}
-                        />
-                      </>
-                    )}
+          </thead>
+          <tbody>
+            {(['nif', 'sede', 'cae', 'lei'] as const).map((f) => (
+              <tr key={f}>
+                <td>{f === 'sede' ? 'Sede' : f.toUpperCase()}</td>
+                {value.map((e) => (
+                  <td key={e.nif}>
+                    {f === 'nif' ? <Nif value={e.nif} /> : (e.summary?.[f] ?? '—')}
                   </td>
                 ))}
               </tr>
-            )
-          })}
-        </tbody>
-      </table>
-      <p className="caption-note">
-        Cada linha tem a sua escala de valores absolutos. Seleciona o período para consultar as
-        fontes. Um total de zero pode incluir registos sem montante individual discriminado.
-      </p>
-    </div>
+            ))}
+            {(Object.keys(indicators) as (keyof Figures)[]).map((field) => {
+              const { label, group } = indicators[field]
+              const { available, period } = coverage(db, group)
+              const amounts = value.map((e) => comparisonMeasure(e, field, available))
+              const max = Math.max(
+                ...amounts.map(({ value: n }) => (typeof n === 'number' ? Math.abs(n) : 0)),
+                1,
+              )
+              return (
+                <tr key={field}>
+                  <td>
+                    {label}
+                    <small>
+                      <button
+                        className="source-origin"
+                        aria-label={'Ver fontes de ' + label + ' · ' + period}
+                        onClick={() => visit('data', field)}
+                      >
+                        {period}
+                        <ChevronRight size={12} />
+                      </button>
+                    </small>
+                  </td>
+                  {amounts.map(({ value: n, covered, missing }, i) => (
+                    <td key={value[i].nif} className="num">
+                      {typeof n !== 'number' ? (
+                        <span className="muted small">{n}</span>
+                      ) : (
+                        <>
+                          <span title={covered}>{money(n)}</span>
+                          <meter
+                            min={0}
+                            max={max}
+                            value={Math.abs(n)}
+                            aria-label={'Valor absoluto · ' + label}
+                          />
+                        </>
+                      )}
+                      {!!missing && <small>{covered}</small>}
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        <p className="caption-note">
+          Cada linha tem a sua escala de valores absolutos. Seleciona o período para consultar as
+          fontes. Os totais parciais somam apenas os registos com valor. A referência abre cada
+          grupo no relatório.
+        </p>
+      </div>
+    </>
   )
 }
 export function Comparison() {
@@ -522,7 +568,10 @@ export function Comparison() {
           cada entidade à seleção.
         </Notice>
       ) : (
-        <ComparisonGrid ids={selection.map((e) => e.nif)} />
+        <ComparisonGrid
+          key={selection.map((e) => e.nif).join()}
+          ids={selection.map((e) => e.nif)}
+        />
       )}
     </>
   )
