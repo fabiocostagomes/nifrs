@@ -1,3 +1,5 @@
+import { CompletionButton, CompletionControls, completionCaption } from './completion-controls'
+import { review } from './completion'
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
 import { count, date, money } from './model'
@@ -51,6 +53,14 @@ function SaveProjects({
       title="Exportar operações"
       total={result.count}
       close={close}
+      calendar={
+        filter.completion?.state === 'forecast'
+          ? {
+              count: result.count,
+              submit: () => window.nifrs.exportOperations(filter, result.count, 'ics'),
+            }
+          : undefined
+      }
       submit={() => window.nifrs.exportOperations(filter, result.count)}
     >
       <h2>
@@ -65,6 +75,7 @@ function SaveProjects({
           activityName(filter.activity),
           filter.program,
           filter.status,
+          filter.completion && completionCaption(filter.completion),
           filter.text,
         ]
           .filter(Boolean)
@@ -120,7 +131,7 @@ export function Operations({ initial }: { initial?: string }) {
         />
         <button className="control" disabled={!result?.count} onClick={() => save(true)}>
           <Download size={14} />
-          Exportar CSV
+          {filter.completion?.state === 'forecast' ? 'Exportar' : 'Exportar CSV'}
         </button>
       </PageTitle>
       {saving && result && (
@@ -131,7 +142,14 @@ export function Operations({ initial }: { initial?: string }) {
           label="Fonte das operações"
           options={names}
           value={filter.source}
-          change={(source) => set({ ...initialFilter(source), nif: filter.nif, text: filter.text })}
+          change={(source) =>
+            set({
+              ...initialFilter(source),
+              nif: filter.nif,
+              text: filter.text,
+              completion: filter.completion,
+            })
+          }
         />
         <input
           className="control"
@@ -151,6 +169,7 @@ export function Operations({ initial }: { initial?: string }) {
             change={(role) => edit({ role })}
           />
         )}
+        <CompletionButton value={filter.completion} change={(completion) => edit({ completion })} />
         <button className="link" onClick={() => set(initialFilter(filter.source))}>
           Repor
         </button>
@@ -202,6 +221,7 @@ export function Operations({ initial }: { initial?: string }) {
           </button>
         )}
       </div>
+      <CompletionControls value={filter.completion} change={(completion) => edit({ completion })} />
       {!result ? (
         <Notice error={error} />
       ) : result.count === 0 ? (
@@ -228,7 +248,7 @@ export function Operations({ initial }: { initial?: string }) {
                 <tr>
                   <th>Operação</th>
                   <th>{prr ? 'Investimento' : 'Programa'}</th>
-                  <th>{prr ? 'Início' : 'Estado'}</th>
+                  <th>{filter.completion ? 'Conclusão' : prr ? 'Início' : 'Estado'}</th>
                   <th className="num">
                     {prr && individual
                       ? 'Contratado'
@@ -258,7 +278,26 @@ export function Operations({ initial }: { initial?: string }) {
                           {r.call ?? (filter.source === 'earlier' ? fundingNames[r.source] : null)}
                         </small>
                       </td>
-                      <td>{prr ? date(r.origin) : r.status || '—'}</td>
+                      <td>
+                        {filter.completion ? (
+                          <>
+                            {date(r.closed ?? r.planned)}
+                            <small>
+                              {r.completion === 'review'
+                                ? review({ ...r, edition: r.edition ?? null })
+                                : r.closed
+                                  ? 'Efetiva'
+                                  : r.planned
+                                    ? 'Prevista'
+                                    : 'Sem data'}
+                            </small>
+                          </>
+                        ) : prr ? (
+                          date(r.origin)
+                        ) : (
+                          r.status || '—'
+                        )}
+                      </td>
                       <td className="num">{money(r.value)}</td>
                       <td className="num">
                         {money(filter.source === 'earlier' ? r.executed : r.paid)}

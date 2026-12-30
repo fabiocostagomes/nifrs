@@ -4,7 +4,8 @@ import { operationSearch } from './operation-search'
 import { readFunding, type BookRequest } from './book-reader'
 import type { ProjectsFilter } from './types'
 
-export type Request = BaseRequest | BookRequest | { operations: ProjectsFilter; output?: number }
+export type Request =
+  BaseRequest | BookRequest | { operations: ProjectsFilter; output?: number; calendar?: boolean }
 
 if (parentPort) {
   try {
@@ -14,7 +15,7 @@ if (parentPort) {
       'funding' in req
         ? readFunding(file, req, update)
         : 'operations' in req
-          ? operationSearch(file, req.operations, req.output, update)
+          ? operationSearch(file, req.operations, req.output, update, req.calendar)
           : procurement(file, req, update)
     parentPort.postMessage({ data })
   } catch (e) {

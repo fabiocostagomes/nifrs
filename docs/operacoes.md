@@ -32,6 +32,8 @@ Na [aplicação de computador](desktop.md#operações-de-financiamento), a lista
 
 No ecrã **Aprovações**, o número de operações de um aviso abre a mesma lista. O filtro inclui as grafias publicadas do código desse aviso. Ao partir de um beneficiário do PRR, o papel inicial é **Beneficiário Final**. Há operações sem beneficiário identificado, pelo que a soma das linhas dos beneficiários pode ficar aquém do total do aviso.
 
+A [agenda de conclusões](desktop.md#agenda-de-conclusões) permite selecionar um período por NIF ou carteira e separar datas efetivas de previsões. O calendário contém apenas as previsões sem data efetiva que passaram as verificações de datas.
+
 ## Como interpretar
 
 O campo `aprovado` na raiz pertence à operação. O mesmo campo dentro de `participacoes` diz respeito ao participante. Por exemplo, na edição de 15 de dezembro de 2026, a operação acima tem 793 550,37 € aprovados e sete entidades. A participação da NERLEI tem 159 821,04 € aprovados. Os valores podem ter mais de duas casas decimais na fonte. Arredonda apenas ao apresentar.

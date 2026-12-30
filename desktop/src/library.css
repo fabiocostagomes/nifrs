@@ -190,3 +190,9 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
+
+.book-funding .completion-dates {
+  margin-top: 12px;
+  padding-inline: 0;
+  border-top: var(--line);
+}

@@ -332,16 +332,29 @@ app.whenReady().then(() => {
       () => contractMembers(filter),
     ),
   )
-  handle('exportOperations', (operations, expected) =>
-    exportSelection('nifrs-operacoes', (output) => ({ operations, output }), expected),
-  )
-  handle('exportBookFunding', async (query, filter, view, expected) => {
-    const funding = await selectedBook(query)
+  handle('exportOperations', (operations, expected, format) => {
+    const calendar = format === 'ics'
     return exportSelection(
-      view === 'members' ? 'nifrs-financiamento-por-entidade' : 'nifrs-participacoes-da-carteira',
-      (output) => ({ funding, export: { filter, view }, output }),
+      calendar ? 'nifrs-conclusoes' : 'nifrs-operacoes',
+      (output) => ({ operations, output, calendar }),
+      expected,
+      undefined,
+      calendar ? 'ics' : 'csv',
+    )
+  })
+  handle('exportBookFunding', async (query, filter, view, expected, format) => {
+    const funding = await selectedBook(query)
+    const calendar = format === 'ics'
+    return exportSelection(
+      calendar
+        ? 'nifrs-conclusoes'
+        : view === 'members'
+          ? 'nifrs-financiamento-por-entidade'
+          : 'nifrs-participacoes-da-carteira',
+      (output) => ({ funding, export: { filter, view }, output, calendar }),
       expected,
       () => books.requireVersion(query.id, query.revision),
+      calendar ? 'ics' : 'csv',
     )
   })
   async function exportSelection(
@@ -349,13 +362,14 @@ app.whenReady().then(() => {
     request: (output: number) => Request,
     expected: number,
     validate?: () => void,
+    extension: 'csv' | 'ics' = 'csv',
   ) {
     if (exporting) throw new Error('Já está em curso uma exportação.')
     const current = db
     const action = new AbortController()
     exporting = action
     try {
-      const path = await destination(name, 'csv')
+      const path = await destination(name, extension)
       if (!path) return null
       const { db_path } = await current.status()
       return await atomicExport(

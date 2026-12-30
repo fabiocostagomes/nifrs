@@ -1,15 +1,10 @@
+import { civilDate } from './civil-date.ts'
 export const deadlineLabels = {
   initial: 'Prazo inicial',
   latest: 'Último prazo conhecido',
   changed: 'Só prazos alterados',
 }
 export type Deadline = keyof typeof deadlineLabels
-
-function civilDate(value: string | null) {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
-  const d = new Date(value + 'T00:00:00Z')
-  return Number.isFinite(d.getTime()) && d.toISOString().startsWith(value) ? d : null
-}
 
 export function estimateEnd(signed: string | null, days: number | null) {
   const start = civilDate(signed)

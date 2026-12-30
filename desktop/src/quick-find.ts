@@ -86,7 +86,10 @@ export async function quickFind(raw: string, api: SearchApi, index: Index): Prom
     if (row.missing.length) notes.push('O NIF não consta desta edição.')
     return { hits: row.parties.map((p) => entity(p.nif, p.name)), notes }
   }
-  if (publicText(q) !== q)
+  // Há códigos PRR com partes que passam o dígito de controlo de um NIF.
+  // Aceitar apenas a consulta exata da operação, sem pesquisar texto livre.
+  const protectedCode = publicText(q) !== q
+  if (protectedCode && !(possibleCode(q) && /^\d+\/C\d+[A-Za-z]?-i[\da-z.-]+\/\d{4}\..+/i.test(q)))
     return { hits: [], notes: ['Usa apenas identificadores de entidades coletivas.'] }
   let more = false
   const tasks: { label: string; read: () => Promise<Hit[]> }[] = []
@@ -116,7 +119,7 @@ export async function quickFind(raw: string, api: SearchApi, index: Index): Prom
         },
       })
     }
-    const names = !/^\d+$/.test(q)
+    const names = !protectedCode && !/^\d+$/.test(q)
     if (names)
       tasks.push({
         label: 'entidades',
@@ -133,7 +136,8 @@ export async function quickFind(raw: string, api: SearchApi, index: Index): Prom
           }))
         },
       })
-    tasks.push({ label: 'previsões', read: async () => forecastRows(index.plan, q) })
+    if (!protectedCode)
+      tasks.push({ label: 'previsões', read: async () => forecastRows(index.plan, q) })
     const approved = index.approved
     if (approved && names)
       tasks.push({ label: 'avisos', read: async () => approvedRows(await approved(), q) })

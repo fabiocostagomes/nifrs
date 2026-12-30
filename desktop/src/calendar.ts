@@ -1,3 +1,7 @@
+import { writeBlocks } from './write-blocks.ts'
+import { publicText } from './public-text.ts'
+import { phase, type CompletionDates } from './completion.ts'
+import { fundingNames } from './participations.ts'
 import { createHash } from 'node:crypto'
 import { date, names } from './model.ts'
 import { noticeKey, type NoticeRef, type SavedNotice } from './saved.ts'
@@ -43,43 +47,105 @@ function instant(ms: number) {
     .replace(/[-:]/g, '')
     .replace(/\.\d{3}Z$/, 'Z')
 }
-function calendar(events: Event[], now: number) {
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//nifrs//Avisos//PT',
-    'CALSCALE:GREGORIAN',
-  ]
-  const stamp = instant(now)
-  for (const e of events) {
-    const uid = createHash('sha256').update(e.identity).digest('hex') + '@nifrs.local'
+const begin =
+  ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//nifrs//Avisos//PT', 'CALSCALE:GREGORIAN'].join(
+    '\r\n',
+  ) + '\r\n'
+const end = 'END:VCALENDAR\r\n'
+function eventText(e: Event, stamp: string) {
+  const lines: string[] = []
+  const uid = createHash('sha256').update(e.identity).digest('hex') + '@nifrs.local'
+  lines.push(
+    'BEGIN:VEVENT',
+    'UID:' + uid,
+    'DTSTAMP:' + stamp,
+    'CLASS:PRIVATE',
+    'TRANSP:TRANSPARENT',
+  )
+  if ('day' in e.when) {
+    const day = e.when.day
+    const next = new Date(day + 'T00:00:00Z')
+    next.setUTCDate(next.getUTCDate() + 1)
     lines.push(
-      'BEGIN:VEVENT',
-      'UID:' + uid,
-      'DTSTAMP:' + stamp,
-      'CLASS:PRIVATE',
-      'TRANSP:TRANSPARENT',
+      'DTSTART;VALUE=DATE:' + day.replaceAll('-', ''),
+      'DTEND;VALUE=DATE:' + next.toISOString().slice(0, 10).replaceAll('-', ''),
+      'STATUS:TENTATIVE',
     )
-    if ('day' in e.when) {
-      const day = e.when.day
-      const next = new Date(day + 'T00:00:00Z')
-      next.setUTCDate(next.getUTCDate() + 1)
-      lines.push(
-        'DTSTART;VALUE=DATE:' + day.replaceAll('-', ''),
-        'DTEND;VALUE=DATE:' + next.toISOString().slice(0, 10).replaceAll('-', ''),
-        'STATUS:TENTATIVE',
-      )
-    } else {
-      lines.push('DTSTART:' + instant(e.when.at), 'DURATION:PT15M')
-    }
-    lines.push(
-      'SUMMARY:' + escapeText(e.title),
-      'DESCRIPTION:' + escapeText(e.description),
-      'END:VEVENT',
-    )
+  } else {
+    lines.push('DTSTART:' + instant(e.when.at), 'DURATION:PT15M')
   }
-  lines.push('END:VCALENDAR')
-  return { text: lines.map(fold).join('\r\n') + '\r\n', count: events.length }
+  lines.push(
+    'SUMMARY:' + escapeText(e.title),
+    'DESCRIPTION:' + escapeText(e.description),
+    'END:VEVENT',
+  )
+  return lines.map(fold).join('\r\n') + '\r\n'
+}
+function calendar(events: Event[], now: number) {
+  const stamp = instant(now)
+  return {
+    text: begin + events.map((e) => eventText(e, stamp)).join('') + end,
+    count: events.length,
+  }
+}
+
+type Project = CompletionDates & { code: string; source: keyof typeof fundingNames }
+type PublicCode = Pick<Project, 'code' | 'source'>
+function projectId(p: PublicCode) {
+  return JSON.stringify(['conclusão', p.source, p.code])
+}
+export function calendarReference(p: PublicCode) {
+  // Alguns códigos compostos contêm sequências que parecem um NIF.
+  // Nesses casos usar uma referência abreviada, sem divulgar os dígitos.
+  return publicText(p.code) === p.code &&
+    !/(?:^|\D)\d{9}(?!\d)/.test(p.code) &&
+    /^[\p{L}\p{N}_.+ /-]+$/u.test(p.code)
+    ? p.code
+    : 'Ref. ' +
+        createHash('sha256')
+          .update(projectId(p))
+          .digest('hex')
+          .slice(0, 12)
+          .match(/.{4}/g)!
+          .join('·')
+}
+// O leitor fornece uma linha por operação, sem repetir eventos nos
+// projetos em conjunto. O identificador mantém-se se a data mudar.
+export function projectCalendar(
+  fd: number,
+  projects: Iterable<Project>,
+  progress?: (count: number) => void,
+  now = Date.now(),
+) {
+  const stamp = instant(now)
+  return writeBlocks(
+    fd,
+    begin,
+    projects,
+    (p) => {
+      if (!p.planned || p.planned === '9999-12-31' || phase(p) !== 'forecast')
+        throw new Error('A seleção inclui uma operação sem previsão válida. Volta a consultar.')
+      const identity = projectId(p)
+      const label = fundingNames[p.source]
+      if (!label || typeof p.code !== 'string' || !p.code || p.code.length > 160)
+        throw new Error('Identificação de operação inválida.')
+      const ref = calendarReference(p)
+      return eventText(
+        {
+          identity,
+          title: 'Conclusão prevista · ' + label + ' · ' + ref,
+          description: [
+            p.edition ? 'Operações de ' + date(p.edition) + '.' : 'Edição sem data.',
+            'Previsão sem conclusão efetiva registada. Confirma a data na fonte.',
+          ].join('\n'),
+          when: { day: p.planned },
+        },
+        stamp,
+      )
+    },
+    end,
+    progress,
+  )
 }
 
 // Apenas marcos do plano. As datas civis não mudam com o fuso horário e

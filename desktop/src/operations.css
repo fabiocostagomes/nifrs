@@ -141,3 +141,19 @@ article .funding-links {
   padding-top: 16px;
   margin-top: 20px;
 }
+
+.completion-dates {
+  padding-block: 9px;
+  font-size: 12px;
+}
+.completion-dates select {
+  max-width: 100%;
+  font-size: 12px;
+}
+.completion-dates .small {
+  display: block;
+  flex-basis: 100%;
+}
+.completion-dates .link {
+  white-space: nowrap;
+}

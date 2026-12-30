@@ -1,3 +1,4 @@
+import type { CompletionFilter, CompletionState } from './completion'
 import type { NoticeEdit, NoticeRef, SavedNotice } from './saved'
 import type { Book, BookEdit, OpenBook } from './books'
 import type { BookQuery, FundingFilter, BookFunding, FundingView } from './book-funding'
@@ -115,6 +116,7 @@ export type Entity = {
 }
 export type ProjectSource = 'pt2030' | 'prr' | 'earlier'
 export type ProjectsFilter = {
+  completion?: CompletionFilter
   source: ProjectSource
   nif: string
   role: string
@@ -126,6 +128,8 @@ export type ProjectsFilter = {
   page: number
 }
 export type ProjectRow = {
+  completion?: CompletionState
+  edition?: string | null
   code: string
   title: string | null
   source: Operation['fonte']
@@ -639,7 +643,7 @@ export type Bridge = Omit<
   baseRecord(key: BaseKey): Promise<BaseRecord>
   saveParticipations(code: string, filter: string, expected: number): Promise<boolean>
   operations(filter: ProjectsFilter): Promise<ProjectResults>
-  exportOperations(filter: ProjectsFilter, expected: number): Promise<number | null>
+  exportOperations(filter: ProjectsFilter, expected: number, format?: 'ics'): Promise<number | null>
   exportContracts(filter: ContractFilter, expected: number): Promise<number | null>
   cancelExport(): Promise<void>
   onExportProgress(listener: (completed: number) => void): () => void
@@ -655,6 +659,7 @@ export type Bridge = Omit<
     filter: FundingFilter,
     view: FundingView,
     expected: number,
+    format?: 'ics',
   ): Promise<number | null>
   saveBook(edit: BookEdit): Promise<Book>
   removeBook(id: string, revision: string): Promise<boolean>

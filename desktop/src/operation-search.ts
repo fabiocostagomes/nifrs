@@ -1,3 +1,6 @@
+import { calendarReference, projectCalendar } from './calendar.ts'
+import { completionQuery } from './completion-query.ts'
+import { completions, review } from './completion.ts'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { asNif } from './identifiers.ts'
 import { csvCell } from './csv.ts'
@@ -100,6 +103,8 @@ function csv(
     value + ' (EUR)',
     'Executado (EUR)',
     'Pago (EUR)',
+    ...(f.completion?.state === 'forecast' ? ['Referência no calendário'] : []),
+    ...(f.completion ? ['Conclusão', 'Observação', 'Edição das operações'] : []),
   ]
   const number = (n: number | null) => (n === null ? '' : String(n).replace('.', ','))
   return streamCsv(
@@ -124,6 +129,14 @@ function csv(
       number(r.value),
       number(r.executed),
       number(r.paid),
+      ...(f.completion?.state === 'forecast' ? [csvCell(calendarReference(r))] : []),
+      ...(f.completion
+        ? [
+            completions[f.completion.state],
+            review({ ...r, edition: r.edition ?? null }),
+            r.edition ?? null,
+          ].map(csvCell)
+        : []),
     ],
     progress,
   )
@@ -136,6 +149,7 @@ export function operationSearch(
   f: ProjectsFilter,
   output?: number,
   progress?: (count: number) => void,
+  calendar = false,
 ): ProjectResults | number {
   const nif = validate(f)
   const db = new DatabaseSync(file, { readOnly: true, allowExtension: false })
@@ -274,20 +288,27 @@ export function operationSearch(
         if (byCall) params.push(query)
       }
     }
-    const from =
-      'FROM ' + main + ' o' + join + (where.length ? ' WHERE ' + where.join(' AND ') : '')
     const source = previous
       ? "CASE WHEN o.programa_fonte='MAR2020' THEN 'mar2020' ELSE 'pt2020' END"
       : prr
         ? "'prr'"
         : "'pt2030'"
+    const origin = field(prr ? 'dt_inicio' : 'data_inicio')
+    const planned = field(prr ? 'dt_prevista_conclusao' : 'data_conclusao_prevista')
+    const closed = field(prr ? 'dt_efetiva_conclusao' : 'data_conclusao_efetiva')
+    const period =
+      f.completion === undefined
+        ? null
+        : completionQuery(db, f.completion, { origin, planned, closed, source }, where, params)
+    const from =
+      'FROM ' + main + ' o' + join + (where.length ? ' WHERE ' + where.join(' AND ') : '')
     const sql = `SELECT ${op} AS code,${field(name)} AS title,${source} AS source,
         ${field('aviso_codigo')} AS call,${field(program)} AS program,${field('estado')} AS status,
-        ${field(prr ? 'dt_inicio' : 'data_inicio')} AS origin,
-        ${field(prr ? 'dt_prevista_conclusao' : 'data_conclusao_prevista')} AS planned,
-        ${field(prr ? 'dt_efetiva_conclusao' : 'data_conclusao_efetiva')} AS closed,
+        ${origin} AS origin,
+        ${planned} AS planned,
+        ${closed} AS closed,
         ${value} AS value,${executed} AS executed,${paid} AS paid
-        ${from} ORDER BY value DESC,code`
+        ${from} ORDER BY ${period?.sort ?? ''} value DESC,code`
     const canShow = db.prepare('SELECT ' + recognised('?') + ' AS ok')
     function* records(all: boolean): Generator<ProjectRow> {
       const cursor = all
@@ -307,11 +328,35 @@ export function operationSearch(
           origin: clean(row.origin),
           planned: clean(row.planned),
           closed: clean(row.closed),
+          ...(period
+            ? { completion: f.completion!.state, edition: period.edition(row.source) }
+            : {}),
           value: amount(row.value),
           executed: amount(row.executed),
           paid: amount(row.paid),
         }
       }
+    }
+    if (output !== undefined && calendar) {
+      if (f.completion?.state !== 'forecast')
+        throw new Error('Seleciona apenas previsões de conclusão.')
+      // Para o calendário bastam os códigos, as datas e a edição. Evitar
+      // carregar descrições e pesquisar beneficiários linha a linha.
+      const schedule = db.prepare(`SELECT ${op} AS code,${source} AS source,
+        ${origin} AS origin,${planned} AS planned,${closed} AS closed
+        ${from} ORDER BY planned ASC,code`)
+      function* milestones() {
+        for (const row of schedule.iterate(...params))
+          yield {
+            code: String(row.code),
+            source: row.source as ProjectRow['source'],
+            origin: clean(row.origin),
+            planned: clean(row.planned),
+            closed: clean(row.closed),
+            edition: period!.edition(row.source),
+          }
+      }
+      return projectCalendar(output, milestones(), progress)
     }
     if (output !== undefined) return csv(output, records(true), nif, role, f, progress)
     const totals = db

@@ -1,3 +1,5 @@
+import { belongs, completionDay, completionRange, hasDate } from './completion.ts'
+import type { CompletionDates, CompletionFilter } from './completion'
 import { asNif } from './identifiers.ts'
 import { matches } from './model.ts'
 import type { Party } from './portfolio'
@@ -11,9 +13,10 @@ export const bookFunds = {
 }
 export type BookFund = keyof typeof bookFunds
 export type BookQuery = { id: string; revision: string; fund: BookFund }
-export type FundingFilter = { text: string; shared: boolean }
+export type FundingFilter = { text: string; shared: boolean; completion?: CompletionFilter }
 export type FundingView = 'members' | 'projects'
 export type FundingRow = {
+  dates: CompletionDates
   code: string
   nif: string
   value: number | null
@@ -31,6 +34,7 @@ type Totals = {
 export type FundedMember = Party & Totals & { shared: number }
 export type SharedProject = Totals & { code: string; holders: FundingRow[] }
 export type FundingReport = {
+  completion?: CompletionFilter
   members: FundedMember[]
   projects: SharedProject[]
   participating: number
@@ -86,6 +90,8 @@ export function fundingReport(
     typeof filter.shared !== 'boolean'
   )
     throw new Error('Filtro de financiamento inválido.')
+  const completion = filter.completion
+  const range = completion !== undefined ? completionRange(completion) : null
   const query = asNif(filter.text) ?? filter.text
   const members = new Map<string, FundedMember>()
   for (const p of parties) {
@@ -94,6 +100,7 @@ export function fundingReport(
   const projects = new Map<string, SharedProject>()
   for (const line of lines) {
     if (!members.has(line.nif)) continue
+    if (completion && range && !belongs(line.dates, completion, range)) continue
     let project = projects.get(line.code)
     if (!project) {
       project = { code: line.code, holders: [], ...zero() }
@@ -119,11 +126,17 @@ export function fundingReport(
   }
   const all = [...members.values()]
   const participating = all.filter((p) => p.entries > 0)
+  const dated = completion && hasDate(completion.state)
+  const day = (p: SharedProject) => completionDay(p.holders[0].dates) ?? ''
   return {
-    members: (filter.shared ? participating : all).sort(
+    completion,
+    members: (filter.shared || completion ? participating : all).sort(
       (a, b) => byValue(a, b) || a.nif.localeCompare(b.nif),
     ),
-    projects: selected.sort((a, b) => byValue(a, b) || a.code.localeCompare(b.code)),
+    projects: selected.sort(
+      (a, b) =>
+        (dated ? day(a).localeCompare(day(b)) : 0) || byValue(a, b) || a.code.localeCompare(b.code),
+    ),
     visible: members.size,
     participating: participating.length,
     common,

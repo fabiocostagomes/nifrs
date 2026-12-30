@@ -1,3 +1,4 @@
+import { review } from './completion'
 import { useState } from 'react'
 import { ArrowUpRight, Download, ChevronRight } from 'lucide-react'
 import { count, date, money } from './model'
@@ -140,6 +141,12 @@ export function OperationDetail({ code, origin }: { code: string; origin?: strin
     ['Nota da candidatura', v.nota !== null && count(v.nota)],
   ].filter(([, val]) => val)
   const personal = !v.beneficiario_identificado
+  const issue = review({
+    origin: v.inicio,
+    planned: v.conclusao_prevista,
+    closed: v.conclusao,
+    edition: v.edicao?.slice(0, 10) ?? null,
+  })
   return (
     <section className="operation-detail">
       <p className="eyebrow">
@@ -188,6 +195,7 @@ export function OperationDetail({ code, origin }: { code: string; origin?: strin
           </div>
         )}
       </div>
+      {issue && <p className="caution">{issue} Confirma as datas na fonte.</p>}
       {extra.length > 0 && (
         <details className="breakdown">
           <summary>

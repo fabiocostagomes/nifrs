@@ -1,3 +1,4 @@
+import { dateSpan } from './civil-date.ts'
 import { publicText, matcher } from './public-text.ts'
 import type { ContractBook, BookContracts } from './book-contracts'
 import { bookContracts, contractIds } from './book-contract-reader.ts'
@@ -30,23 +31,6 @@ function categories(raw: unknown, extra: string[]) {
   // usado no filtro contém os códigos de todas as categorias do contrato.
   for (const code of extra) if (/^\d{8}-\d$/.test(code) && !labels.has(code)) labels.set(code, code)
   return [...labels.values()].join(' ; ') || null
-}
-
-function validateDate(value: string) {
-  if (value === '') return
-  if (
-    typeof value !== 'string' ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-    !Number.isFinite(Date.parse(value)) ||
-    new Date(value).toISOString().slice(0, 10) !== value
-  )
-    throw new Error('Data inválida.')
-}
-function dateSpan(f: ContractFilter) {
-  validateDate(f.from)
-  validateDate(f.to)
-  if (f.from && f.to && f.from > f.to) throw new Error('A data final é anterior à inicial.')
-  return [f.from || '0001-01-01', f.to || '9999-12-31']
 }
 
 // Ler os contratos antes das partes. Um contrato com vários fornecedores só conta uma vez.

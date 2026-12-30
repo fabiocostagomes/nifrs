@@ -4,6 +4,7 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+- [Agenda de conclusões](docs/desktop.md#agenda-de-conclusões) em Operações e Carteiras. Separa datas previstas, efetivas, ausentes e a confirmar. Permite exportar um calendário por projeto, com referência no CSV e sem informação dos participantes.
 - [Pesquisa rápida](docs/desktop.md#pesquisa-rápida) no desktop com **Ctrl+Shift+K**. Abre fichas por NIF, nome, aviso, operação ou ID do BASE, sinaliza nomes repetidos e mantém os filtros da página de origem.
 - [Fim estimado dos contratos](docs/desktop.md#rever-o-fim-estimado-dos-contratos) pelo prazo inicial ou pelo último prazo publicado. O detalhe sinaliza ambiguidades e os totais e o CSV aplicam o mesmo critério de duração.
 - [Contratação por carteira](docs/desktop.md#contratação-da-carteira) no desktop, com compras, fornecimentos, contratos partilhados e relações entre membros. O total conta cada contrato uma vez e abre a mesma seleção no Portal BASE local.

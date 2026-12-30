@@ -206,3 +206,49 @@ test('O filtro por atividade usa o projeto, ignora intermediários e inclui cada
     assert.throws(() => query({ ...g, activity }), /inválido/)
   assert.throws(() => query({ activity: '01' }), /inválido/)
 })
+
+test('Conclusões distinguem a última data da fonte, a previsão, os dados em falta e as incoerências', async (t) => {
+  const { query, output } = setup(
+    t,
+    pt2030 +
+      `
+   CREATE TABLE fontes_sync(fonte TEXT,last_modified TEXT);
+   INSERT INTO fontes_sync VALUES ('pt2030_operacoes','2026-03-31T12:00:00Z');
+   ALTER TABLE pt2030_operacoes ADD COLUMN data_inicio TEXT;
+   ALTER TABLE pt2030_operacoes ADD COLUMN data_conclusao_prevista TEXT;
+   ALTER TABLE pt2030_operacoes ADD COLUMN data_conclusao_efetiva TEXT;
+   UPDATE pt2030_operacoes SET data_inicio='2024-01-01',data_conclusao_prevista='2026-12-31';
+   UPDATE pt2030_operacoes SET data_conclusao_efetiva='2026-03-31' where codigo_operacao='OP-1';
+   UPDATE pt2030_operacoes SET data_conclusao_prevista='2026-01-01' where codigo_operacao='OP-2';
+   UPDATE pt2030_operacoes SET data_conclusao_efetiva='2026-04-01' where codigo_operacao='OP-4';
+   INSERT INTO pt2030_operacoes(codigo_operacao,data_inicio,data_conclusao_prevista,data_conclusao_efetiva) VALUES
+     ('OP-5',NULL,NULL,NULL),('OP-6','2025-03-01','2025-02-28',NULL),
+     ('OP-7','2024-03-01','2025-01-02','2024-02-29'),('OP-8',NULL,'2026-02-29',NULL),
+     ('OP-9',NULL,NULL,'2024-02-29'),('OP-10','2024-05-01',NULL,'2026-02-31');`,
+  )
+  const period = (state, from = '', to = '') => ({ completion: { state, from, to } })
+  const ids = (f) => query(f).rows.map((r) => r.code)
+  assert.deepEqual(ids(period('forecast')), ['OP-2', 'OP-3'])
+  assert.deepEqual(ids({ ...period('forecast'), nif: a }), ['OP-2'])
+  assert.deepEqual(ids(period('forecast', '2026-12-31', '2026-12-31')), ['OP-3'])
+  assert.deepEqual(ids(period('registered')), ['OP-9', 'OP-1'])
+  assert.deepEqual(ids(period('missing')), ['OP-5'])
+  assert.deepEqual(ids(period('review')).sort(), ['OP-10', 'OP-4', 'OP-6', 'OP-7', 'OP-8'])
+  const visible = query({ ...period('registered'), nif: a })
+  assert.equal(visible.total, 100)
+  assert.equal(visible.rows[0].edition, '2026-03-31')
+  assert.throws(() => query(period('bad')), /Critério de conclusão/)
+  assert.throws(() => query(period('forecast', '2026-02-29')), /Data inválida/)
+  assert.throws(() => query(period('missing', '2026-03-31')), /intervalo/)
+  assert.throws(() => query(period('registered', '2026-12-31', '2026-01-01')), /anterior/)
+  assert.equal(await atomicExport(output, async (fd) => query(period('review'), fd.fd)), 5)
+  const csv = readFileSync(output, 'utf8')
+  assert.ok(csv.includes('A conclusão efetiva é posterior à edição da fonte.'))
+  assert.ok(csv.includes('A previsão de conclusão antecede o início registado.'))
+  assert.ok(!csv.includes('Projeto reservado'))
+})
+test('Edições sem datas continuam pesquisáveis e têm cobertura explícita', (t) => {
+  const { query } = setup(t, pt2030)
+  assert.equal(query({ completion: { state: 'missing', from: '', to: '' } }).count, 4)
+  assert.equal(query({ completion: { state: 'forecast', from: '', to: '' } }).count, 0)
+})

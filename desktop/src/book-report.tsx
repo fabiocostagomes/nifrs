@@ -1,3 +1,6 @@
+import { CompletionButton, CompletionControls, completionCaption } from './completion-controls'
+import { completionDay, review } from './completion'
+import type { CompletionFilter } from './completion'
 import { useState, useMemo, useRef } from 'react'
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
 import { Choice, EntityLink, Notice, OperationLink, Toggle, useQuery } from './shared'
@@ -15,15 +18,20 @@ export function BookReport({ value, text, change }: Props) {
   const [view, setView] = useState<FundingView>('members')
   const [shared, only] = useState(false)
   const [saving, save] = useState(false)
+  const [completion, setCompletion] = useState<CompletionFilter>()
   const { book, list } = value
   const query = { id: book.id, revision: book.revision, fund }
   const { value: data, error } = useQuery(JSON.stringify(query), () =>
     window.nifrs.bookFunding(query),
   )
-  const report = useMemo(
-    () => data && fundingReport(list.parties, data.lines, { text, shared }),
-    [data, list, text, shared],
-  )
+  const { report, problem } = useMemo(() => {
+    if (!data) return {}
+    try {
+      return { report: fundingReport(list.parties, data.lines, { text, shared, completion }) }
+    } catch (e) {
+      return { problem: e instanceof Error ? e.message : 'Não foi possível aplicar estes filtros.' }
+    }
+  }, [data, list, text, shared, completion])
   const labels = fundLabels(fund)
   const byProject = view === 'projects'
   const total = report && (byProject ? report.totals.entries : report.members.length)
@@ -60,13 +68,23 @@ export function BookReport({ value, text, change }: Props) {
             />
           )}
         </div>
-        <button className="control" disabled={!total} onClick={() => save(true)}>
-          <Download size={14} />
-          Exportar CSV
-        </button>
+        <div className="row">
+          <CompletionButton
+            value={completion}
+            change={(f) => {
+              setCompletion(f)
+              if (f) setView('projects')
+            }}
+          />
+          <button className="control" disabled={!total} onClick={() => save(true)}>
+            <Download size={14} />
+            {completion?.state === 'forecast' ? 'Exportar' : 'Exportar CSV'}
+          </button>
+        </div>
       </div>
+      <CompletionControls value={completion} change={setCompletion} />
       {!data || !report ? (
-        <Notice error={error} />
+        <Notice error={problem ?? error} />
       ) : (
         <>
           <div className="row funding-tools">
@@ -108,6 +126,8 @@ export function BookReport({ value, text, change }: Props) {
           </div>
           {report.visible === 0 ? (
             <Notice>Sem entidades identificadas para esta pesquisa.</Notice>
+          ) : completion && !report.participating && !shared ? (
+            <Notice>Sem projetos para este critério de conclusão.</Notice>
           ) : shared && !report.common ? (
             <Notice>
               Não há projetos em comum entre as entidades visíveis.
@@ -140,7 +160,7 @@ export function BookReport({ value, text, change }: Props) {
                     ' participações.'}
               </p>
               <FundingTable
-                key={JSON.stringify([fund, text, shared, view])}
+                key={JSON.stringify([fund, text, shared, view, completion])}
                 report={report}
                 fund={fund}
                 view={view}
@@ -153,11 +173,33 @@ export function BookReport({ value, text, change }: Props) {
               title="Exportar financiamento"
               total={total}
               close={() => save(false)}
-              submit={() => window.nifrs.exportBookFunding(query, { text, shared }, view, total)}
+              calendar={
+                completion?.state === 'forecast'
+                  ? {
+                      count: report.projects.length,
+                      submit: () =>
+                        window.nifrs.exportBookFunding(
+                          query,
+                          { text, shared, completion },
+                          view,
+                          report.projects.length,
+                          'ics',
+                        ),
+                    }
+                  : undefined
+              }
+              submit={() =>
+                window.nifrs.exportBookFunding(query, { text, shared, completion }, view, total)
+              }
             >
               <h2>
                 {bookFunds[fund]} · {count(total)} {total === 1 ? 'linha' : 'linhas'}
               </h2>
+              {completion && (
+                <p className="caption-note">
+                  {completionCaption(completion)} · Apenas entidades com projetos na seleção.
+                </p>
+              )}
               <p>
                 {shared
                   ? 'Só os projetos partilhados por duas ou mais entidades visíveis.'
@@ -224,6 +266,7 @@ function FundingTable({
         <thead>
           <tr>
             <th>{project ? 'Projeto e participantes' : 'Entidade'}</th>
+            {project && report.completion && <th>Conclusão</th>}
             <th className="num">{project ? 'Entidades' : 'Projetos'}</th>
             {!project && <th className="num">Em comum</th>}
             <th className="num">{labels.value}</th>
@@ -255,6 +298,14 @@ function FundingTable({
                       </details>
                     )}
                   </td>
+                  {report.completion && (
+                    <td>
+                      {date(completionDay(p.holders[0].dates))}
+                      {report.completion.state === 'review' && (
+                        <small>{review(p.holders[0].dates)}</small>
+                      )}
+                    </td>
+                  )}
                   <td className="num">{count(p.entries)}</td>
                   <td className="num">{money(p.value)}</td>
                   <td className="num">{money(p.progress)}</td>

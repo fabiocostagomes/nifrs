@@ -66,6 +66,29 @@ Em **Carteiras**, abre uma lista e escolhe **Financiamento**. Se indicares um no
 4. A tabela mostra 100 linhas por página. A contagem e o total abrangem toda a seleção. Quando há montantes em falta, a aplicação diz quantas operações têm valor. **Exportar CSV** inclui a seleção completa e identifica o âmbito dos montantes na segunda coluna. Nas consultas por entidade inclui o NIF. Podes cancelar sem perder o ficheiro que já existia no destino.
 5. No aviso, expande **Distribuição, execução e atividades**. Seleciona o número ao lado de uma divisão da CAE ou de **Sem atividade identificada** para ver os projetos correspondentes. O filtro aplica-se ao projeto. No PRR considera as atividades de todos os beneficiários finais, mesmo que indiques um único NIF para consultar a sua participação.
 
+### Agenda de conclusões
+
+Em **Operações**, escolhe uma fonte e usa **Conclusões**. Podes indicar um NIF, limitar a pesquisa a um aviso ou programa e combinar a data com os outros filtros. A agenda também está em **Carteiras → Financiamento**. Aí começa por agrupar os projetos em comum para apresentar uma única data por operação.
+
+| Critério | O que a edição permite consultar |
+| --- | --- |
+| **Só data prevista** | A previsão tem uma data válida e a fonte não indica a conclusão efetiva. Uma previsão passada continua visível se não limitares o intervalo. |
+| **Com data efetiva** | A fonte indica uma data de conclusão. A previsão original continua disponível na ficha. |
+| **Datas a confirmar** | Há uma data inválida, a conclusão antecede o início registado ou a data efetiva é posterior à edição das operações. Abre o projeto para ler o motivo. |
+| **Sem data de conclusão** | Não há data prevista nem efetiva no registo. Também abrange edições antigas sem essas colunas. |
+
+Os limites são inclusivos. **Próximos 90 dias** começa hoje e inclui os 89 dias seguintes. **Limpar datas** mantém o critério. Os projetos com data válida aparecem por ordem cronológica. Em **Por entidade**, a carteira apresenta os membros com projetos na seleção e agrega as suas próprias participações. Os valores pertencem aos projetos selecionados e não representam pagamentos previstos nesse período.
+
+Exemplo com a edição de dezembro de 2026. Em **Operações → Portugal 2030**, indica `502286296` e escolhe **Conclusões → Só data prevista**. De 30 de dezembro de 2026 até 31 de janeiro de 2027, encontras `PESSOAS-FSE+-01226400`. Com os mesmos critérios em **Carteiras → Financiamento**, podes rever os prazos de vários clientes. Para testar o aviso de inconsistência, procura `#COMPETE2030-FEDER-00009900` sem NIF em **Datas a confirmar**.
+
+Com **Só data prevista**, usa **Exportar** e escolhe o formato.
+
+- **Guardar CSV** inclui a seleção completa. Na carteira, **Por projeto** mantém uma linha por participação e **Por entidade** resume os projetos de cada NIF. As linhas de operação incluem as datas disponíveis e a referência usada no calendário.
+- **Guardar calendário** cria um ficheiro `.ics` com um evento provisório de dia inteiro por projeto. Mesmo que seleciones uma carteira com vários participantes, o projeto aparece uma vez. Não há alarmes, tempo ocupado ou sincronização automática. Limita o intervalo antes de exportar se quiseres apenas datas futuras.
+- O calendário inclui a fonte, a referência e as datas, sem nomes de entidades, NIFs, montantes, notas ou nome da carteira. Se o código puder confundir-se com um identificador pessoal, o evento usa uma referência abreviada. Procura essa referência no CSV por projeto. Conserva o CSV num local privado.
+
+Uma previsão ultrapassada não prova atraso nem incumprimento. Confirma o calendário com a entidade e a fonte da operação. A verificação face à edição exige uma data da fonte. Se faltar, a agenda só pode conferir as datas disponíveis na operação.
+
 ### Ficha de operação
 
 Procura `502286296` em **Entidades**. Em **Fundos**, seleciona `COMPETE2030-FEDER-03125600` na secção Portugal 2030. Compara o total aprovado com a linha destacada da entidade. Os campos de datas e condições distinguem início previsto, início efetivo, conclusão e financiamento. Podes abrir o aviso original ou a ficha de outro participante e regressar com **Voltar**.
@@ -207,6 +230,8 @@ Em `desktop/`, executa as provas de integração com o pacote compilado. A prime
 ```bash
 NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite npm run test:package -- ./abrir
 ```
+
+As provas de integração verificam ainda a pesquisa rápida, os cálculos de participações, o calendário por projeto e a manutenção dos filtros ao regressar de uma ficha.
 
 A segunda prova também verifica o carregamento da fonte e a mudança de cores. Em Linux, simula a troca e a ausência temporária da paleta do Omarchy numa pasta pessoal isolada.
 

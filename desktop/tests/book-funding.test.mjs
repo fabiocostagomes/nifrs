@@ -145,3 +145,50 @@ test('Fontes incompletas e argumentos inválidos são distintos de uma pesquisa 
   assert.throws(() => report('pt2030', { text: '', shared: 0 }), /inválido/)
   assert.equal(report('pt2030', { text: 'Entidade sem projetos', shared: false }).participating, 0)
 })
+
+test('A agenda da carteira usa a data da operação uma vez e guarda o critério e as participações no CSV', async (t) => {
+  const { report, csv } = database(
+    t,
+    setup +
+      `
+    ALTER TABLE pt2030_operacoes ADD COLUMN data_inicio TEXT;
+    ALTER TABLE pt2030_operacoes ADD COLUMN data_conclusao_prevista TEXT;
+    ALTER TABLE pt2030_operacoes ADD COLUMN data_conclusao_efetiva TEXT;
+    UPDATE pt2030_operacoes SET data_inicio='2025-01-01',data_conclusao_prevista='2026-12-31';
+    UPDATE pt2030_operacoes SET data_conclusao_efetiva='2026-10-12' WHERE codigo_operacao='SEM-VALOR';
+    UPDATE pt2030_operacoes SET data_conclusao_prevista='2026-09-01' WHERE codigo_operacao='ISOLADA';`,
+  )
+  const since = { ...all, completion: { state: 'forecast', from: '2026-12-31', to: '2026-12-31' } }
+  const result = report('pt2030', since)
+  assert.deepEqual(
+    result.projects.map((r) => r.code),
+    ['CONJUNTA'],
+  )
+  assert.deepEqual(
+    [result.members.length, result.common, result.totals.value, result.totals.entries],
+    [2, 1, 500.12345, 2],
+  )
+  assert.deepEqual(
+    report('pt2030', { ...all, completion: { state: 'forecast', from: '', to: '' } }).projects.map(
+      (r) => r.code,
+    ),
+    ['ISOLADA', 'CONJUNTA'],
+  )
+  const projects = await csv('pt2030', since, 'projects')
+  assert.ok(projects.includes('Referência no calendário'))
+  assert.equal(projects.match(/CONJUNTA/g).length, 4)
+  assert.equal(projects.match(/2026-12-31/g).length, 6)
+  assert.ok(!projects.includes('ISOLADA'))
+  assert.match(await csv('pt2030', since, 'members'), /Só data prevista/)
+  const check = { ...all, completion: { state: 'review', from: '', to: '' } }
+  assert.deepEqual(
+    report('pt2030', check).projects.map((r) => r.code),
+    ['SEM-VALOR'],
+  )
+  assert.ok((await csv('pt2030', check, 'projects')).includes('posterior à edição'))
+  assert.throws(
+    () =>
+      report('pt2030', { ...all, completion: { state: 'registered', from: '2025-02-29', to: '' } }),
+    /Data inválida/,
+  )
+})

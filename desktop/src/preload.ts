@@ -18,8 +18,8 @@ const api: Bridge = {
   openBook: (id) => ipcRenderer.invoke('openBook', id),
   bookFunding: (query) => ipcRenderer.invoke('bookFunding', query),
   bookContracts: (book) => ipcRenderer.invoke('bookContracts', book),
-  exportBookFunding: (query, filter, view, expected) =>
-    ipcRenderer.invoke('exportBookFunding', query, filter, view, expected),
+  exportBookFunding: (query, filter, view, expected, format) =>
+    ipcRenderer.invoke('exportBookFunding', query, filter, view, expected, format),
   saveBook: (edit) => ipcRenderer.invoke('saveBook', edit),
   removeBook: (id, revision) => ipcRenderer.invoke('removeBook', id, revision),
   noticeNote: (ref, revision) => ipcRenderer.invoke('noticeNote', ref, revision),
@@ -46,7 +46,8 @@ const api: Bridge = {
   months: (year) => ipcRenderer.invoke('months', year),
   baseRecord: (record) => ipcRenderer.invoke('baseRecord', record),
   operations: (filter) => ipcRenderer.invoke('operations', filter),
-  exportOperations: (filter, expected) => ipcRenderer.invoke('exportOperations', filter, expected),
+  exportOperations: (filter, expected, format) =>
+    ipcRenderer.invoke('exportOperations', filter, expected, format),
   exportContracts: (filter, expected) => ipcRenderer.invoke('exportContracts', filter, expected),
   cancelExport: () => ipcRenderer.invoke('cancelExport'),
   onExportProgress: (listener) => {

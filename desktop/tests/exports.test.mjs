@@ -3,8 +3,13 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { writeExport } from '../src/export-file.ts'
-import { planCalendar, reminderCalendar } from '../src/calendar.ts'
+import { atomicExport, writeExport } from '../src/export-file.ts'
+import {
+  planCalendar,
+  reminderCalendar,
+  projectCalendar,
+  calendarReference,
+} from '../src/calendar.ts'
 import { noticeKey } from '../src/saved.ts'
 import { briefSelection, printBrief } from '../src/brief.ts'
 
@@ -178,4 +183,49 @@ test('Uma substituição guarda um ficheiro privado completo e limpa o temporár
   await mkdir(folder)
   await assert.rejects(writeExport(folder, 'não escrever'))
   assert.deepEqual((await readdir(dir)).sort(), ['pasta', 'teste.html'])
+})
+
+test('Conclusões são dias livres, privados e provisórios, com identidade independente da revisão da data', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'nifrs-conclusoes-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const path = join(dir, 'projetos.ics')
+  const base = {
+    source: 'prr',
+    code: '01/C05-i01/2025.P1',
+    edition: '2026-03-31',
+    planned: '2028-02-29',
+    closed: null,
+    origin: '2025-01-01',
+    nif: '502286296',
+    name: 'Reservado',
+  }
+  const save = (rows) =>
+    atomicExport(path, async (file) => projectCalendar(file.fd, rows, undefined, clock))
+  assert.equal(await save([base]), 1)
+  const original = await readFile(path, 'utf8')
+  assert.ok(original.endsWith('END:VCALENDAR\r\n'))
+  assert.match(original, /DTSTART;VALUE=DATE:20280229/)
+  assert.match(original, /DTEND;VALUE=DATE:20280301/)
+  assert.match(original, /STATUS:TENTATIVE/)
+  assert.match(original, /TRANSP:TRANSPARENT/)
+  assert.doesNotMatch(original, /502286296|Reservado|VALARM/)
+  for (const line of original.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75)
+  const revised = { ...base, planned: '2028-03-01' }
+  await save([revised])
+  assert.deepEqual(uids(await readFile(path, 'utf8')), uids(original))
+  const other = { ...base, code: '01/C05-i01/2025.P215123140' }
+  await save([other])
+  const text = unfolded(await readFile(path, 'utf8'))
+  assert.match(text, /Ref\. [a-f0-9]{4}·[a-f0-9]{4}·[a-f0-9]{4}/)
+  assert.ok(!text.includes('215123140'))
+  assert.ok(text.includes(calendarReference(other)))
+  for (const patch of [
+    { closed: '2026-03-16' },
+    { planned: '2020-01-01' },
+    { planned: '2027-02-29' },
+    { planned: '9999-12-31' },
+  ]) {
+    await assert.rejects(save([base, { ...base, ...patch }]), /sem previsão válida/)
+    assert.equal(unfolded(await readFile(path, 'utf8')), text)
+  }
 })

@@ -115,3 +115,29 @@ test('Uma fonte indisponível não oculta resultados nem divulga erros técnicos
   assert.equal(new Set(result.hits.map((h) => h.target.id)).size, 5)
   assert.deepEqual(result.notes, ['Não foi possível consultar avisos.'])
 })
+
+test('Um código estruturado do PRR só consulta a operação exata mesmo com dígitos semelhantes a um NIF', async () => {
+  const seen = []
+  const api = {
+    findOperation: async (code) => {
+      seen.push(code)
+      return { codigo: code }
+    },
+    search: async () => {
+      seen.push('texto')
+      return []
+    },
+  }
+  const code = '01/C04-i01/2025.P215123140'
+  const result = await quickFind(code, api, {
+    approved: async () => {
+      seen.push('avisos')
+      return []
+    },
+  })
+  assert.deepEqual(
+    result.hits.map((h) => h.target),
+    [{ type: 'operation', id: code }],
+  )
+  assert.deepEqual(seen, [code])
+})

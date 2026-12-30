@@ -44,8 +44,8 @@ export async function checkBookFunding({
         value + '€',
       )
   }
-  async function save(n) {
-    await button('Exportar CSV', funding).click()
+  async function save(n, dates = false) {
+    await button(dates ? 'Exportar' : 'Exportar CSV', funding).click()
     const dialog = w.getByRole('dialog', { name: 'Exportar financiamento' })
     await button('Guardar CSV', dialog).click()
     await dialog.getByText('CSV guardado com ' + n + ' linhas.').waitFor()
@@ -65,6 +65,47 @@ export async function checkBookFunding({
   await button('Ver projetos de 502286296', funding).click()
   await inspect(15, '11807599,98')
   await button('Todas as entidades', funding).click()
+  await inspect(36)
+  await button('Conclusões', funding).click()
+  const dates = funding.getByRole('group', { name: 'Filtrar conclusões' })
+  const phase = dates.getByLabel('Conclusão', { exact: true })
+  await inspect(33, '20226846,60')
+  await dates.getByLabel('Conclusão desde').fill('2026-12-30')
+  await inspect(31, '15673168,81')
+  const calendar = await save(36, true)
+  const agenda = join(work, 'grupo.ics')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, agenda)
+  await button('Exportar', funding).click()
+  const modal = w.getByRole('dialog', { name: 'Exportar financiamento' })
+  await button('Guardar calendário', modal).click()
+  await modal.getByText('Calendário guardado com 31 eventos.').waitFor()
+  await button('Voltar', modal).click()
+  const events = (await readFile(agenda, 'utf8')).replaceAll('\r\n ', '')
+  assert.equal(events.match(/BEGIN:VEVENT/g).length, 31)
+  assert.ok(events.includes('DTSTART;VALUE=DATE:20261231'))
+  assert.doesNotMatch(
+    events,
+    /Nome da lista reservado|502286296|501668454|500971285|NERLEI|AIDA|AEBRAGA|VALARM/,
+  )
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, file)
+  assert.ok(calendar[0].includes('Conclusão prevista'))
+  assert.ok(calendar[1].includes('2026-12-31'))
+  await dates.getByLabel('Conclusão até').fill('2026-12-31')
+  await inspect(3, '1533463,71')
+  assert.equal(await rows.count(), 3)
+  await shot('book-timing')
+  await dates.getByLabel('Conclusão até').fill('2026-12-29')
+  await funding.getByText(/data final é anterior/).waitFor()
+  await button('Limpar datas', dates).click()
+  await phase.selectOption('registered')
+  await inspect(3, '354358,14')
+  await phase.selectOption('review')
+  await funding.getByText(/Sem projetos para este critério/).waitFor()
+  await button('Conclusões', funding).click()
   await inspect(36)
   const shared = funding.getByRole('checkbox', { name: /Só projetos partilhados/ })
   await shared.check()
