@@ -1,0 +1,395 @@
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Building2,
+  CalendarDays,
+  ChevronsLeft,
+  ChevronsRight,
+  Database,
+  FolderOpen,
+  RotateCw,
+  MapPinned,
+  ChartNoAxesColumn,
+  Scale,
+  FileCheck2,
+  Landmark,
+  PanelsTopLeft,
+  Factory,
+  Bell,
+  HardDrive,
+  ShieldCheck,
+} from 'lucide-react'
+import { Planner } from './plan'
+import { Approvals, Records } from './records'
+import { Entities, Comparison, Watching } from './entities'
+import { Home, Contracts } from './overview'
+import { Rankings, Directory } from './analysis'
+import { count, date, matches } from './model'
+import { ThemeMenu, useAppearance } from './theme'
+import { PrivateNotices, ReminderStatus } from './private-notices'
+import {
+  DeskProvider,
+  has,
+  message,
+  Notice,
+  Official,
+  PageTitle,
+  SearchBox,
+  useQuery,
+  useTask,
+} from './shared'
+import type { Destination, Section, Visit } from './shared'
+import type { Entity, Ranking, Status } from './types'
+
+const pages = [
+  { id: 'home', title: 'Visão geral', icon: PanelsTopLeft },
+  { id: 'entities', title: 'Entidades', icon: Building2 },
+  { id: 'compare', title: 'Comparar', icon: Scale },
+  { id: 'watch', title: 'Acompanhar', icon: Bell },
+  { id: 'contracts', title: 'Contratos', icon: Landmark, group: 'Contratação e fundos' },
+  { id: 'plan', title: 'Avisos previstos', icon: CalendarDays },
+  { id: 'approvals', title: 'Aprovações', icon: FileCheck2 },
+  { id: 'rank', title: 'Rankings', icon: ChartNoAxesColumn, group: 'Análise' },
+  { id: 'sector', title: 'Setores', icon: Factory },
+  { id: 'region', title: 'Concelhos', icon: MapPinned },
+] as const
+
+type Controls = { refresh: () => void; choose: () => void }
+function DataControls({ refresh, choose }: { refresh: () => void; choose: () => void }) {
+  return (
+    <div className="row">
+      <button className="control" onClick={refresh}>
+        <RotateCw size={15} />
+        Reler base
+      </button>
+      <button className="primary" onClick={choose}>
+        <FolderOpen size={16} />
+        Escolher base
+      </button>
+    </div>
+  )
+}
+function Data({ db, refresh, choose }: Controls & { db: Status }) {
+  const [query, search] = useState('')
+  const task = useTask()
+  const rows = db.sources.filter((s) =>
+    matches([s.fonte, s.resource_title, s.entidade_oficial, s.license].join(' '), query),
+  )
+  return (
+    <>
+      <PageTitle title="Fontes e dados">
+        <DataControls choose={choose} refresh={refresh} />
+      </PageTitle>
+      <div className="page-scroll">
+        <div className="row spread">
+          <h2>{count(db.total_entities)} entidades</h2>
+          <button
+            className="control"
+            disabled={task.pending}
+            onClick={() =>
+              task.start(async () => {
+                const result = await window.nifrs.doctor()
+                return (
+                  (result.ok ? 'Verificação local concluída.' : 'Foram detetados problemas.') +
+                  ' Motor Rust v' +
+                  result.version
+                )
+              })
+            }
+          >
+            <ShieldCheck size={15} />
+            Verificar base
+          </button>
+        </div>
+        {task.feedback}
+        <p className="muted">
+          {db.variant} · Esquema {db.schema_version} · {count(Math.round(db.db_size_bytes / 1e6))}{' '}
+          MB · {date(db.built_at)}
+        </p>
+        <p className="db-path">{db.db_path}</p>
+        {db.warnings.map((w, i) => (
+          <p key={i} className="caution">
+            {w.replace(/^pt2030_plano /, 'Plano Anual de Avisos ')}
+          </p>
+        ))}
+        <div className="row source-tools">
+          <Official page="plan">Plano Anual de Avisos</Official>
+          <Official page="calls">Avisos publicados</Official>
+        </div>
+        <div className="row spread">
+          <h3>
+            {rows.length} de {db.sources.length} fontes
+          </h3>
+          <SearchBox value={query} change={search} hint="Fonte ou organismo" />
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Fonte e ficheiro</th>
+              <th>Organismo</th>
+              <th>Edição</th>
+              <th className="num">Lidos</th>
+              <th className="num">Na base</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.fonte}>
+                <td>
+                  {s.fonte}
+                  <small>{s.resource_title}</small>
+                </td>
+                <td>
+                  {s.entidade_oficial}
+                  <small>{s.license}</small>
+                </td>
+                <td className="nowrap">{date(s.last_modified)}</td>
+                <td className="num">{count(s.rows_total)}</td>
+                <td className="num">{count(s.rows_kept)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && <Notice>Sem fontes para esta pesquisa.</Notice>}
+      </div>
+    </>
+  )
+}
+
+function Window({ db, refresh, choose, theme }: Controls & { db: Status; theme: React.ReactNode }) {
+  const [page, setPage] = useState<Section>('home')
+  const [visited, setVisited] = useState<Partial<Record<Section, { seed?: string; key: number }>>>({
+    home: { key: 0 },
+  })
+  const [detail, open] = useState<Destination>()
+  const [selection, setSelection] = useState<Entity[]>([])
+  const [revision, update] = useState(0)
+  const watched = useQuery(String(revision), window.nifrs.watchList)
+  const [mini, collapse] = useState(localStorage.getItem('mini') === 'true')
+  const plan = useQuery('plan', window.nifrs.plan)
+  const visit: Visit = (section, seed) => {
+    open(undefined)
+    setPage(section)
+    setVisited((s) =>
+      s[section] && seed === undefined
+        ? s
+        : { ...s, [section]: { seed, key: (s[section]?.key ?? 0) + 1 } },
+    )
+  }
+  const toggle = (e: Entity) =>
+    setSelection((items) =>
+      items.some((i) => i.nif === e.nif)
+        ? items.filter((i) => i.nif !== e.nif)
+        : items.length >= 10
+          ? items
+          : [...items, e],
+    )
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (document.querySelector('dialog[open]') || !(e.ctrlKey || e.metaKey)) return
+      if (e.key === ',') {
+        e.preventDefault()
+        if (!e.repeat) document.querySelector<HTMLButtonElement>('.settings-button')?.click()
+      } else if (e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        document.querySelector<HTMLElement>('#theme-menu:popover-open')?.hidePopover()
+        const find = () =>
+          document.querySelector<HTMLInputElement>('main:not([hidden]) input[data-search]')
+        if (!find()) visit('entities', '')
+        requestAnimationFrame(() => find()?.select())
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  function content(id: Section, seed?: string) {
+    const missing = (title: string) => (
+      <Notice>
+        <strong>{title}</strong>
+        <DataControls choose={choose} refresh={refresh} />
+      </Notice>
+    )
+    switch (id) {
+      case 'home':
+        return <Home plan={plan} />
+      case 'entities':
+        return <Entities initial={seed} />
+      case 'compare':
+        return <Comparison />
+      case 'watch':
+        return <Watching plan={plan} initial={seed} />
+      case 'contracts':
+        return <Contracts initial={seed} />
+      case 'rank':
+        return <Rankings initial={seed as Ranking | undefined} />
+      case 'sector':
+      case 'region':
+        return <Directory kind={id} initial={seed} />
+      case 'plan':
+        return has(db, 'pt2030_plano') ? (
+          <Planner data={plan} initial={seed} open={open} />
+        ) : (
+          <>
+            <PageTitle title="Avisos previstos" />
+            <Notice>
+              <strong>O plano não consta desta base.</strong>
+              <span>
+                Escolhe uma base com o Plano Anual de Avisos ou consulta o histórico de aprovações.
+              </span>
+              <DataControls choose={choose} refresh={refresh} />
+              <button className="link" onClick={() => visit('approvals')}>
+                Consultar aprovações
+              </button>
+            </Notice>
+          </>
+        )
+      case 'approvals':
+        return has(db, 'pt2030_operacoes') || has(db, 'prr_projetos') ? (
+          <Approvals open={open} />
+        ) : (
+          missing('Sem aprovações do Portugal 2030 ou do PRR nesta base.')
+        )
+      case 'data':
+        return <Data db={db} refresh={refresh} choose={choose} />
+    }
+  }
+  return (
+    <DeskProvider
+      value={{
+        db,
+        visit,
+        open,
+        selection,
+        toggle,
+        watched,
+        updateWatch: () => update((v) => v + 1),
+      }}
+    >
+      <PrivateNotices>
+        <div className={'shell' + (mini ? ' mini' : '')}>
+          <nav aria-label="Navegação">
+            <div className="brand">
+              <svg
+                width="26"
+                height="26"
+                viewBox="0 0 32 32"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M2 9 10 5v20l-8 4zM13 14l8-4v12l-8 4zM24 7l6-3v20l-6 3z" />
+                <path opacity=".6" d="M10 5 21 10l-8 4L2 9z" />
+              </svg>
+              <span>nifrs</span>
+              <button
+                className="icon"
+                aria-label={mini ? 'Mostrar barra lateral' : 'Recolher barra lateral'}
+                onClick={() => {
+                  localStorage.setItem('mini', String(!mini))
+                  collapse(!mini)
+                }}
+              >
+                {mini ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+              </button>
+            </div>
+            <div className="nav-scroll">
+              {pages.map((item) => {
+                const { id, title, icon: Icon } = item
+                const n =
+                  id === 'compare'
+                    ? selection.length
+                    : id === 'watch'
+                      ? watched.value?.length
+                      : undefined
+                return (
+                  <div key={id}>
+                    {'group' in item && <h4>{item.group}</h4>}
+                    <button
+                      className="nav-item"
+                      title={title}
+                      aria-label={title}
+                      aria-current={page === id ? 'page' : undefined}
+                      onClick={() => visit(id)}
+                    >
+                      <Icon size={16} />
+                      <span>{title}</span>
+                      {!!n && <small>{n}</small>}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+            <button
+              className="nav-item data-link"
+              aria-label="Fontes e dados"
+              title="Fontes e dados"
+              aria-current={page === 'data' ? 'page' : undefined}
+              onClick={() => visit('data')}
+            >
+              <Database size={16} />
+              <span>Fontes e dados</span>
+            </button>
+          </nav>
+          {Object.entries(visited).map(([id, state]) => (
+            <main key={id + state.key} hidden={page !== id}>
+              {content(id as Section, state.seed)}
+            </main>
+          ))}
+          <footer className="status-bar">
+            <HardDrive size={13} />
+            Base local <span>{count(db.total_entities)} entidades</span>
+            <button onClick={() => visit('data')}>{db.sources.length} fontes</button>
+            <ReminderStatus />
+            <time>Base de {date(db.built_at)}</time>
+            {theme}
+          </footer>
+          {detail && <Records db={db} start={detail} onClose={() => open(undefined)} />}
+        </div>
+      </PrivateNotices>
+    </DeskProvider>
+  )
+}
+function App() {
+  const appearance = useAppearance()
+  const [generation, setGeneration] = useState(0)
+  const [error, setError] = useState('')
+  const state = useQuery(String(generation), window.nifrs.status)
+  function refresh() {
+    setError('')
+    setGeneration((g) => g + 1)
+  }
+  async function choose() {
+    try {
+      if (await window.nifrs.choose()) refresh()
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+  return (
+    <>
+      {state.value ? (
+        <Window
+          theme={<ThemeMenu {...appearance} />}
+          db={state.value}
+          refresh={refresh}
+          choose={choose}
+        />
+      ) : state.error ? (
+        <Notice>
+          <Database />
+          <strong>É necessária uma base do nifrs.</strong>
+          <span>{state.error}</span>
+          <DataControls refresh={refresh} choose={choose} />
+        </Notice>
+      ) : (
+        <Notice />
+      )}
+      {error && (
+        <div role="alert" className="toast">
+          {error}
+          <button onClick={() => setError('')}>Fechar</button>
+        </div>
+      )}
+    </>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

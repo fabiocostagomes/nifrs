@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>Consulta instantânea e offline de dados abertos oficiais de Portugal (<code>dados.gov.pt</code>) por NIF ou nome de entidade.</strong><br />
-  100% Rust · SQLite + FTS5 · CLI · TUI (<code>ratatui</code>) · MCP (<code>stdio</code>) · API HTTP + Web UI (<code>/ui</code>) · Custo 0 €
+  Motor em Rust · SQLite + FTS5 · CLI · TUI (<code>ratatui</code>) · MCP (<code>stdio</code>) · API HTTP + Web UI (<code>/ui</code>) · Desktop (Electron)
 </p>
 
 ---
@@ -149,6 +149,14 @@ O comando mostra as operações aprovadas num aviso, com o fundo habitual por pr
 Com `--previstos` ou em **Avisos → Avisos previstos**, consulta o Plano Anual do Portugal 2030. Cada previsão mostra as edições comparáveis, o número de operações aprovadas, a mediana do fundo por operação e exemplos de beneficiários. As sugestões precisam de confirmação. As datas são indicativas. O plano é atualizado na construção das bases e chega através de `nifrs update`.
 
 Na TUI, usa **F2** ou arranca com `nifrs tui --previstos "SICE"`. As setas escolhem a previsão e a edição. **Enter** abre o retrato e, a partir dele, a ficha de uma entidade.
+
+## Aplicação de computador
+
+Na [aplicação de computador](docs/desktop.md), usa **Ctrl+K** para procurar uma entidade. Abre a ficha para consultar contratos, fundos, benefícios fiscais, relações e indicadores. Podes comparar até dez entidades, acompanhar alterações entre edições e exportar dossiês. A visão geral liga a contratação mensal no Portal BASE aos contratos publicados e reúne os rankings, as previsões do Portugal 2030 e os prazos para propostas. A aplicação usa Electron, React e o motor Rust e tem uma compilação própria.
+
+Em **Avisos previstos** e **Aprovações**, podes [marcar favoritos, escrever notas privadas e agendar lembretes](docs/desktop.md#favoritos-notas-privadas-e-lembretes). Consulta tudo em **Acompanhar → Avisos**. Os dados ficam no perfil local da aplicação.
+
+A interface inclui a fonte JetBrains Mono. Em [Cores da aplicação](docs/desktop.md#cores-da-aplicação), escolhe o modo claro ou escuro, segue o sistema ou usa a paleta ativa do Omarchy em Linux.
 
 ## Acompanhar entidades
 

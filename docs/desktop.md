@@ -1,0 +1,125 @@
+# nifrs para computador
+
+A aplicação reúne a pesquisa de entidades, a contratação pública, os fundos europeus e a análise por setor e concelho. Os resultados dependem da edição local do nifrs. A barra inferior indica a data da base e quantas entidades e fontes estão disponíveis.
+
+## Começar
+
+Em Linux, abre o atalho **nifrs** se estiver instalado. Para usar o pacote já compilado no projeto, executa `./desktop/abrir` na raiz. Podes indicar uma base com `./desktop/abrir --db=/caminho/nifrs.sqlite`.
+
+- Em **Visão geral**, pesquisa por nome ou NIF. Usa **Ctrl+K** (**⌘K** no macOS) para selecionar o campo de pesquisa da vista atual. Se não existir, abre **Entidades**.
+- A barra lateral recolhe com as duas setas junto ao logótipo. Ao alternar entre áreas, manténs os filtros da sessão. Uma ligação para uma consulta específica substitui os filtros dessa área.
+- Em **Fontes e dados**, pesquisa uma fonte ou organismo, confirma a edição, a licença e as linhas mantidas. **Verificar base** executa o diagnóstico local. **Escolher base** valida outro ficheiro e **Reler base** volta a carregar a edição em uso.
+
+## Entidades, comparação e acompanhamento
+
+1. Pesquisa `508085888` e abre a ficha. Em **Resumo**, seleciona a CAE para consultar o setor. **Fundos** reúne PRR, Portugal 2030, Portugal 2020, MAR 2020 e fundos de gestão direta da UE. Nos projetos com código de aviso, segue a ligação até às aprovações. Usa **Voltar** ou **Esc** para recuperar a ficha anterior.
+2. Em **Contratos**, alterna entre fornecedor, comprador, anúncios, modificações e análise. O resumo histórico pode abranger mais anos do que as listas de contratos. Em **AT e IGF**, consulta benefícios fiscais, subvenções e doações. **Relações**, **Mercado** e **Indicadores** mostram parceiros, grupos económicos, concentração por categoria, séries anuais e dados setoriais quando disponíveis.
+3. Usa **Dossiê** para guardar a ficha em Markdown ou HTML imprimível. Em **Entidades**, limpa os filtros e usa **Enriquecer lista** para ler NIFs de um TXT ou CSV e guardar os resultados em CSV.
+4. Adiciona a entidade à comparação e procura outra, por exemplo `500051070`. Em **Comparar**, as barras usam a mesma escala em cada linha e o valor absoluto de cada montante. A seleção de duas a dez entidades dura até fechares a aplicação ou releres a base.
+5. Escolhe **Acompanhar** na ficha. A primeira leitura guarda uma referência local. **Acompanhar → Alterações → Sincronizar** compara os dados com a última observação e mostra as diferenças por data de deteção. Podes filtrar por entidade e período. A remoção pede confirmação e elimina também o histórico local desse NIF.
+
+A pesquisa mostra até 100 entidades por consulta. Refina os resultados por fonte, sede, CAE, estatuto PME, startup e CPV de fornecimento. A ficha apresenta até 200 registos detalhados por fonte. Os totais podem incluir mais registos. Uma fonte ausente ou de cobertura parcial pode dar origem a totais a zero.
+
+## Contratação e análise
+
+Na visão geral, seleciona um mês no gráfico para abrir os contratos publicados nesse período. Cada contrato contribui uma vez para o número e valor mensal, mesmo com vários fornecedores. O mês mais recente pode estar incompleto.
+
+- **Contratos → Publicados** pesquisa por objeto, número, NIF de uma das partes, prefixo CPV ou data de publicação. Para abrir um identificador exato, antepõe `#` ao número. As listas têm páginas de 100 registos.
+- **Anúncios** usa a data limite para propostas e começa no dia de hoje. Limpa as duas datas para incluir anúncios sem prazo registado. A agenda resume os primeiros 100 anúncios com prazo a partir de hoje. Confirma os prazos nos documentos publicados.
+- **A terminar** soma o prazo de execução inicial à data de celebração. É uma estimativa para contratos de pelo menos 180 dias sem data de fecho registada. As prorrogações podem alterar essa data.
+- **Rankings** mostra até 100 entidades em cada uma das nove classificações. Os filtros de ano, papel e imposto dependem da fonte. Em **Setores**, experimenta a CAE `62`. Em **Concelhos**, pesquisa `Porto`. A sede e a CAE têm cobertura parcial.
+
+## Avisos e aprovações
+
+Em **Avisos previstos**, pesquisa `SICE` ou o ID `8614` da edição de setembro de 2026. Escolhe o programa no topo e seleciona um mês no calendário. Um aviso com vários programas conta uma vez no calendário e aparece no filtro de cada programa. **Filtros** combina região, tipo de beneficiário, histórico e início mínimo.
+
+Abre uma edição no histórico, por exemplo `MPr-2025-14`, e seleciona um beneficiário. Em **Aprovações**, também podes procurar diretamente pelo código, designação, fundo ou ano, incluindo o PRR. As datas do plano são indicativas. **Confirmar abertura** abre a lista oficial no navegador. O [guia dos avisos](avisos.md) explica os critérios de comparação e a diferença entre apoio por operação e por entidade.
+
+### Favoritos, notas privadas e lembretes
+
+Abre uma previsão em **Avisos previstos** ou uma ficha em **Aprovações**. Podes usar cada ação de forma independente.
+
+- **Favorito** marca ou desmarca o aviso. A estrela junto aos filtros mostra só os favoritos, incluindo no calendário. Retirar a estrela conserva a nota e os lembretes.
+- **Nota** abre um editor de texto privado. Escreve até 8 000 caracteres e escolhe **Guardar** ou usa **Ctrl+Enter** (**⌘+Enter** no macOS). Para apagar a nota, escolhe **Limpar nota** e guarda.
+- **Lembrete** propõe amanhã às 09:00. Podes escolher outra data e hora locais e adicionar até 32 lembretes por aviso. Se ainda estiverem no futuro, os atalhos incluem a véspera do início previsto e uma semana antes do fim previsto. Cada lembrete mantém a data escolhida, mesmo que o plano mude. Confirma sempre o prazo oficial.
+
+Em **Acompanhar → Avisos**, pesquisa pelo nome, ID, código ou programa. A lista mostra primeiro os lembretes mais próximos, incluindo os que ficaram por tratar. Seleciona uma hora para a alterar ou escolhe **Concluir** para retirar só o primeiro lembrete vencido. Um aviso sai da lista quando ficar sem estrela, nota e lembretes.
+
+Com o nifrs aberto, mesmo minimizado, o sistema pode apresentar uma notificação com o número de lembretes vencidos. Se a aplicação estiver fechada, os lembretes aparecem ao reabrir. **Visão geral** mostra o próximo lembrete e a barra inferior indica os que estão por tratar.
+
+O mesmo ID pode voltar a aparecer noutro plano. O nifrs mantém cada previsão associada à sua edição. Se mudares de base, podes continuar a ler e editar os avisos assinalados como **Fora do plano atual**. Os avisos com aprovações são identificados pelo fundo e pelo código.
+
+### Beneficiários recorrentes
+
+Em **Avisos previstos**, abre **Filtros** e escolhe **Histórico → Duas ou mais edições comparáveis**. Seleciona uma previsão e abre **Beneficiários recorrentes** no histórico. O primeiro número indica quantas entidades têm aprovações em pelo menos duas edições. O segundo é o total de NIFs distintos nas edições comparadas.
+
+Na previsão `8614` do plano de 14 de setembro de 2026, por exemplo, a base de aprovações de 15 de dezembro identifica 9 entidades em comum entre `MPr-2024-5` e `MPr-2025-14`, num total de 22. A sugestão de 2023 abrange apenas parte dos programas e fica fora da comparação.
+
+- Seleciona um grupo ou **Todas** e pesquisa por NIF ou nome. Cada coluna mostra as operações distintas da entidade naquela edição. Uma operação conjunta pode constar de várias linhas.
+- Abre uma entidade pelo nome ou consulta uma edição pelo código no cabeçalho. **Voltar** recupera a lista e a pesquisa.
+- Só entram edições com a mesma designação normalizada e os mesmos programas. A comparação usa as listas completas, mesmo quando a fonte indica zero euros por entidade. Uma operação sem entidade identificada não permite cruzar NIFs. Se as listas estiverem incompletas, a aplicação avisa e omite a contagem.
+
+## Cores da aplicação
+
+O nifrs usa a mesma letra monoespaçada, JetBrains Mono, na barra lateral, nas pesquisas, nas tabelas e nas fichas. A fonte vem incluída na aplicação e funciona sem Internet. Mudar as cores mantém a tipografia e a disposição dos elementos.
+
+Abre **Definições** na engrenagem do canto inferior direito ou usa **Ctrl+,** (**⌘,** no macOS). Em **Cores da aplicação**, escolhe com o rato ou com as setas e **Enter**. **Esc** fecha o menu sem alterar a seleção. A escolha fica guardada para o próximo arranque.
+
+- **Claro** e **Escuro** usam as cores próprias do nifrs.
+- **Sistema** acompanha o modo claro ou escuro do computador.
+- **Omarchy** aparece em Linux quando o nifrs deteta uma paleta válida. O menu indica o nome do tema ativo, quando disponível. A aplicação acompanha as mudanças ao voltar à janela e a cada 30 segundos.
+
+Sem uma escolha guardada, o nifrs usa **Omarchy** quando disponível e **Sistema** nos restantes casos. Em Linux, lê as cores de `~/.local/state/omarchy/current/theme/colors.toml` e verifica o contraste. Se a paleta deixar de estar disponível enquanto usas **Omarchy**, segue **Sistema** até voltar a conseguir lê-la. Mantém a tua escolha e deixa as definições do computador intactas.
+
+## Dados e privacidade
+
+A janela consulta o executável Rust através de uma interface isolada. O gráfico e a pesquisa transversal do Portal BASE usam um processo de trabalho do Electron com SQLite em modo de leitura. As consultas locais funcionam sem servidor e sem rede. Em **Resumo**, as verificações externas só enviam o NIF ao INE ou ao VIES quando escolhes o respetivo serviço. O resultado não é guardado.
+
+O [acompanhamento de entidades](acompanhamento.md) usa o ficheiro privado `<base>.watch.sqlite` junto à base. As notificações de alterações são opcionais e dependem da sincronização. Cada caminho de base tem um histórico independente.
+
+Os favoritos, notas e lembretes dos avisos ficam em `privado/avisos.sqlite` no perfil local da aplicação. Em Linux, por omissão, o caminho é `~/.config/nifrs-desktop/privado/avisos.sqlite`. O ficheiro tem permissões de leitura e escrita apenas para o utilizador em Linux e macOS. O conteúdo fica em texto simples. Quem tiver acesso ao perfil pode ler as notas. O nifrs mantém o texto fora das listas, notificações, dossiês e exportações. A aplicação não sincroniza estes dados entre computadores nem instala serviços em segundo plano.
+
+A aplicação partilha o formato de dados com a CLI e a [TUI](avisos.md#no-terminal-interativo). A prioridade no arranque é o argumento `--db=...`, a variável `NIFRS_DB`, o último ficheiro escolhido e a base habitual. Antes de recorrer à base habitual, o lançador Linux e o arranque em desenvolvimento procuram `data/nifrs.sqlite` no projeto.
+
+Uma edição anterior sem o plano mantém as consultas históricas. A construção e atualização da base continuam na CLI. O comando `nifrs update` instala a edição publicada, que pode ainda não incluir o plano. A aplicação não substitui nem atualiza a base por conta própria.
+
+## Desenvolvimento
+
+Usa Rust, Node.js 24 com npm e as dependências gráficas do Electron. Os comandos partem da raiz do repositório.
+
+```bash
+cargo build --locked --bin nifrs
+cd desktop
+npm ci
+npm run check
+npm test
+npm start
+```
+
+Para criar o pacote para o sistema e a arquitetura da máquina, compila primeiro a versão otimizada. No iMac, podes prefixar cada compilação pesada com `imac-build`.
+
+```bash
+cargo build --locked --release --bin nifrs
+cd desktop
+npm ci
+npm run package
+./abrir
+```
+
+Em Linux, o pacote em `desktop/release/` precisa de todos os ficheiros da respetiva pasta. O lançador `desktop/abrir` usa esse pacote. O diretório de dados, as dependências e o pacote gerado ficam fora do Git.
+
+## Validação
+
+`npm test` valida os filtros, os parâmetros enviados ao Rust, o tema e uma base de contratação de teste. Inclui contratos com várias partes e códigos CPV, pesquisa de texto, datas, fechos e anúncios sem prazo. Para os avisos guardados, verifica a separação de edições, a privacidade da lista, os conflitos entre janelas e a entrega de cada lembrete uma única vez.
+
+Em `desktop/`, executa as provas de integração com o pacote compilado. A primeira percorre o plano, o histórico e as fichas. Com `NIFRS_OLD_DB`, abre também uma base anterior sem plano. A segunda usa os exemplos da edição de dezembro de 2026, incluindo os dados de contratação, e cria uma cópia temporária da base para simular uma nova edição, testar o acompanhamento e validar as exportações. Reserva espaço para essa cópia. A terceira guarda favoritos, notas e lembretes, interceta as notificações e verifica o resultado após reiniciar e trocar de base. Todas usam perfis temporários e a janela em modo offline.
+
+```bash
+NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite node tests/smoke.mjs ./abrir
+NIFRS_DB=/caminho/com-plano.sqlite node tests/desktop.mjs ./abrir
+NIFRS_DB=/caminho/com-plano.sqlite NIFRS_OLD_DB=/caminho/anterior.sqlite node tests/saved.mjs ./abrir
+```
+
+A segunda prova também verifica o carregamento da fonte e a mudança de cores. Em Linux, simula a troca e a ausência temporária da paleta do Omarchy numa pasta pessoal isolada.
+
+Para testar o plano em desenvolvimento, usa `NIFRS_DB=/caminho/com-plano.sqlite npm run smoke` depois de compilar o executável Rust de desenvolvimento.

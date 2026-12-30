@@ -1,0 +1,272 @@
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  Notification,
+  powerMonitor,
+  shell,
+} from 'electron'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import { readFile, writeFile } from 'node:fs/promises'
+import { queries } from './queries'
+import { parsePalette } from './appearance'
+import { NoticeStore } from './notice-store'
+import type { Request } from './procurement'
+import type { Bridge } from './types'
+
+const html = join(__dirname, 'index.html')
+const file = process.platform === 'win32' ? 'nifrs.exe' : 'nifrs'
+const binary = app.isPackaged
+  ? join(process.resourcesPath, file)
+  : resolve(__dirname, '../../target/debug', file)
+
+function initialDatabase(preference: string) {
+  const arg = process.argv.find((s) => s.startsWith('--db='))?.slice(5)
+  if (arg) return resolve(arg)
+  if (process.env.NIFRS_DB) return process.env.NIFRS_DB
+  if (existsSync(preference)) return readFileSync(preference, 'utf8').trim()
+  const fallback = process.argv.find((s) => s.startsWith('--fallback-db='))?.slice(14)
+  if (fallback && existsSync(fallback)) return resolve(fallback)
+  const dev = resolve(__dirname, '../../data/nifrs.sqlite')
+  if (!app.isPackaged && existsSync(dev)) return dev
+  // Sem opção explícita, o Rust resolve a localização habitual do nifrs.
+  return undefined
+}
+
+async function palette() {
+  if (process.platform !== 'linux') return null
+  const root = join(app.getPath('home'), '.local/state/omarchy/current')
+  try {
+    const [colors, slug] = await Promise.all([
+      readFile(join(root, 'theme/colors.toml'), 'utf8'),
+      readFile(join(root, 'theme.name'), 'utf8').catch(() => ''),
+    ])
+    return parsePalette(colors, slug)
+  } catch {
+    return null
+  }
+}
+
+// O SQLite síncrono dos painéis do BASE fica fora da janela e do processo principal.
+function procurement(file: string, req: Request) {
+  return new Promise((ok, fail) => {
+    const worker = new Worker(join(__dirname, 'procurement.cjs'), { workerData: { file, req } })
+    const timeout = setTimeout(() => void worker.terminate(), 30000)
+    worker.once('message', ({ error, data }) => (error ? fail(new Error(error)) : ok(data)))
+    worker.once('error', fail)
+    worker.once('exit', (code) => {
+      clearTimeout(timeout)
+      if (code) fail(new Error('A consulta do Portal BASE excedeu o tempo disponível.'))
+    })
+  })
+}
+
+async function save(data: string, name: string, extension: string) {
+  const result = await dialog.showSaveDialog({
+    defaultPath: name + '.' + extension,
+    filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+  })
+  if (result.canceled || !result.filePath) return false
+  if (!result.filePath.toLowerCase().endsWith('.' + extension))
+    throw new Error('Escolhe um ficheiro com extensão .' + extension + '.')
+  await writeFile(result.filePath, data, { mode: 0o600 })
+  return true
+}
+
+function openWindow() {
+  const win = new BrowserWindow({
+    title: 'nifrs',
+    width: 1370,
+    height: 900,
+    minWidth: 1020,
+    minHeight: 680,
+    show: false,
+    backgroundColor: process.platform === 'linux' ? '#101519' : '#fafafa',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webviewTag: false,
+    },
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  win.webContents.session.setPermissionRequestHandler((_contents, _permission, answer) =>
+    answer(false),
+  )
+  win.once('ready-to-show', () => win.show())
+  void win.loadFile(html)
+}
+
+// O processo principal continua a verificar a hora mesmo com a janela minimizada.
+function reminderSchedule(store: NoticeStore) {
+  let timer: NodeJS.Timeout | undefined
+  function schedule() {
+    clearTimeout(timer)
+    let next: number | null
+    try {
+      next = store.next()
+    } catch {
+      timer = setTimeout(schedule, 60000)
+      return
+    }
+    if (next === null) return
+    const delay = next - Date.now()
+    timer = delay > 60000 ? setTimeout(schedule, 60000) : setTimeout(check, Math.max(0, delay))
+  }
+  function check() {
+    let n: number
+    try {
+      n = store.takeDue(Date.now())
+    } catch {
+      timer = setTimeout(schedule, 60000)
+      return
+    }
+    schedule()
+    if (!n) return
+    try {
+      const win = BrowserWindow.getAllWindows()[0]
+      win?.webContents.send('reminders', false)
+      if (!Notification.isSupported()) return
+      const alert = new Notification({
+        title: 'nifrs · Avisos',
+        body: n === 1 ? 'Tens um lembrete por tratar.' : 'Tens ' + n + ' lembretes por tratar.',
+      })
+      alert.on('click', () => {
+        if (!win || win.isDestroyed()) return
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.webContents.send('reminders', true)
+      })
+      alert.show()
+    } catch {
+      // O lembrete continua por tratar na aplicação se o ambiente gráfico rejeitar o alerta.
+    }
+  }
+  powerMonitor.on('resume', schedule)
+  app.once('will-quit', () => {
+    clearTimeout(timer)
+    powerMonitor.off('resume', schedule)
+    store.close()
+  })
+  return schedule
+}
+
+app.whenReady().then(() => {
+  const preference = join(app.getPath('userData'), 'base.txt')
+  let db = queries(binary, initialDatabase(preference))
+  function handle<K extends keyof Bridge>(
+    channel: K,
+    callback: (...args: Parameters<Extract<Bridge[K], Function>>) => unknown,
+  ) {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (
+        event.senderFrame !== event.sender.mainFrame ||
+        event.senderFrame.url !== pathToFileURL(html).href
+      )
+        throw new Error('Origem inválida.')
+      return callback(...(args as Parameters<Extract<Bridge[K], Function>>))
+    })
+  }
+  handle('status', () => db.status())
+  let privateStore: { store: NoticeStore; schedule: () => void } | undefined
+  function notices() {
+    if (!privateStore) {
+      const store = new NoticeStore(app.getPath('userData'))
+      privateStore = { store, schedule: reminderSchedule(store) }
+    }
+    return privateStore
+  }
+  handle('savedNotices', () => {
+    const { store, schedule } = notices()
+    schedule()
+    return store.list()
+  })
+  handle('noticeNote', (ref, revision) => notices().store.note(ref, revision))
+  handle('saveNotice', (edit) => {
+    const { store, schedule } = notices()
+    store.save(edit)
+    schedule()
+    return store.list()
+  })
+  handle('plan', () => db.plan())
+  handle('history', () => db.history())
+  handle('call', (code) => db.call(code))
+  handle('search', (...args) => db.search(...args))
+  handle('profile', (nif) => db.profile(nif))
+  handle('catalog', (kind, text) => db.catalog(kind, text))
+  handle('leaders', (source, options) => db.leaders(source, options))
+  handle('doctor', () => db.doctor())
+  handle('compare', (ids) => db.compare(ids))
+  handle('market', (nif, cpv) => db.market(nif, cpv))
+  handle('indicators', (nif) => db.indicators(nif))
+  handle('watchList', () => db.watchList())
+  handle('follow', (nif) => db.follow(nif))
+  handle('remove', async (nif) => {
+    const current = db
+    const item = (await current.watchList()).find((x) => x.nif === nif)
+    if (!item) return false
+    const choice = await dialog.showMessageBox({
+      type: 'warning',
+      message: 'Deixar de acompanhar ' + item.name + '?',
+      detail: 'Também será apagado o histórico local deste NIF. Esta ação é irreversível.',
+      buttons: ['Cancelar', 'Remover'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    return choice.response === 1 && db === current && (await current.remove(nif)).removed
+  })
+  handle('notifications', (mode) => db.notifications(mode))
+  handle('changes', (days, nif) => db.changes(days, nif))
+  handle('verify', (nif, service) => db.verify(nif, service))
+  handle('report', async (nif, format) =>
+    save(await db.report(nif, format), 'nifrs-' + nif, format),
+  )
+  handle('batch', async () => {
+    const current = db
+    const result = await dialog.showOpenDialog({
+      title: 'Abrir lista de NIFs',
+      properties: ['openFile'],
+      filters: [{ name: 'Lista de NIFs', extensions: ['csv', 'txt'] }],
+    })
+    if (result.canceled || !result.filePaths[0]) return false
+    return save(await current.batch(result.filePaths[0]), 'nifrs-entidades', 'csv')
+  })
+  handle('months', async (year) => procurement((await db.status()).db_path, { year }))
+  handle('contracts', async (filter) => procurement((await db.status()).db_path, { filter }))
+  handle('palette', palette)
+  handle('open', (page) => {
+    if (page === 'plan') return shell.openExternal('https://portugal2030.pt/plano-anual-de-avisos/')
+    if (page === 'calls') return shell.openExternal('https://portugal2030.pt/avisos/')
+    throw new Error('Página desconhecida.')
+  })
+  handle('choose', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Abrir base do nifrs',
+      properties: ['openFile'],
+      filters: [{ name: 'Base SQLite do nifrs', extensions: ['sqlite', 'db'] }],
+    })
+    if (result.canceled) return false
+    const path = result.filePaths[0]
+    const next = queries(binary, path)
+    await next.status()
+    writeFileSync(preference, path, { mode: 0o600 })
+    db = next
+    return true
+  })
+  if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
+  openWindow()
+  app.on('activate', () => {
+    if (!BrowserWindow.getAllWindows().length) openWindow()
+  })
+})
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

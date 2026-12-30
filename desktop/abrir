@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Lançador da cópia local para Linux.
+set -eu
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "$(uname -m)" in
+  x86_64) arch=x64 ;;
+  aarch64) arch=arm64 ;;
+  *) arch="$(uname -m)" ;;
+esac
+exe="$here/release/nifrs-linux-$arch/nifrs-desktop"
+if [[ ! -x "$exe" ]]; then
+  echo 'Falta o pacote local. Consulta docs/desktop.md para compilar a aplicação.' >&2
+  exit 1
+fi
+exec "$exe" "$@" --fallback-db="$here/../data/nifrs.sqlite"

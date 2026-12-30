@@ -1,0 +1,78 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { budgetTotal, emptyFilters, millions, ordered, select, timeline } from '../src/model.ts'
+import { queries } from '../src/queries.ts'
+
+const base = {
+  id: '1',
+  designacao: 'Internacionalização das PME',
+  programa: 'NORTE2030 | CENTRO2030',
+  regioes: 'Centro | Norte',
+  tipo_beneficiario: 'Privada | Pública',
+  inicio_previsto: '2027-01-04',
+  dotacao_fundo: 1000,
+  historico: [{ correspondencia: 'mesma_designacao' }, { correspondencia: 'sugestao' }],
+}
+const all = [
+  base,
+  {
+    ...base,
+    id: '2',
+    programa: 'CENTRO2030',
+    inicio_previsto: '2026-10-10',
+    historico: [{ correspondencia: 'sugestao_programas' }],
+  },
+  { ...base, id: '3', inicio_previsto: null, historico: [] },
+  { ...base, id: '4', dotacao_fundo: 5000, historico: [] },
+]
+const ids = (items) => items.map((p) => p.id)
+
+test('A dotação total exige montantes conhecidos e cada linha conta uma vez', () => {
+  assert.equal(budgetTotal(all), 8000)
+  assert.equal(budgetTotal([base, { ...base, dotacao_fundo: null }]), null)
+  assert.equal(budgetTotal([{ ...base, dotacao_fundo: 0 }]), 0)
+})
+
+test('Pesquisa combina campos, compara programas inteiros e inclui a data limite', () => {
+  assert.deepEqual(
+    ids(
+      select(all, 'internacionalizacao norte', {
+        ...emptyFilters,
+        region: 'Norte',
+        program: 'NORTE2030',
+        beneficiary: 'Pública',
+        since: '2027-01-04',
+      }),
+    ),
+    ['1', '4'],
+  )
+  assert.deepEqual(select(all, '', { ...emptyFilters, program: 'NORTE' }), [])
+  assert.deepEqual(select(all, '', { ...emptyFilters, since: '2027-01-05' }), [])
+})
+test('Sugestões nunca substituem uma edição correspondente e as previsões sem histórico continuam visíveis', () => {
+  for (const [history, expected] of [
+    ['exact', ['1']],
+    ['similar', ['2']],
+    ['none', ['3', '4']],
+  ]) {
+    assert.deepEqual(ids(select(all, '', { ...emptyFilters, history })), expected)
+  }
+})
+test('Ordenação mantém os avisos passados e sem data e desempata por dotação', () => {
+  assert.deepEqual(ids(ordered(all, false, '2026-12-30')), ['4', '1', '2', '3'])
+  assert.deepEqual(ids(ordered(all, false, '2027-02-01')), ['2', '4', '1', '3'])
+  assert.deepEqual(ids(all), ['1', '2', '3', '4'])
+})
+test('O calendário inclui meses vazios e não arredonda valores pequenos para zero', () => {
+  assert.deepEqual(timeline(all), ['2026-10', '2026-11', '2026-12', '2027-01'])
+  assert.deepEqual(timeline([all[2]]), [])
+  assert.equal(millions(50000), '<0,1')
+  assert.equal(millions(7500000), '7,5')
+})
+test('A ponte de leitura rejeita opções de linha de comandos e fontes desconhecidas', async () => {
+  const api = queries('/not-a-binary')
+  await assert.rejects(api.call('--help'), /inválido/)
+  await assert.rejects(api.profile('500971315 --vies'), /inválido/)
+  await assert.rejects(api.search('a', '--db'), /inválida/)
+  await assert.rejects(api.search('a'.repeat(201), 'pt2030'), /inválida/)
+})

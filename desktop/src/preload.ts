@@ -1,0 +1,40 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { Bridge } from './types'
+
+const api: Bridge = {
+  linux: process.platform === 'linux',
+  palette: () => ipcRenderer.invoke('palette'),
+  status: () => ipcRenderer.invoke('status'),
+  doctor: () => ipcRenderer.invoke('doctor'),
+  choose: () => ipcRenderer.invoke('choose'),
+  plan: () => ipcRenderer.invoke('plan'),
+  savedNotices: () => ipcRenderer.invoke('savedNotices'),
+  noticeNote: (ref, revision) => ipcRenderer.invoke('noticeNote', ref, revision),
+  saveNotice: (edit) => ipcRenderer.invoke('saveNotice', edit),
+  onReminders: (listener) => {
+    const onEvent = (_event: Electron.IpcRendererEvent, open: boolean) => listener(open)
+    ipcRenderer.on('reminders', onEvent)
+    return () => ipcRenderer.off('reminders', onEvent)
+  },
+  history: () => ipcRenderer.invoke('history'),
+  call: (code) => ipcRenderer.invoke('call', code),
+  search: (text, fund, filters) => ipcRenderer.invoke('search', text, fund, filters),
+  profile: (nif) => ipcRenderer.invoke('profile', nif),
+  open: (page) => ipcRenderer.invoke('open', page),
+  leaders: (source, filters) => ipcRenderer.invoke('leaders', source, filters),
+  compare: (ids) => ipcRenderer.invoke('compare', ids),
+  catalog: (kind, text) => ipcRenderer.invoke('catalog', kind, text),
+  market: (nif, cpv) => ipcRenderer.invoke('market', nif, cpv),
+  indicators: (nif) => ipcRenderer.invoke('indicators', nif),
+  months: (year) => ipcRenderer.invoke('months', year),
+  contracts: (filters) => ipcRenderer.invoke('contracts', filters),
+  report: (nif, format) => ipcRenderer.invoke('report', nif, format),
+  batch: () => ipcRenderer.invoke('batch'),
+  verify: (nif, service) => ipcRenderer.invoke('verify', nif, service),
+  watchList: () => ipcRenderer.invoke('watchList'),
+  changes: (days, nif) => ipcRenderer.invoke('changes', days, nif),
+  follow: (nif) => ipcRenderer.invoke('follow', nif),
+  remove: (nif) => ipcRenderer.invoke('remove', nif),
+  notifications: (mode) => ipcRenderer.invoke('notifications', mode),
+}
+contextBridge.exposeInMainWorld('nifrs', api)

@@ -1,0 +1,176 @@
+.notice-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 11px 0 0;
+  gap: 2px;
+}
+.notice-tools button,
+.reminder-status,
+.muted-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--secondary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.notice-tools button {
+  padding: 6px 9px;
+  border: var(--line);
+  background: var(--bg);
+  border-radius: var(--radius);
+}
+.notice-tools button:hover,
+.notice-tools button.populated,
+button.star[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--selected);
+  border-color: color-mix(in srgb, var(--accent) 25%, var(--bg));
+}
+.notice-tools button:hover {
+  border-color: var(--accent);
+}
+.inspector .notice-tools + .facts {
+  padding-top: 16px;
+}
+.saved-marks,
+td .saved-marks {
+  display: inline-flex;
+  color: var(--accent);
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+}
+td .saved-marks {
+  margin: 0 0 0 10px;
+}
+.agenda .reminder-status,
+.status-bar .reminder-status,
+.saved-table .pending-time {
+  color: var(--accent);
+}
+.agenda .reminder-status {
+  margin-top: 10px;
+}
+.status-bar .reminder-status {
+  font-size: 11px;
+}
+.reminder-status:hover,
+.muted-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--accent);
+}
+.toolbar.saved-tools {
+  justify-content: space-between;
+}
+.saved-table :is(th, td):not(:nth-child(2)) {
+  white-space: nowrap;
+  width: 1%;
+}
+.saved-table :is(th, td):first-child {
+  padding-right: 0;
+}
+.saved-table td:nth-child(2) .record-link {
+  overflow-wrap: anywhere;
+}
+.saved-table td :is(.record-link, .link, .muted-action) {
+  min-height: 28px;
+}
+.saved-table td .link {
+  font-size: 12px;
+}
+.saved-table td:nth-child(4) .record-link {
+  font-size: 12px;
+}
+.notice-editor {
+  width: 580px;
+}
+.notice-editor form {
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+.notice-editor .editor-body {
+  overflow: auto;
+  padding: 20px 24px;
+}
+.editor-body h2 {
+  overflow-wrap: anywhere;
+  font-size: 17px;
+  line-height: 1.45;
+  margin-bottom: 18px;
+}
+.editor-body .row {
+  font-size: 13px;
+  font-weight: 550;
+}
+.editor-body textarea,
+.editor-body input {
+  font: inherit;
+  color: var(--fg);
+  font-weight: 400;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--bg);
+  padding: 6px 9px;
+}
+.editor-body textarea {
+  display: block;
+  width: 100%;
+  margin: 7px 0 18px;
+  padding: 10px;
+  resize: vertical;
+  min-height: 70px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.editor-body textarea::placeholder {
+  color: var(--secondary);
+}
+.editor-body textarea:focus,
+.editor-body input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.editor-body .reminder-row {
+  margin: 10px 0;
+}
+.reminder-row input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+}
+.reminder-row select.control {
+  width: 180px;
+  font-size: 12px;
+}
+.editor-body p.small {
+  margin-top: 10px;
+  line-height: 1.5;
+}
+.notice-editor footer {
+  padding: 12px 24px;
+  border-top: var(--line);
+  background: var(--shade);
+}
+.notice-editor .feedback {
+  margin: 0 24px 12px;
+}
+.editor-body .row.small,
+.editor-body .row.small button {
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.notice-editor footer span {
+  margin-right: auto;
+}
+@media (max-width: 1150px) {
+  .inspector .notice-tools button {
+    padding: 6px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+}
