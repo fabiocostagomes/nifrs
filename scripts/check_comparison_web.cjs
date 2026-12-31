@@ -17,8 +17,13 @@ async function main(base, ids) {
     await page.goto(base + "/ui");
     await page.locator("#mode.live").waitFor();
     await page.click("#mode-compare");
+    // Ao abrir o separador, a pesquisa de exemplo pode ainda estar em curso.
+    await page.click("#cmp-clear");
     await page.fill("#cmp-input", ids.join(","));
-    const response = page.waitForResponse(r => r.url().includes("/api/v1/compare?"));
+    const response = page.waitForResponse(r => {
+      const url = new URL(r.url());
+      return url.pathname === "/api/v1/compare" && url.searchParams.get("nifs") === ids.join(",");
+    });
     await page.click("#cmp-run");
     const api = await response;
     assert.equal(new URL(api.url()).searchParams.get("cobertura"), "true");
