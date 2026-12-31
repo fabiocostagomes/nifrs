@@ -1,3 +1,4 @@
+import { noticeShift } from '../src/proposals.ts'
 import { contractEnds, estimateEnd } from '../src/deadlines.ts'
 import { participationsCsv, selectedPeople } from '../src/participations.ts'
 import test from 'node:test'
@@ -577,4 +578,96 @@ test('Anúncios com e sem data de publicação, vários atos e datas por confirm
   assert.doesNotMatch(end, /SINALIZAÇÃO|500051070|Comprador|VALARM/)
   await assert.rejects(write({ ...base, mode: 'published' }), /calendário/)
   assert.equal(readFileSync(out, 'utf8'), end)
+})
+
+test('A agenda usa as ligações da edição inteira, mesmo com o sucessor fora da pesquisa', async (t) => {
+  const file = fixture(t)
+  const filter = { mode: 'notices', text: '', from: '', to: '', cpv: '' }
+  const record = (id) => procurement(file, { record: { id, kind: 'notice' } })
+  const list = (extra) => procurement(file, { filter: { ...filter, ...extra } })
+  const out = file + '.ics'
+  const save = (extra = {}, calendar = true) =>
+    atomicExport(out, (fd) =>
+      procurement(file, { filter: { ...filter, ...extra }, output: fd.fd, calendar }),
+    )
+  assert.equal(record('33333').series, null)
+  assert.equal(list({ trail: 'current' }).length, list({}).length)
+  assert.throws(() => list({ trail: 'earlier' }), /ligações/)
+  assert.throws(() => list({ trail: 'constructor' }), /inválido/)
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`
+      DELETE FROM base_anuncios;
+      ALTER TABLE base_anuncios ADD COLUMN data_publicacao TEXT;
+      CREATE TABLE base_anuncios_anteriores(id_anuncio TEXT PRIMARY KEY,anterior_id TEXT,anterior_numero TEXT);
+      CREATE VIEW base_anuncios_relacoes AS SELECT id_anuncio,anterior_id FROM base_anuncios_anteriores WHERE id_anuncio IN ('502','503');
+      INSERT INTO base_anuncios_anteriores VALUES
+        ('502','501','11/2026'),('503','502','12/2026'),('505','504','11/2026'),('506','999','9/2026');
+      INSERT INTO base_anuncios(id_anuncio,n_anuncio,nif_entidade,data_publicacao,data_limite_propostas,preco_base) VALUES
+        ('501','11/2026','500051070','2026-03-01','2026-07-01',100),
+        ('502','12/2026','500051070','2026-03-02','2026-08-01',100),
+        ('503','13/2026','500051070','2026-03-03','2026-06-01',0),
+        ('504','11/2026','500051070','2026-04-04','2026-06-02',NULL),
+        ('505','15/2026','500051070','2026-04-04','2026-06-03',NULL),
+        ('506','16/2026','500051070','2026-04-04','2026-06-04',NULL),
+        ('507','11/2026','500051070','2026-05-01',NULL,0);
+    `)
+  } finally {
+    db.close()
+  }
+  assert.deepEqual(
+    list({ trail: 'current' }).map((x) => x.id),
+    ['507', '503'],
+  )
+  assert.deepEqual(
+    list({ trail: 'uncertain' }).map((x) => x.id),
+    ['504', '505', '506'],
+  )
+  assert.deepEqual(
+    list({ trail: 'earlier' }).map((x) => x.id),
+    ['501', '502'],
+  )
+  assert.deepEqual(
+    list({ trail: 'last' }).map((x) => x.id),
+    ['503'],
+  )
+  assert.equal(list({ text: '#507' })[0].notice.trail, 'alone')
+  assert.equal(list({ text: '#501' })[0].notice.trail, 'earlier')
+  for (const id of ['501', '502', '503']) {
+    const series = record(id).series
+    assert.deepEqual(
+      series.entries.map((r) => [r.id, r.previous]),
+      [
+        ['501', null],
+        ['502', '501'],
+        ['503', '502'],
+      ],
+    )
+    assert.equal(series.more, false)
+    assert.equal(series.entries[2].initial, 0)
+  }
+  assert.equal(record('505').series.entries[0].unresolved, true)
+  const totals = procurement(file, { filter, totals: true })
+  const sum = (k) => totals.reduce((n, r) => n + (r[k] ?? 0), 0)
+  assert.deepEqual(['count', 'dated', 'excluded', 'review'].map(sum), [7, 6, 5, 0])
+  assert.equal(await save({ from: '2026-07-01' }), 0)
+  assert.equal(await save(), 1)
+  assert.match(readFileSync(out, 'utf8'), /BASE #503/)
+  assert.doesNotMatch(readFileSync(out, 'utf8'), /BASE #50[124567]/)
+  assert.equal(await save({}, false), 7)
+  const csv = readFileSync(out, 'utf8')
+  assert.match(csv, /Ligação entre atos/)
+  assert.match(csv, /Há um ato posterior/)
+  assert.match(csv, /Ligação a confirmar/)
+})
+
+test('A diferença entre prazos usa dias civis e não atribui uma variação a datas incoerentes', () => {
+  const date = (due) => ({ due, published: '2024-01-01' })
+  assert.equal(noticeShift(date('2024-02-28'), date('2024-03-01')), 2)
+  assert.equal(noticeShift(date('2024-03-31'), date('2024-04-01')), 1)
+  assert.equal(noticeShift(date('2024-04-01'), date('2024-03-31')), -1)
+  assert.equal(noticeShift(date('2024-03-31'), date('2024-03-31')), 0)
+  for (const before of [undefined, date(null), date('2024-02-30'), date('2023-12-31')]) {
+    assert.equal(noticeShift(before, date('2024-03-30')), null)
+  }
 })

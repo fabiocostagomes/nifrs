@@ -1,4 +1,4 @@
-import type { Act, DueFilter, Due } from './proposals'
+import type { Act, DueFilter, Due, Trail, TrailFilter } from './proposals'
 import type { Recurrence } from './recurrence'
 import type { GroupQuery, MemberFilter } from './cohort'
 import type { ChangeFilter, ChangeSummary } from './change-history'
@@ -608,6 +608,7 @@ export type Change = {
 export type Notifications = 'on' | 'off' | 'weekly'
 export type Palette = { name: string; bg: string; fg: string; accent: string; dark: boolean }
 export type ContractFilter = {
+  trail?: TrailFilter
   due?: DueFilter
   act?: Act
   deadline?: Deadline
@@ -624,7 +625,13 @@ export type ContractFilter = {
 }
 export type Party = { nif: string; name: string; role: string }
 export type Contract = {
-  notice?: { act: string | null; number: string | null; published: string | null; due: Due }
+  notice?: {
+    trail?: Trail
+    act: string | null
+    number: string | null
+    published: string | null
+    due: Due
+  }
   appliedDays?: number
   changeDay?: string | null
   initialEnd?: string | null
@@ -639,6 +646,7 @@ export type Contract = {
   days: number | null
 }
 export type ContractTotal = {
+  excluded?: number
   dated?: number
   review?: number
   year: string | null

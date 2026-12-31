@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
+import { hasNoticeLinks } from './proposals.ts'
 import { publicText } from './public-text.ts'
 
 export type BaseKey = { kind: 'contract' | 'notice'; id: string }
@@ -21,6 +22,34 @@ function notice(row: Row) {
     kind: field(row.tipos_contrato),
     procedure: field(row.modelo_anuncio),
     act: field(row.tipo_ato),
+  }
+}
+
+function noticeSeries(db: DatabaseSync, selected: string) {
+  if (!hasNoticeLinks(db)) return null
+  const rows = db
+    .prepare(
+      `WITH RECURSIVE linked(id) AS (
+    SELECT ? UNION
+    SELECT r.anterior_id FROM base_anuncios_relacoes r JOIN linked l ON l.id=r.id_anuncio
+    UNION
+    SELECT r.id_anuncio FROM base_anuncios_relacoes r JOIN linked l ON l.id=r.anterior_id
+    LIMIT 101
+  )
+  SELECT a.*, (SELECT r.anterior_id FROM base_anuncios_relacoes r WHERE r.id_anuncio=a.id_anuncio) AS previous,
+  ref.anterior_id AS reference
+  FROM linked l JOIN base_anuncios a ON l.id=a.id_anuncio
+  LEFT JOIN base_anuncios_anteriores ref ON ref.id_anuncio=a.id_anuncio
+  ORDER BY a.data_publicacao,a.id_anuncio`,
+    )
+    .all(selected)
+  return {
+    entries: rows.slice(0, 100).map((row) => ({
+      ...notice(row),
+      previous: id(row.previous),
+      unresolved: row.reference != null && !row.previous,
+    })),
+    more: rows.length > 100,
   }
 }
 
@@ -62,6 +91,7 @@ export function baseRecord(db: DatabaseSync, key: BaseKey) {
     return {
       kind: 'notice' as const,
       notice: notice(row),
+      series: noticeSeries(db, key.id),
       contracts: available
         ? Number(
             db.prepare('SELECT count(*) AS n FROM base_contratos WHERE id_anuncio=?').get(key.id)

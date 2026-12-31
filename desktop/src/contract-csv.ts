@@ -1,4 +1,4 @@
-import { dueNotes } from './proposals.ts'
+import { dueNotes, trailNotes } from './proposals.ts'
 import { streamCsv } from './stream-csv.ts'
 import { csvCell } from './csv.ts'
 import type { Contract, ContractFilter } from './types'
@@ -9,6 +9,7 @@ export function contractCsv(
   mode: ContractFilter['mode'],
   progress?: (count: number) => void,
   revised = false,
+  linked = false,
 ) {
   const notices = mode === 'notices'
   const columns = [
@@ -33,6 +34,7 @@ export function contractCsv(
     ...(notices
       ? ['N.º do anúncio', 'Ato', 'Publicação', 'Prazo']
       : ['NIFs dos fornecedores', 'Fornecedores', 'Assinatura', 'Prazo inicial (dias)']),
+    ...(linked ? ['Ligação entre atos'] : []),
     ...(revised
       ? ['Fim estimado inicial', 'Prazo aplicado (dias)', 'Data da modificação do prazo']
       : []),
@@ -64,6 +66,7 @@ export function contractCsv(
           csvCell(item.notice ? dueNotes[item.notice.due] : null),
         )
       else fields.push(...parties('adjudicatario'), csvCell(item.signed), String(item.days ?? ''))
+      if (linked) fields.push(csvCell(item.notice?.trail ? trailNotes[item.notice.trail] : null))
       if (revised)
         fields.push(
           csvCell(item.initialEnd ?? null),

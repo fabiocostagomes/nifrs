@@ -231,7 +231,7 @@ function Agenda({ plan }: { plan: Remote<Plan> }) {
   const notices = useQuery(now, () =>
     hasNotices
       ? window.nifrs.contracts(
-          { mode: 'notices', due: 'dated', text: '', cpv: '', from: now, to: '' },
+          { mode: 'notices', due: 'dated', trail: 'current', text: '', cpv: '', from: now, to: '' },
           'agenda',
         )
       : Promise.resolve([]),

@@ -3,6 +3,7 @@ import { constants, copyFile, readFile, mkdtemp, mkdir, rm } from 'node:fs/promi
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import electron from 'electron'
+import { DatabaseSync } from 'node:sqlite'
 
 // Edição de dezembro de 2026. Perfil e base exclusivos deste ensaio.
 await mkdir('.local', { recursive: true })
@@ -14,6 +15,11 @@ const errors = []
 let app
 try {
   await copyFile(process.env.NIFRS_DB, db, constants.COPYFILE_FICLONE)
+  const source = new DatabaseSync(db, { readOnly: true })
+  const linked = !!source
+    .prepare("SELECT 1 FROM sqlite_schema WHERE name='base_anuncios_relacoes' AND type='view'")
+    .get()
+  source.close()
   app = await _electron.launch({
     executablePath: executable ? resolve(executable) : electron,
     env: { ...process.env, HOME: work },
@@ -92,12 +98,21 @@ try {
   }
   const close = () => w.keyboard.press('Escape')
   await button('Ver procedimento').waitFor()
+  const trail = main.getByRole('combobox', { name: 'Relação entre atos' })
+  if (linked) await trail.waitFor()
+  else assert.equal(await trail.count(), 0)
   await shot('proposal-book')
   await totals(/^73anúncios/)
   await shot('proposal-totals')
-  const calendar = await save('prazos.ics', 'Guardar calendário', /Calendário guardado · 73 datas/)
-  assert.equal(calendar.match(/BEGIN:VEVENT/g)?.length, 73)
-  assert.equal(new Set(calendar.match(/UID:[^\r]+/g)).size, 73)
+  const eligible = linked ? 69 : 73
+  if (linked) await modal.getByText(/O calendário exclui 4/).waitFor()
+  const calendar = await save(
+    'prazos.ics',
+    'Guardar calendário',
+    new RegExp('Calendário guardado · ' + eligible + ' datas'),
+  )
+  assert.equal(calendar.match(/BEGIN:VEVENT/g)?.length, eligible)
+  assert.equal(new Set(calendar.match(/UID:[^\r]+/g)).size, eligible)
   assert.doesNotMatch(calendar, /500900469|508142156|509540716|VALARM|€/)
   const csv = await save('propostas.csv', 'Exportar CSV', /CSV guardado com 73 registos/)
   assert.equal(csv.trim().split(/\r?\n/).length, 74)
@@ -110,6 +125,16 @@ try {
   await to.fill('')
   await totals(/^856anúncios/)
   await close()
+  if (linked) {
+    await trail.selectOption('earlier')
+    await totals(/^43anúncios/)
+    assert.equal(await button('Guardar calendário', modal).count(), 0)
+    await close()
+    await trail.selectOption('current')
+    await totals(/^813anúncios/)
+    await close()
+    await trail.selectOption('all')
+  }
   await kind.selectOption('change')
   await totals(/^149anúncios/)
   await close()
@@ -125,6 +150,48 @@ try {
   assert.equal(await from.isDisabled(), true)
   await totals(/^1285anúncios/)
   assert.equal(await button('Guardar calendário', modal).count(), 0)
+  await close()
+  await due.selectOption('all')
+  const search = main.locator('input[data-search]')
+  await search.fill('#423530')
+  await main.locator('.contract-info').getByText('BASE · Anúncio 423530', { exact: true }).waitFor()
+  await button('Ver procedimento').click()
+  if (linked) {
+    const chain = modal.getByRole('table', { name: 'Atos ligados por referência' })
+    await chain.waitFor()
+    assert.equal(await chain.locator('tbody tr').count(), 2)
+    assert.match(await chain.innerText(), /08 set 2029/)
+    assert.match(await chain.innerText(), /08 out 2029/)
+    assert.match(await chain.innerText(), /\+30 dias/)
+    await shot('proposal-chain')
+    await button('#420979', modal).click()
+    await main
+      .locator('.contract-info')
+      .getByText('BASE · Anúncio 420979', { exact: true })
+      .waitFor()
+    await button('Consultar atos').click()
+    await button('#423530', modal).waitFor()
+    await close()
+    await search.fill('#378392')
+    await main
+      .locator('.contract-info')
+      .getByText('BASE · Anúncio 378392', { exact: true })
+      .waitFor()
+    await button('Ver procedimento').click()
+    await modal.getByText(/Ligação a confirmar/).waitFor()
+    assert.equal(await chain.count(), 0)
+    await close()
+    await search.fill('#452220')
+    await main
+      .locator('.contract-info')
+      .getByText('BASE · Anúncio 452220', { exact: true })
+      .waitFor()
+    await button('Ver procedimento').click()
+    await chain.waitFor()
+    assert.equal(await chain.locator('tbody tr').count(), 19)
+    await chain.locator('tbody tr').last().scrollIntoViewIfNeeded()
+    await shot('proposal-many')
+  } else await modal.getByText(/Esta edição não inclui referências a atos anteriores/).waitFor()
   await close()
   await button('A terminar').click()
   await from.fill('2027-01-05')

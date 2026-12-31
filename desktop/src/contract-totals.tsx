@@ -1,4 +1,4 @@
-import { actLabels, dueLabels } from './proposals'
+import { actLabels, dueLabels, trailLabels } from './proposals'
 import { deadlineLabels } from './deadlines'
 import { bookCaption } from './book-contracts'
 import { useExport } from './use-export'
@@ -33,8 +33,11 @@ export function ContractTotals({
   const notices = filter.mode === 'notices'
   const dated = rows.reduce((n, x) => n + (x.dated ?? 0), 0)
   const review = rows.reduce((n, x) => n + (x.review ?? 0), 0)
+  const linked = notices && rows.some((r) => r.excluded !== undefined)
+  const excluded = rows.reduce((n, x) => n + (x.excluded ?? 0), 0)
+  const eligible = dated - excluded
   const [calendar, setCalendar] = useState(false)
-  const length = calendar ? dated : total
+  const length = calendar ? eligible : total
   const field = notices
     ? 'Prazo para propostas'
     : filter.mode === 'ending'
@@ -45,6 +48,7 @@ export function ContractTotals({
     filter.book && (notices ? 'Carteira · compradores' : 'Carteira · ' + bookCaption(filter.book)),
     notices && filter.act && filter.act !== 'all' && actLabels[filter.act],
     notices && filter.due && filter.due !== 'all' && dueLabels[filter.due],
+    notices && filter.trail && filter.trail !== 'all' && trailLabels[filter.trail],
     filter.announcement && 'Anúncio #' + filter.announcement,
     filter.buyer && 'Comprador ' + filter.buyer,
     filter.supplier && 'Fornecedor ' + filter.supplier,
@@ -61,7 +65,7 @@ export function ContractTotals({
     void task.start(async () => {
       const saved = await window.nifrs.exportContracts(
         filter,
-        ics ? dated : total,
+        ics ? eligible : total,
         ics ? 'ics' : undefined,
       )
       if (!saved) return 'Exportação cancelada.'
@@ -161,15 +165,23 @@ export function ContractTotals({
               </p>
               {notices && (
                 <p className="muted">
-                  Cada ato conta uma vez. Há {count(dated)} com data utilizável, {count(review)} a
+                  Cada ato conta uma vez. Há {count(dated)} com datas coerentes, {count(review)} a
                   confirmar e {count(total - dated - review)} sem prazo. Um prazo publicado não
-                  garante que o procedimento esteja aberto.
+                  garante que o procedimento esteja aberto.{' '}
+                  {linked
+                    ? excluded > 0 && (
+                        <>
+                          O calendário exclui {count(excluded)} com ato posterior ou ligação por
+                          confirmar.
+                        </>
+                      )
+                    : 'Esta edição não permite verificar atos posteriores.'}
                 </p>
               )}
-              {dated > 0 && (
+              {eligible > 0 && (
                 <p className="small">
-                  Calendário · {count(dated)}{' '}
-                  {dated === 1 ? 'evento provisório' : 'eventos provisórios'} de dia inteiro, sem
+                  Calendário · {count(eligible)}{' '}
+                  {eligible === 1 ? 'evento provisório' : 'eventos provisórios'} de dia inteiro, sem
                   alertas
                   {notices
                     ? '. Exclui datas a confirmar e anúncios sem prazo. Confirma a hora nas peças.'
@@ -195,7 +207,7 @@ export function ContractTotals({
                       </p>
                     )}
                     <div className="row">
-                      {dated > 0 && (
+                      {eligible > 0 && (
                         <button className="control" onClick={() => download(true)}>
                           <CalendarDays size={15} />
                           Guardar calendário

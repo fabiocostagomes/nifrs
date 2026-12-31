@@ -456,3 +456,18 @@ meter::-webkit-meter-optimum-value {
   padding-top: 16px;
   margin-top: 20px;
 }
+.notice-timeline {
+  margin-block: 18px;
+  overflow-x: auto;
+}
+.notice-timeline table {
+  width: 100%;
+  white-space: nowrap;
+}
+.notice-timeline tbody tr[aria-current] {
+  background: var(--selected);
+  box-shadow: inset 2px 0 var(--accent);
+}
+.notice-timeline .small {
+  margin-top: 2px;
+}

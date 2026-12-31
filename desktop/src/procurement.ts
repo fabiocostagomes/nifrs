@@ -1,4 +1,4 @@
-import { proposalQuery, type Due } from './proposals.ts'
+import { proposalQuery, type Due, type Trail } from './proposals.ts'
 import { procurementCalendar } from './calendar.ts'
 import { dateSpan } from './civil-date.ts'
 import { publicText, matcher } from './public-text.ts'
@@ -82,8 +82,8 @@ export function procurement(
     const calendar = ending ? deadlines(db, f.deadline) : null
     const when = notices ? 'data_limite_propostas' : (calendar?.date ?? 'data_publicacao')
     const dated = when + ' BETWEEN ? AND ?'
-    const info = notices ? proposalQuery(db, f.act, f.due) : null
-    if (!notices && (f.act || f.due))
+    const info = notices ? proposalQuery(db, f.act, f.due, f.trail) : null
+    if (!notices && (f.act || f.due || f.trail))
       throw new Error('Os filtros de anúncio não se aplicam a contratos.')
     const where: string[] = []
     // Inclui também as datas em falta ou inválidas quando nenhum limite foi pedido.
@@ -97,6 +97,10 @@ export function procurement(
     if (info?.due) {
       where.push('(' + info.state + ')=?')
       params.push(info.due)
+    }
+    if (info?.link) {
+      where.push(info.link)
+      if (info.relation) params.push(info.relation)
     }
     if (f.book !== undefined) {
       const ids = notices ? noticeBuyers(f.book, req.members) : contractIds(f.book, req.members)
@@ -183,8 +187,9 @@ export function procurement(
       if (f.mode === 'published' || req.output === undefined || req.totals)
         throw new Error('Seleção sem calendário de prazos.')
       where.push(usable)
+      if (info?.current && f.trail !== 'current') where.push(info.current)
     }
-    const from = `FROM ${notices ? 'base_anuncios' : 'base_contratos'}${calendar?.join ?? ''} WHERE ${where.join(' AND ') || '1'}`
+    const from = `FROM ${info?.table ?? 'base_contratos'}${calendar?.join ?? ''} WHERE ${where.join(' AND ') || '1'}`
     if (req.calendar && req.output !== undefined) {
       const column = notices ? 'id_anuncio' : 'id_contrato'
       const statement = db.prepare(`SELECT ${column} AS id,${when} AS day ${from} ORDER BY day,id`)
@@ -192,8 +197,9 @@ export function procurement(
     }
     if (req.totals) {
       const price = notices ? 'preco_base' : 'preco_contratual'
+      const excluded = info?.current ? `,sum(${usable} AND NOT (${info.current})) AS excluded` : ''
       const dates = info
-        ? `,sum(${usable}) AS dated,sum((${info.state})='review') AS review`
+        ? `,sum(${usable}) AS dated,sum((${info.state})='review') AS review${excluded}`
         : ending
           ? `,sum(${usable}) AS dated`
           : ''
@@ -235,6 +241,7 @@ export function procurement(
           ...(notices
             ? {
                 notice: {
+                  ...(info?.linked ? { trail: row.trail as Trail } : {}),
                   published: clean(row.published),
                   act: clean(row.act),
                   number: clean(row.number),
@@ -263,7 +270,14 @@ export function procurement(
       }
     }
     if (req.output !== undefined)
-      return contractCsv(req.output, records(true), f.mode, progress, calendar?.revised)
+      return contractCsv(
+        req.output,
+        records(true),
+        f.mode,
+        progress,
+        calendar?.revised,
+        !!info?.linked,
+      )
     return [...records(false)]
   } finally {
     db.close()

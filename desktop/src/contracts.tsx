@@ -1,4 +1,4 @@
-import { actLabels, dueLabels } from './proposals'
+import { actLabels, dueLabels, trailLabels, trailNotes } from './proposals'
 import { useEffect, useRef, useState } from 'react'
 import { Users, ArrowLeftRight, ChevronLeft, ChevronRight, ChartColumn, X } from 'lucide-react'
 import { bookCaption, contractOrigin, contractSeed, buysForBook } from './book-contracts'
@@ -32,6 +32,7 @@ function period(seed: string): ContractFilter {
     mode,
     deadline: 'initial',
     due: undefined,
+    trail: undefined,
     act: undefined,
     announcement: origin === 'announcement' && /^\d+$/.test(first) ? first : '',
     cpv: '',
@@ -62,6 +63,11 @@ export function Contracts({ initial = '' }: { initial?: string }) {
   const enabled = coverage(db, notices ? 'calls' : 'contracts').available
   const rows = value?.slice(0, 100)
   const item = rows?.find((r) => r.id === selected) || rows?.[0]
+  const [links, setLinks] = useState(false)
+  const hasLinks = !!item?.notice?.trail
+  useEffect(() => {
+    if (notices && item) setLinks(hasLinks)
+  }, [notices, item, hasLinks])
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (selected && item?.id === selected)
@@ -76,6 +82,9 @@ export function Contracts({ initial = '' }: { initial?: string }) {
     group ||
     filter.buyer ||
     filter.supplier ||
+    (filter.trail && filter.trail !== 'all') ||
+    (filter.due && filter.due !== 'all') ||
+    (filter.act && filter.act !== 'all') ||
     filter.announcement ||
     filter.from ||
     filter.to ||
@@ -324,11 +333,20 @@ export function Contracts({ initial = '' }: { initial?: string }) {
               edit({ due, ...(due === 'missing' || due === 'review' ? { from: '', to: '' } : {}) })
             }
           />
-          <span className="muted">
-            {filter.due === 'review'
-              ? 'Prazo anterior à publicação ou data inválida.'
-              : 'Confirma o prazo e a hora nas peças.'}
-          </span>
+          {links || filter.trail ? (
+            <Choice
+              label="Relação entre atos"
+              options={trailLabels}
+              value={filter.trail ?? 'all'}
+              change={(trail) => edit({ trail })}
+            />
+          ) : (
+            <span className="muted">
+              {filter.due === 'review'
+                ? 'Prazo anterior à publicação ou data inválida.'
+                : 'Confirma o prazo e a hora nas peças.'}
+            </span>
+          )}
         </div>
       )}
       {ending && (
@@ -395,7 +413,11 @@ export function Contracts({ initial = '' }: { initial?: string }) {
                     <strong>{c.description}</strong>
                     <span className="row-meta">
                       #{c.id} · {c.date ? date(c.date) : 'Sem data'}
-                      {c.procedure && ' · ' + c.procedure}
+                      {c.notice?.trail === 'earlier'
+                        ? ' · Ato posterior'
+                        : c.notice?.trail === 'uncertain'
+                          ? ' · Ligação a confirmar'
+                          : c.procedure && ' · ' + c.procedure}
                     </span>
                   </span>
                   <span className="amount" title={money(c.price)}>
@@ -445,6 +467,14 @@ export function Contracts({ initial = '' }: { initial?: string }) {
             <p className="muted">
               {[item.procedure, item.notice?.act].filter(Boolean).join(' · ')}
             </p>
+            {item.notice?.trail && item.notice.trail !== 'alone' && (
+              <p className={item.notice.trail === 'last' ? 'muted' : 'caution'} role="note">
+                {trailNotes[item.notice.trail]} ·{' '}
+                <button className="link" onClick={() => inspect(true)}>
+                  Consultar atos
+                </button>
+              </p>
+            )}
             {item.notice?.due === 'review' && (
               <p className="caution" role="note">
                 Data a confirmar ·{' '}

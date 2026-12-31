@@ -753,7 +753,10 @@ pub fn ingest_base_anuncios_json(
 
         let mut clear_link =
             tx.prepare("DELETE FROM base_anuncios_anteriores WHERE id_anuncio=?1")?;
-        let mut link=tx.prepare("INSERT INTO base_anuncios_anteriores(id_anuncio,anterior_id,anterior_numero) VALUES (?1,?2,?3)")?;
+        let mut link = tx.prepare(
+            "INSERT INTO base_anuncios_anteriores(id_anuncio, anterior_id, anterior_numero)
+             VALUES (?1, ?2, ?3)",
+        )?;
 
         struct AnunciosVisitor<'a, 'b> {
             entity_cache: &'a mut EntityUpsertCache<'b>,

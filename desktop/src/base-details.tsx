@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { ArrowUpRight, Landmark, X } from 'lucide-react'
 import type { BaseKey, BaseRecord } from './base-record'
+import { noticeShift } from './proposals'
 import { contractEnds } from './deadlines'
 import { count, date, money } from './model'
 import { Notice, OperationLink, useDesk, useQuery } from './shared'
@@ -11,11 +12,98 @@ type Procedure = Extract<BaseRecord, { kind: 'notice' }>
 type Jump = (to: 'notice' | 'contracts', id: string) => void
 
 function days(n: number | null) {
-  return n === null ? '—' : count(n) + (n === 1 ? ' dia' : ' dias')
+  return n === null ? '—' : count(n) + (Math.abs(n) === 1 ? ' dia' : ' dias')
 }
 function difference(before: number | null, after: number | null, format: (n: number) => string) {
   if (before === null || after === null) return '—'
   return (after > before ? '+' : '') + format(after - before)
+}
+
+function NoticeTimeline({ item, record, jump }: { item: Contract; record: Procedure; jump: Jump }) {
+  const { series } = record
+  if (!series)
+    return <p className="caption-note">Esta edição não inclui referências a atos anteriores.</p>
+  const acts = new Map(series.entries.map((r) => [r.id, r]))
+  const uncertain = item.notice?.trail === 'uncertain' || series.entries.some((r) => r.unresolved)
+  if (series.entries.length === 1 && !uncertain)
+    return <p className="caption-note">Sem outros atos ligados por referência nesta edição.</p>
+  return (
+    <section className="notice-timeline">
+      {series.entries.length > 1 && (
+        <>
+          <h3>
+            Atos do procedimento · {count(series.entries.length)}
+            {series.more && '+'}
+          </h3>
+          <table aria-label="Atos ligados por referência">
+            <thead>
+              <tr>
+                <th>Publicação</th>
+                <th>Anúncio</th>
+                <th>Anterior</th>
+                <th>Prazo indicado</th>
+                <th className="num">Preço base</th>
+              </tr>
+            </thead>
+            <tbody>
+              {series.entries.map((row) => {
+                const selected = row.id === item.id
+                const before = row.previous ? acts.get(row.previous) : undefined
+                const shift = noticeShift(before, row)
+                const price =
+                  before?.initial != null && row.initial !== null && before.initial !== row.initial
+                    ? difference(before.initial, row.initial, money)
+                    : null
+                return (
+                  <tr key={row.id} aria-current={selected ? 'true' : undefined}>
+                    <td>{date(row.published)}</td>
+                    <td>
+                      {selected || !row.id ? (
+                        <strong>#{row.id}</strong>
+                      ) : (
+                        <button className="link" onClick={() => jump('notice', row.id!)}>
+                          #{row.id} <ArrowUpRight size={12} />
+                        </button>
+                      )}
+                      <div className="small">{row.number}</div>
+                    </td>
+                    <td>
+                      {row.previous ? '#' + row.previous : row.unresolved ? 'Por confirmar' : '—'}
+                    </td>
+                    <td>
+                      {date(row.due)}
+                      {shift !== null && (
+                        <div className="small">
+                          {shift === 0 ? 'Sem alteração' : (shift > 0 ? '+' : '') + days(shift)}
+                        </div>
+                      )}
+                      {row.due && row.published && row.due < row.published && (
+                        <div className="small">A confirmar</div>
+                      )}
+                    </td>
+                    <td className="num">
+                      {money(row.initial)}
+                      {price && <div className="small">{price}</div>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="caption-note">
+            As variações comparam cada ato com o anterior indicado, em dias de calendário e euros.
+            Confirma a hora e o estado nas peças. {series.more && 'A lista mostra até 100 atos.'}
+          </p>
+        </>
+      )}
+      {uncertain && (
+        <p className="caution" role="note">
+          Ligação a confirmar · Há uma referência sem correspondência segura ou duas publicações sem
+          ordem confirmada. Verifica as peças antes de usar este prazo.
+        </p>
+      )}
+    </section>
+  )
 }
 
 function NoticeDetails({ item, record, jump }: { item: Contract; record: Procedure; jump: Jump }) {
@@ -49,6 +137,7 @@ function NoticeDetails({ item, record, jump }: { item: Contract; record: Procedu
         </p>
       ))}
       <p className="caption-note">{item.cpv}</p>
+      <NoticeTimeline item={item} record={record} jump={jump} />
       <footer>
         {contracts ? (
           <button className="control" onClick={() => jump('contracts', item.id)}>
