@@ -21,7 +21,7 @@ fn schemas() -> Map<String, Value> {
         .for_serialize()
         .with(|s| s.definitions_path = "/components/schemas".into())
         .into_generator();
-    let roots: [(&str, Schema); 25] = [
+    let roots = [
         ("Entity", root::<EntityProfile>(&mut g)),
         ("Analytics", root::<EntityAnalyticsReport>(&mut g)),
         ("Market", root::<Mercado>(&mut g)),
@@ -43,10 +43,14 @@ fn schemas() -> Map<String, Value> {
         ("Build", root::<BuildReport>(&mut g)),
         ("WatchList", root::<Vec<Watched>>(&mut g)),
         ("Changes", root::<Vec<Change>>(&mut g)),
+        ("EntityCohort", root::<EntityCohort>(&mut g)),
+        ("WatchPage", root::<WatchPage>(&mut g)),
         ("WatchSummary", root::<WatchSummary>(&mut g)),
         ("Concentration", root::<Concentracao>(&mut g)),
         ("FundingCall", root::<Aviso>(&mut g)),
+        ("FundingOperation", root::<Operacao>(&mut g)),
         ("FundingCalls", root::<PesquisaAvisos>(&mut g)),
+        ("PlannedFundingCalls", root::<PlanoAvisos>(&mut g)),
     ];
     let mut all = g.take_definitions(true);
     for (name, schema) in roots {
@@ -118,6 +122,7 @@ fn openapi_matches_serialized_types() {
     for name in [
         "Error",
         "FundingCallNotFound",
+        "FundingOperationNotFound",
         "Health",
         "NotFound",
         "Specification",

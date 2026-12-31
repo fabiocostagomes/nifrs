@@ -1,0 +1,154 @@
+.record-dialog .inspector {
+  border: none;
+  padding: 0;
+  background: transparent;
+}
+.record-dialog .inspector .facts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px 24px;
+}
+.paste-list {
+  width: 520px;
+}
+.paste-list .editor-body {
+  padding: 20px 24px;
+}
+.paste-list label {
+  font-weight: 580;
+}
+.paste-list footer {
+  padding: 12px 24px;
+  background: var(--shade);
+  border-top: var(--line);
+  justify-content: flex-end;
+}
+.portfolio-source .search {
+  margin-left: auto;
+}
+.portfolio-source .icon {
+  margin-left: -6px;
+}
+.match-heading {
+  margin: 0 0 5px;
+  flex-wrap: wrap;
+}
+.match-downloads {
+  margin-left: auto;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.explorer > p.feedback {
+  margin: 8px var(--gutter);
+  font-size: 12px;
+}
+.match-content .match-heading h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.match-heading .small {
+  margin-right: auto;
+  padding-inline: 8px;
+}
+.list-info {
+  margin: 9px 0 0;
+}
+.match-content p.muted {
+  margin: 7px 0 13px;
+  line-height: 1.6;
+}
+.match-content .feedback {
+  margin: 6px 0;
+}
+.match-content .notice {
+  padding: 36px 0;
+}
+.crossings :is(td, th) {
+  text-align: left;
+  padding: 13px 10px;
+}
+.crossings th:first-child {
+  white-space: nowrap;
+}
+.crossings .cross-date {
+  font-size: 12px;
+  min-width: 123px;
+  width: 1%;
+  white-space: nowrap;
+}
+.crossings .cross-title {
+  width: 39%;
+}
+.crossings .cross-title,
+.crossings .cross-date {
+  vertical-align: top;
+}
+.record-dialog .crossings .cross-title {
+  width: auto;
+}
+.crossings .cross-party .nif {
+  margin-top: 5px;
+  font-size: 11.5px;
+}
+.crossings .cross-history {
+  width: 1%;
+  white-space: nowrap;
+}
+.crossings .cross-history .link {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 3px 0;
+  font-size: 12px;
+  gap: 10px;
+}
+.cross-history b {
+  color: var(--fg);
+  font-weight: 570;
+}
+.crossings tbody:hover {
+  background: var(--shade);
+}
+.crossings .compact-tools {
+  margin-top: 6px;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.crossings .compact-tools button {
+  justify-content: center;
+  height: 26px;
+  width: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+.crossings .compact-tools button:hover,
+.crossings .compact-tools button[aria-pressed='true'],
+.crossings .compact-tools .populated {
+  background: var(--selected);
+  color: var(--accent);
+}
+.portfolio-missing {
+  margin-top: 18px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.portfolio-missing .row {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: var(--line);
+}
+@media (max-width: 1150px) {
+  .portfolio-source .search {
+    width: 265px;
+  }
+  .crossings .cross-date {
+    min-width: 110px;
+  }
+  .crossings .cross-title {
+    width: 35%;
+  }
+  .crossings :is(td, th) {
+    padding: 10px 7px;
+  }
+}

@@ -96,7 +96,9 @@ pub fn format_batch_csv(rows: &[BatchEntityRow]) -> String {
                 s.lei.clone().unwrap_or_default(),
                 format!("{:.2}", s.prr_beneficiario_final_eur),
                 format!("{:.2}", s.pt2030_fundo_aprovado_eur),
-                format!("{:.2}", s.pt2020_quota_estimada_eur),
+                s.pt2020_estimado()
+                    .map(|value| format!("{value:.2}"))
+                    .unwrap_or_default(),
                 format!("{:.2}", s.eu_fts_contratado_eur),
                 format!("{:.2}", s.base_hist_adjudicatario_eur),
                 format!("{:.2}", s.base_hist_adjudicante_eur),

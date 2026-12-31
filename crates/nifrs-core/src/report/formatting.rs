@@ -87,12 +87,24 @@ pub(super) fn fmt_pct(v: f64) -> String {
     format!("{}%", fmt_dec1(v))
 }
 
-pub(super) fn fmt_pct_0(v: f64) -> String {
-    if !v.is_finite() {
-        return "—".to_string();
+pub(super) fn fmt_quota(percentage: Option<f64>) -> String {
+    match percentage.filter(|v| v.is_finite()) {
+        Some(v) => {
+            let percent = format!("{v:.4}");
+            format!(
+                "{}%",
+                percent
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .replace('.', ",")
+            )
+        }
+        None => "—".to_owned(),
     }
-    let norm = if v.abs() < 0.5 { 0.0 } else { v };
-    format!("{norm:.0}%")
+}
+
+pub(super) fn fmt_montante(value: Option<f64>) -> String {
+    value.map(fmt_eur).unwrap_or_else(|| "—".to_owned())
 }
 
 pub(super) fn fmt_pct_signed(v: f64) -> String {

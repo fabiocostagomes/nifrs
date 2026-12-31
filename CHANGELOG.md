@@ -2,6 +2,54 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
+## Por publicar
+
+As bases anteriores continuam a servir. As ligações entre anúncios e a distinção entre um preço base de 0 € e um preço em falta dependem de uma base construída com esta versão.
+
+- [Atos ligados de um anúncio](docs/desktop.md#seguir-os-atos-de-um-anúncio) no desktop. A ficha mostra a sequência de atos com a diferença de prazo e de preço base. A agenda e o calendário excluem os prazos com ato posterior e as ligações por confirmar.
+- A construção da base guarda a referência ao anúncio anterior e conserva os preços base publicados como zero.
+- [Anúncios da carteira](docs/desktop.md#contratação-e-análise) no desktop, com filtros por tipo de ato e por estado do prazo. Os prazos de anúncios e os fins estimados de contratos podem ser guardados num calendário.
+- [Comparação de dois avisos com aprovações](docs/desktop.md#comparar-dois-avisos-com-aprovações) no desktop. Mostra os beneficiários em comum, as operações e os montantes por NIF, com CSV de todas as páginas. O retrato lê a lista completa dos avisos do PRR com mais de 10 000 beneficiários.
+- [Comparação de entidades com referência fixa](docs/desktop.md#comparar-e-preparar-uma-reunião) no desktop, com relatório A4 e CSV. Na CLI, `nifrs compare --cobertura` indica quantos registos sustentam cada soma. A opção existe também na API e no MCP.
+- As fichas distinguem um montante em falta de um zero publicado nos anúncios do BASE e nos fundos de gestão direta da UE.
+- O início das operações do Portugal 2030 indica apenas a data efetiva. A data prevista fica no seu próprio campo, mesmo que a fonte não publique a efetiva.
+- [Entidades de um setor e de um concelho](docs/desktop.md#entidades-de-um-setor-e-de-um-concelho) no desktop, com cruzamento de CAE, concelho e fonte. Na CLI, usa `nifrs grupo`.
+- [Histórico de alterações](docs/desktop.md#histórico-de-alterações) no desktop com todas as páginas, filtros e resumo CSV. Na CLI, `nifrs watch history` consulta o histórico sem o alterar.
+- [Agenda de conclusões](docs/desktop.md#agenda-de-conclusões) em Operações e Carteiras. Separa datas previstas, efetivas, ausentes e a confirmar. Permite exportar um calendário por projeto, com referência no CSV e sem informação dos participantes.
+- [Pesquisa rápida](docs/desktop.md#pesquisa-rápida) no desktop com **Ctrl+Shift+K**. Abre fichas por NIF, nome, aviso, operação ou ID do BASE, sinaliza nomes repetidos e mantém os filtros da página de origem.
+- [Fim estimado dos contratos](docs/desktop.md#rever-o-fim-estimado-dos-contratos) pelo prazo inicial ou pelo último prazo publicado. O detalhe sinaliza ambiguidades e os totais e o CSV aplicam o mesmo critério de duração.
+- [Contratação por carteira](docs/desktop.md#contratação-da-carteira) no desktop, com compras, fornecimentos, contratos partilhados e relações entre membros. O total conta cada contrato uma vez e abre a mesma seleção no Portal BASE local.
+- A Web local liga a ficha de cada entidade às operações de financiamento. Permite consultar um código exato, filtrar os participantes e seguir o aviso de origem.
+- **F4** no terminal abre as operações da ficha ou um código exato, com acesso aos participantes, valores individuais e respetivas entidades.
+- [Quotas do Portugal 2020](docs/operacoes.md#quotas-e-montantes-em-falta-no-quadro-2020) com cobertura do aprovado e do executado em separado. Uma participação incompleta deixa de receber o total da operação. Linhas do mesmo NIF numa operação contam uma vez nas fichas, rankings, setores e comparações.
+- [Financiamento das carteiras](docs/desktop.md#financiamento-da-carteira) por entidade e por projeto. As operações em comum contam uma vez e os montantes representam as participações do grupo escolhido. No MAR 2020 a edição da participação corresponde à publicação das operações.
+
+- As aprovações mostram a cobertura das atividades, com acesso às operações de cada divisão CAE. A API e o MCP reutilizam os totais da mesma edição nas consultas sucessivas de avisos.
+
+- [Ficha de operação](docs/operacoes.md) na CLI, API e MCP para consultar os valores globais, os participantes coletivos e as parcelas individuais por papel. A ficha distingue dados publicados de estimativas proporcionais.
+
+- [Operações de financiamento](docs/desktop.md#operações-de-financiamento) na aplicação de computador. As aprovações, a ficha de cada entidade e os contratos ligados ao PRR abrem os projetos correspondentes. A pesquisa distingue o montante global da participação selecionada e permite exportar todas as páginas para CSV.
+
+- O histórico de cada contrato permite seguir o anúncio, as modificações e as referências ao PRR. Os atos da mesma data com valores divergentes têm um aviso. Corrigida a apresentação de códigos CPV que coincidiam com o formato de um NIF pessoal.
+
+- [Pesquisa de contratos por comprador e fornecedor](docs/desktop.md#contratação-e-análise) com acesso a partir das relações entre entidades. Os totais anuais e a exportação CSV incluem todas as páginas da seleção, sem repetir contratos com vários fornecedores ou categorias.
+
+- [Relatório imprimível e calendário](docs/desktop.md#relatório-e-calendário) na aplicação de computador. O relatório separa a mediana da edição das participações individuais. Os calendários distinguem as datas previstas dos lembretes pessoais e excluem notas e listas de entidades. As exportações locais preservam o ficheiro anterior se a gravação falhar.
+
+- O PRR conta projetos distintos por NIF e papel na ficha, na comparação, na consulta em lote e nos rankings. As parcelas da mesma participação somam-se mesmo quando têm o mesmo valor. A correção funciona com a base instalada.
+
+- [Carteiras privadas](docs/desktop.md#carteiras-privadas) por nome na aplicação de computador. As listas mantêm os NIFs ao mudar de base, identificam as entidades ausentes e permitem consultar fichas, comparar e cruzar avisos sem ativar o acompanhamento.
+
+- Pesquisa de entidades por teclado, com indicação de nomes partilhados por vários NIFs nos resultados.
+- A comparação de entidades distingue ausência de dados, falta de registos e totais a zero. Os períodos dão acesso às fontes, às datas de incorporação e aos avisos de atualização.
+- [Do NIF ao plano](docs/avisos.md#do-nif-ao-plano) na CLI, TUI, Web, API e MCP. O filtro por beneficiário pesquisa as listas completas de aprovações comparáveis e preserva os totais por edição. Usa **F3** sobre uma entidade na TUI ou a ligação na ficha **PT2030** da Web local.
+- [Cruzamentos](docs/desktop.md#cruzar-entidades-com-avisos) na aplicação de computador. Consulta as previsões a partir da ficha de uma entidade, do acompanhamento, da seleção de comparação ou de uma lista temporária de NIFs. A exportação CSV respeita os filtros e exclui notas privadas.
+- [Avisos previstos com histórico](docs/avisos.md#avisos-previstos-com-histórico) no Portugal 2030. A CLI (`nifrs aviso --previstos`), a Web, a API e o MCP mostram previsões do Plano Anual e aprovações comparáveis por edição. As bases anteriores mantêm as consultas históricas. Para consultar as previsões é necessária uma base que inclua o plano.
+- Na TUI, `F2` alterna entre o plano e a pesquisa de entidades. `nifrs tui --previstos` aceita uma pesquisa e a opção `--desde`.
+- [Aplicação de computador](docs/desktop.md) em Electron, React e Rust com pesquisa geral, fichas de entidades, comparação, acompanhamento, dossiês, contratação pública, avisos previstos, aprovações, rankings e análise por setor e concelho. Em Linux, pode usar o tema ativo do Omarchy.
+- [Beneficiários recorrentes](docs/desktop.md#beneficiários-recorrentes) na aplicação de computador. As previsões com duas ou mais edições comparáveis permitem cruzar os beneficiários por NIF, filtrar por participação e consultar as operações de cada edição.
+- [Favoritos, notas privadas e lembretes](docs/desktop.md#favoritos-notas-privadas-e-lembretes) em Avisos previstos e Aprovações. A nova lista **Acompanhar → Avisos** mantém os dados no perfil local entre atualizações da base. As notificações mostram apenas o número de lembretes por tratar.
+
 ## [0.19.0] — 2026-12-28
 
 Basta atualizar o executável. O esquema SQLite v11 mantém-se e a base instalada continua a servir.

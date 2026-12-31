@@ -3,7 +3,7 @@ use nifrs_core::vies::{ViesCheckResult, ViesStatus};
 
 use super::analytics::{print_analytics_body, print_financas_municipais};
 use super::{
-    Palette, clean, fmt_bar, fmt_eur, fmt_eur_signed, fmt_int, fmt_opt_eur, fmt_pct,
+    Palette, clean, fmt_amount, fmt_bar, fmt_eur, fmt_eur_signed, fmt_int, fmt_opt_eur, fmt_pct,
     fmt_pct_signed, fmt_snapshot_ts, truncate,
 };
 
@@ -180,7 +180,9 @@ pub fn print_profile(p: &EntityProfile) {
                 op.codigo_operacao,
                 nome,
                 op.papel.as_deref().unwrap_or("-"),
-                fmt_pct(op.percentagem.unwrap_or(100.0)),
+                op.percentagem
+                    .map(fmt_pct)
+                    .unwrap_or_else(|| "quota desconhecida".to_owned()),
                 cofin,
                 fmt_eur(op.entidade_fundo_aprovado.unwrap_or(0.0)),
                 fmt_eur(op.operacao_fundo_aprovado_total.unwrap_or(0.0)),
@@ -195,9 +197,12 @@ pub fn print_profile(p: &EntityProfile) {
         println!(
             "  Operações: {} | apoio aprovado (quota estimada): {} | executado: {}",
             fmt_int(p.pt2020.total_operacoes),
-            pal.green_bold(&fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado)),
-            fmt_eur(p.pt2020.apoio_executado_proporcional_estimado),
+            pal.green_bold(&fmt_amount(p.pt2020.aprovado_estimado())),
+            fmt_amount(p.pt2020.executado_estimado()),
         );
+        if let Some(nota) = p.pt2020.nota_cobertura() {
+            println!("  {nota}");
+        }
         for op in &p.pt2020.operacoes {
             let nome = truncate(op.designacao.as_deref().unwrap_or("-"), 60);
             let geo = op
@@ -207,13 +212,16 @@ pub fn print_profile(p: &EntityProfile) {
                 .map(|g| format!(" · {}", clean(g)))
                 .unwrap_or_default();
             println!(
-                "    - [{} | {}] {} ({}{}) | apoio operação: {} [{}]",
+                "    - [{} | {}] {} ({}{}) | apoio operação: {} | parte estimada: {} [{}]",
                 op.programa_fonte,
                 op.codigo_operacao,
                 nome,
-                fmt_pct(op.percentagem.unwrap_or(100.0)),
+                op.percentagem
+                    .map(fmt_pct)
+                    .unwrap_or_else(|| "quota desconhecida".to_owned()),
                 geo,
-                fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
+                fmt_amount(op.operacao_apoio_aprovado),
+                fmt_amount(op.aprovado_estimado()),
                 op.estado.as_deref().unwrap_or("-"),
             );
         }
@@ -240,11 +248,11 @@ pub fn print_profile(p: &EntityProfile) {
             ))
         );
         println!(
-            "  Registos: {} ({} projetos) | contratado: {} | consumido: {}",
+            "  Registos: {} ({} projetos) | contratado ou estimado: {} | consumido: {}",
             fmt_int(fts.total_registos),
             fmt_int(fts.total_projetos_distintos),
-            pal.green_bold(&fmt_eur(fts.montante_contratado_total)),
-            fmt_eur(fts.montante_consumido_total),
+            pal.green_bold(&fts.format_contracted(fmt_eur)),
+            fts.format_consumed(fmt_eur),
         );
         if !fts.totais_por_programa.is_empty() {
             let progs: Vec<String> = fts
@@ -255,7 +263,12 @@ pub fn print_profile(p: &EntityProfile) {
                     format!(
                         "{}: {} ({})",
                         truncate(&pr.programa, 34),
-                        fmt_eur(pr.montante_contratado),
+                        nifrs_core::query::covered_amount(
+                            pr.montante_contratado,
+                            pr.num_registos,
+                            pr.sem_contratado_ou_estimado,
+                            fmt_eur
+                        ),
                         fmt_int(pr.num_registos)
                     )
                 })
@@ -284,14 +297,14 @@ pub fn print_profile(p: &EntityProfile) {
                 .or(g.assunto.as_deref())
                 .or(g.programa.as_deref())
                 .unwrap_or("-");
-            let val = g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0);
+            let val = g.format_contracted(fmt_eur);
             println!(
                 "    - [{} | {}] {} | {} (consumido: {}){}",
                 g.ano,
                 truncate(g.programa.as_deref().unwrap_or("-"), 32),
                 truncate(title, 52),
-                fmt_eur(val),
-                fmt_eur(g.montante_consumido.unwrap_or(0.0)),
+                val,
+                g.format_consumed(fmt_eur),
                 tag_str,
             );
         }
@@ -417,7 +430,7 @@ pub fn print_profile(p: &EntityProfile) {
             println!(
                 "  Anúncios publicados (entidade adjudicante): {} | preço base acumulado: {}",
                 fmt_int(an.total_anuncios),
-                fmt_eur(an.preco_base_total),
+                an.format_prices(fmt_eur),
             );
             for item in &an.registos {
                 let num_lbl = item

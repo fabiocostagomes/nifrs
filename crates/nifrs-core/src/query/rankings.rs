@@ -525,7 +525,7 @@ impl Database {
                     format!(
                         r#"
                         WITH top_nifs AS (
-                            SELECT p.nif, COUNT(*) AS cnt,
+                            SELECT p.nif, COUNT(DISTINCT p.cd_projeto) AS cnt,
                                    COALESCE(SUM(p.valor_contratado), 0.0) AS val,
                                    COALESCE(SUM(p.valor_pago), 0.0) AS val2
                             FROM prr_entidades p
@@ -550,7 +550,7 @@ impl Database {
                         r#"
                         SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
                                EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
-                               COUNT(*),
+                               COUNT(DISTINCT p.cd_projeto),
                                COALESCE(SUM(p.valor_contratado), 0.0),
                                COALESCE(SUM(p.valor_pago), 0.0)
                         FROM prr_entidades p
@@ -610,14 +610,19 @@ impl Database {
             RankingSource::Pt2020 => {
                 params_vec.push(rusqlite::types::Value::Integer(limit as i64));
                 let lim_idx = params_vec.len();
+                let quotas = r#"
+                        SELECT nif, codigo_operacao,
+                               CASE WHEN count(percentagem)=count(*) THEN sum(percentagem) END AS percentagem
+                        FROM pt2020_beneficiarios GROUP BY nif,codigo_operacao
+                "#;
                 let sql_body = if defer_ent_join {
                     format!(
                         r#"
                         WITH top_nifs AS (
                             SELECT b.nif, COUNT(*) AS cnt,
-                                   COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0) AS val,
-                                   COALESCE(SUM(COALESCE(o.apoio_executado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0) AS val2
-                            FROM pt2020_beneficiarios b
+                                   COALESCE(SUM(o.apoio_aprovado * b.percentagem / 100.0), 0.0) AS val,
+                                   COALESCE(SUM(o.apoio_executado * b.percentagem / 100.0), 0.0) AS val2
+                            FROM ({quotas}) b
                             LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
                             GROUP BY b.nif
                             ORDER BY val DESC
@@ -638,9 +643,9 @@ impl Database {
                         SELECT e.nif, e.kind, e.nome_principal, e.sede, e.cae, e.pme,
                                EXISTS(SELECT 1 FROM startups s WHERE s.nif = e.nif),
                                COUNT(*),
-                               COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0),
-                               COALESCE(SUM(COALESCE(o.apoio_executado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0)
-                        FROM pt2020_beneficiarios b
+                               COALESCE(SUM(o.apoio_aprovado * b.percentagem / 100.0), 0.0),
+                               COALESCE(SUM(o.apoio_executado * b.percentagem / 100.0), 0.0)
+                        FROM ({quotas}) b
                         LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
                         JOIN entidades e ON e.nif = b.nif
                         {where_clause}

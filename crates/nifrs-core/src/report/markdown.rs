@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use super::ReportBlock;
 use super::formatting::{
-    fmt_eur, fmt_eur_signed, fmt_int, fmt_pct, fmt_pct_0, fmt_pct_signed, format_gleif_address,
-    format_snapshot_ts, format_year_range,
+    fmt_eur, fmt_eur_signed, fmt_int, fmt_montante, fmt_pct, fmt_pct_signed, fmt_quota,
+    format_gleif_address, format_snapshot_ts, format_year_range,
 };
 use crate::nif::sanitize_cp1252_control_chars;
 use crate::query::{
@@ -134,20 +134,24 @@ pub(super) fn render_markdown(
     if p.pt2020.total_operacoes > 0 {
         let _ = writeln!(
             out,
-            "| PT2020 / MAR2020 (AD&C) | {} | {} (quota estimada · exec.: {}) |",
+            "| PT2020 / MAR2020 (AD&C) | {} | {} (quota estimada · exec.: {}){} |",
             fmt_int(p.pt2020.total_operacoes),
-            fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado),
-            fmt_eur(p.pt2020.apoio_executado_proporcional_estimado),
+            fmt_montante(p.pt2020.aprovado_estimado()),
+            fmt_montante(p.pt2020.executado_estimado()),
+            p.pt2020
+                .nota_cobertura()
+                .map(|note| format!(" · {note}"))
+                .unwrap_or_default(),
         );
     }
     if p.eu_fts.total_registos > 0 {
         let _ = writeln!(
             out,
-            "| Fundos UE diretos (EU FTS) | {} ({} projetos) | {} (contratado · cons.: {}) |",
+            "| Fundos UE diretos (EU FTS) | {} ({} projetos) | {} (contratado ou estimado · consumido {}) |",
             fmt_int(p.eu_fts.total_registos),
             fmt_int(p.eu_fts.total_projetos_distintos),
-            fmt_eur(p.eu_fts.montante_contratado_total),
-            fmt_eur(p.eu_fts.montante_consumido_total),
+            p.eu_fts.format_contracted(fmt_eur),
+            p.eu_fts.format_consumed(fmt_eur),
         );
     }
     if let Some(h) = &p.portal_base.resumo_historico {
@@ -185,7 +189,7 @@ pub(super) fn render_markdown(
             out,
             "| Portal BASE — Anúncios | {} | {} (preço base) |",
             fmt_int(an.total_anuncios),
-            fmt_eur(an.preco_base_total),
+            an.format_prices(fmt_eur),
         );
     }
     if p.subvencoes.total_recebidas > 0 {
@@ -295,18 +299,19 @@ pub(super) fn render_markdown(
             let _ = writeln!(out, "### PT2020 / MAR2020 — AD&C\n");
             let _ = writeln!(
                 out,
-                "| Fonte | Código | Programa | Quota | Apoio Operação |"
+                "| Fonte | Código | Programa | Quota | Apoio à operação | Parte estimada |"
             );
-            let _ = writeln!(out, "| :--- | :--- | :--- | ---: | ---: |");
+            let _ = writeln!(out, "| :--- | :--- | :--- | ---: | ---: | ---: |");
             for op in &p.pt2020.operacoes {
                 let _ = writeln!(
                     out,
-                    "| {} | `{}` | {} | {} | {} |",
+                    "| {} | `{}` | {} | {} | {} | {} |",
                     escape_md_cell(&op.programa_fonte),
                     escape_md_cell(&op.codigo_operacao),
                     escape_md_cell(op.programa_operacional.as_deref().unwrap_or("-")),
-                    fmt_pct_0(op.percentagem.unwrap_or(100.0)),
-                    fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
+                    fmt_quota(op.percentagem),
+                    fmt_montante(op.operacao_apoio_aprovado),
+                    fmt_montante(op.aprovado_estimado()),
                 );
             }
             let _ = writeln!(out);
@@ -331,10 +336,8 @@ pub(super) fn render_markdown(
                     g.ano,
                     escape_md_cell(g.programa.as_deref().unwrap_or("-")),
                     escape_md_cell(subj),
-                    fmt_eur(g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0)),
-                    g.montante_consumido
-                        .map(fmt_eur)
-                        .unwrap_or_else(|| "-".into()),
+                    g.format_contracted(fmt_eur),
+                    g.format_consumed(fmt_eur),
                 );
             }
             let _ = writeln!(out);

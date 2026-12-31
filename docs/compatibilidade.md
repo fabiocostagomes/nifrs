@@ -15,6 +15,7 @@ A API de consulta usa o prefixo `/api/v1`. A versão do programa, a versão da A
 | Situação | API | CLI com `--json` | MCP |
 |---|---|---|---|
 | Entidade sem registo na base | 404 e `error` | `{"found": false, "nif": "…"}`, código 0 | `{"found": false, "nif": "…"}` |
+| Operação ausente | 404 e `error` | `{"found": false, "operacao": "…"}`, código 0 | Igual à CLI |
 | Aviso sem operações aprovadas | 404 e `error` | `{"found": false, "aviso": "…"}`, código 0 | `{"found": false, "aviso": "…"}` |
 | NIF ou parâmetro inválido | 400 e `error` | `{"error": "…"}` em stderr, código 1 | `isError` e uma mensagem |
 | Rota ou método inexistente | 404 ou 405 e `error` | Mensagem de ajuda em stderr, código 2 | `isError` ou erro JSON-RPC |
@@ -93,3 +94,31 @@ A CLI termina com o código 141 quando o leitor fecha o pipe antes do fim da res
 O esquema SQLite e as respostas anteriores mantêm-se. A rota `/api/v1/entities/{nif}/market`, o comando `market` e a ferramenta MCP `entity_market` devolvem o mesmo objeto. `concentracao` tem um elemento por papel e `comparacao` pode estar vazia se não houver contratos na categoria pedida ou se a base for anterior ao esquema v10. Um código CPV inválido devolve HTTP 400. Lê os [critérios e limitações](mercado.md) antes de interpretar as medianas.
 
 Na v0.16.1, a categoria usada sem `cpv` passa a ser a de maior valor com pelo menos três contratos. Indica `cpv` para obter sempre a mesma categoria. Cada elemento de `categorias` inclui `valor_total` e a lista está ordenada por valor, com as categorias de menos de três contratos no fim.
+
+## Atos do Portal BASE
+
+O leitor aceita as bases v11 anteriores. As novas construções preservam um preço base numérico igual a zero. Uma célula vazia, um valor negativo ou «Inexistente» continuam sem montante. O zero descreve a publicação, sem indicar que o fornecimento é gratuito. As bases anteriores podem ter um preço nulo nesses casos. A próxima construção com as mesmas entradas volta a importar os ficheiros.
+
+A tabela opcional `base_anuncios_anteriores` conserva a referência de `anuncioAnterior` quando só há uma, com identificador numérico e número no formato série/ano. A referência pode pertencer a um ano ausente. A vista `base_anuncios_relacoes` só liga dois atos quando o ID e o número do anterior coincidem, o comprador é o mesmo e as datas de publicação são válidas e estritamente crescentes. Se um anúncio aparecer várias vezes, a última ocorrência aceite também substitui a referência anterior. Um número igual, por si só, não identifica um procedimento.
+
+## Reconciliação por entidade
+
+Numa base completa do esquema v11 ou posterior, compara os resultados de `batch` com consultas independentes por fonte. O teste lê os NIFs da tabela de entidades, por ordem, e verifica a identificação, os contadores, os valores e os dois indicadores lógicos. A tolerância de valores em euros é inferior a meio cêntimo. Os totais do BASE usam o histórico da fonte. As modificações usam o último preço disponível de cada contrato. A contagem de projetos do PRR agrupa as parcelas por beneficiário final e código.
+
+```bash
+python3 -B scripts/audit_batch.py target/release/nifrs data/nifrs.sqlite
+```
+
+Para uma amostra inicial, acrescenta `--limit 500`. A verificação completa pode demorar vários minutos. Mantém a base e o executável estáveis até terminar. A execução é local e em modo de leitura. Os NIFs seguem pela entrada padrão do processo. O relatório indica quantas entidades foram verificadas e quantas diferenças houve por indicador, sem listar NIFs ou montantes. O comando termina com erro se detetar diferenças. A concordância confirma a leitura da edição instalada e não certifica a cobertura das fontes oficiais.
+
+### Conferir as fichas detalhadas
+
+Para comparar a resposta da API com a base, executa a partir da raiz do projeto com o binário desta revisão e uma edição que inclua as fontes completas.
+
+```bash
+python3 -B scripts/audit_profiles.py target/release/nifrs data/nifrs.sqlite --limit 500
+```
+
+O verificador abre a API em `127.0.0.1` numa porta atribuída pelo sistema e termina o processo no fim. Confere o formato das respostas, 36 indicadores por NIF e o tamanho de nove listas. Procura repetições nas operações e nos contratos. Para o PRR, o mesmo projeto pode constar de dois papéis diferentes. A execução estimada do Portugal 2020 respeita as percentagens em falta. A parte histórica do BASE é comparada em separado do detalhe dos anos disponíveis.
+
+Retira `--limit` para percorrer todas as fichas. Para repartir o trabalho, usa por exemplo `--offset 50000 --limit 50000` para o segundo grupo de 50 mil NIFs, ordenados por identificador na mesma base. O parâmetro `--per-list` controla a dimensão pedida por lista, entre 1 e 200, com 30 por omissão. O relatório agrega divergências por categoria, sem reproduzir fichas, montantes ou identificadores. Mantém a base e o binário inalterados durante a leitura.

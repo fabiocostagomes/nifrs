@@ -62,6 +62,15 @@ $("content").onclick = event => {
     openEntityFromAnalytics(button.dataset.openNif);
     return;
   }
+  if (button.dataset.entityPlan) {
+    openEntityPlan(button.dataset.entityPlan);
+    return;
+  }
+  if (button.dataset.openOperation) {
+    setAppMode("operations");
+    openOperation(button.dataset.openOperation, button);
+    return;
+  }
   if (button.dataset.openCall) {
     setAppMode("calls", button.dataset.openCall);
     return;

@@ -1,0 +1,159 @@
+.operation-detail h2 {
+  overflow-wrap: anywhere;
+}
+.operation-origin {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.operation-origin .link {
+  flex-shrink: 0;
+}
+.operation-facts {
+  margin-block: 15px;
+  font-size: 12px;
+}
+.operation-facts div {
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr);
+  gap: 4px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: var(--line);
+}
+.operation-facts dt {
+  color: var(--secondary);
+}
+.operation-detail .participant-actions {
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.operation-detail .participant-actions .control {
+  font-size: 12px;
+}
+.operation-detail .participants td,
+.operation-detail .participants th {
+  padding: 10px 8px;
+  font-size: 12px;
+}
+.participants .record-link {
+  text-wrap: pretty;
+  font-size: 12px;
+}
+.participants tr[data-origin='true'] td {
+  background: var(--shade);
+}
+.participants tr[data-origin='true'] td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+article .funding-links {
+  margin: 22px 0 10px;
+}
+.stats .project-count {
+  font-size: inherit;
+}
+.breakdown .activity-counts :is(td, th) {
+  font-size: 12px;
+  padding: 8px;
+}
+.breakdown .activity-counts th {
+  position: static;
+}
+.activity-counts td:nth-child(2) {
+  width: 65%;
+}
+.toolbar.projects-toolbar {
+  flex-wrap: wrap;
+  padding-block: 9px;
+}
+.toolbar.projects-toolbar input {
+  width: 155px;
+}
+.toolbar.projects-toolbar select {
+  max-width: min(242px, 26vw);
+  font-size: 12px;
+}
+.toolbar.project-scope {
+  background: var(--shade);
+}
+.project-scope .call-scope {
+  gap: 2px;
+}
+.call-scope .link {
+  font-size: 12px;
+}
+.project-summary,
+.project-footer {
+  flex-shrink: 0;
+  padding: 12px var(--gutter);
+}
+.project-summary {
+  font-size: 14px;
+}
+.project-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--gutter);
+}
+.project-results table {
+  margin: 0;
+}
+.project-results thead th {
+  top: 0;
+}
+.project-results td,
+.project-results th {
+  padding: 10px 8px;
+  font-size: 12px;
+}
+.project-results td:first-child {
+  min-width: 190px;
+  width: 42%;
+}
+.project-results td:nth-child(2) {
+  width: 19%;
+}
+.project-results td:nth-child(3) {
+  min-width: 80px;
+  max-width: 142px;
+}
+.project-results .record-link {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.project-results td small {
+  font-size: 11.5px;
+}
+.project-footer {
+  border-top: var(--line);
+}
+.project-export {
+  width: 640px;
+}
+.project-export footer {
+  border-top: var(--line);
+  padding-top: 16px;
+  margin-top: 20px;
+}
+
+.completion-dates {
+  padding-block: 9px;
+  font-size: 12px;
+}
+.completion-dates select {
+  max-width: 100%;
+  font-size: 12px;
+}
+.completion-dates .small {
+  display: block;
+  flex-basis: 100%;
+}
+.completion-dates .link {
+  white-space: nowrap;
+}

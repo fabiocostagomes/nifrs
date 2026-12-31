@@ -231,7 +231,7 @@ pub(super) fn build_base_lines<'a>(
         lines.push(Line::from(format!(
             "Anúncios (adjudicante): {} | Preço base acumulado: {}",
             fmt_int(an.total_anuncios),
-            fmt_eur(an.preco_base_total),
+            an.format_prices(fmt_eur),
         )));
         for item in &an.registos {
             let mut ahead = vec![

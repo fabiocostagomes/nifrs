@@ -216,6 +216,10 @@ pub struct IneFinancasMunicipaisAno {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EuFtsSummary {
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_contratado_ou_estimado: u64,
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_consumido: u64,
     pub total_registos: u64,
     pub total_projetos_distintos: u64,
     pub montante_contratado_total: f64,
@@ -225,9 +229,50 @@ pub struct EuFtsSummary {
     pub registos: Vec<EuFtsGrantItem>,
 }
 
+/// Apresenta a soma apenas quando existe pelo menos um valor publicado.
+/// A contagem refere-se a toda a seleção, independentemente do limite de detalhe.
+pub fn covered_amount(value: f64, total: u64, missing: u64, format: fn(f64) -> String) -> String {
+    if total == 0 {
+        return "Sem registos".into();
+    }
+    if missing >= total {
+        return format!("Sem valor (0 de {total})");
+    }
+    if missing > 0 {
+        return format!("{} ({} de {total})", format(value), total - missing);
+    }
+    format(value)
+}
+
+impl EuFtsSummary {
+    pub fn format_contracted(&self, euros: fn(f64) -> String) -> String {
+        covered_amount(
+            self.montante_contratado_total,
+            self.total_registos,
+            self.sem_contratado_ou_estimado,
+            euros,
+        )
+    }
+    pub fn format_consumed(&self, euros: fn(f64) -> String) -> String {
+        covered_amount(
+            self.montante_consumido_total,
+            self.total_registos,
+            self.sem_consumido,
+            euros,
+        )
+    }
+    pub fn comparable(&self) -> bool {
+        self.total_registos > 0 && self.sem_consumido == 0 && self.sem_contratado_ou_estimado == 0
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EuFtsProgramaTotal {
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_contratado_ou_estimado: u64,
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_consumido: u64,
     pub programa: String,
     pub num_registos: u64,
     pub montante_contratado: f64,
@@ -286,6 +331,22 @@ pub struct EuFtsGrantItem {
     pub nuts2: Option<String>,
 }
 
+impl EuFtsGrantItem {
+    pub fn format_contracted(&self, euros: fn(f64) -> String) -> String {
+        match (self.montante_contratado, self.montante_estimado) {
+            (Some(value), _) => euros(value),
+            (None, Some(value)) => format!("{} (est.)", euros(value)),
+            (None, None) => "—".into(),
+        }
+    }
+
+    pub fn format_consumed(&self, euros: fn(f64) -> String) -> String {
+        self.montante_consumido
+            .map(euros)
+            .unwrap_or_else(|| "—".into())
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Pt2030Summary {
@@ -337,9 +398,63 @@ pub struct Pt2030Operation {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Pt2020Summary {
     pub total_operacoes: u64,
+    /// Operações sem percentagem completa para o NIF. Contam para o total
+    /// de operações e ficam fora das somas proporcionais.
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub operacoes_sem_percentagem: u64,
+    /// Faltam a quota completa ou o montante aprovado da operação.
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub operacoes_sem_aprovado_estimado: u64,
+    /// Faltam a quota completa ou o montante executado da operação.
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub operacoes_sem_executado_estimado: u64,
     pub apoio_aprovado_proporcional_estimado: f64,
     pub apoio_executado_proporcional_estimado: f64,
     pub operacoes: Vec<Pt2020Operation>,
+}
+
+impl Pt2020Summary {
+    /// Só os montantes com percentagem conhecida contribuem para a estimativa.
+    pub fn aprovado_estimado(&self) -> Option<f64> {
+        (self.total_operacoes > self.operacoes_sem_aprovado_estimado)
+            .then_some(self.apoio_aprovado_proporcional_estimado)
+    }
+    pub fn executado_estimado(&self) -> Option<f64> {
+        (self.total_operacoes > self.operacoes_sem_executado_estimado)
+            .then_some(self.apoio_executado_proporcional_estimado)
+    }
+
+    /// Evita dividir montantes que cobrem conjuntos diferentes de operações.
+    pub fn cobertura_completa(&self) -> bool {
+        self.operacoes_sem_aprovado_estimado == 0 && self.operacoes_sem_executado_estimado == 0
+    }
+
+    pub fn nota_cobertura(&self) -> Option<String> {
+        if self.cobertura_completa() {
+            return None;
+        }
+        let total = self.total_operacoes;
+        let mut nota = format!(
+            "Estimativas em {}/{} operações para o aprovado e {}/{} para o executado",
+            total.saturating_sub(self.operacoes_sem_aprovado_estimado),
+            total,
+            total.saturating_sub(self.operacoes_sem_executado_estimado),
+            total
+        );
+        if self.operacoes_sem_percentagem > 0 {
+            nota.push_str(&format!(
+                " · Sem percentagem em {} de {} operações",
+                self.operacoes_sem_percentagem, total
+            ));
+        }
+        Some(nota)
+    }
+}
+
+impl Pt2020Operation {
+    pub fn aprovado_estimado(&self) -> Option<f64> {
+        Some(self.operacao_apoio_aprovado? * self.percentagem? / 100.)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -431,9 +546,22 @@ pub struct PortalBaseSummary {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BaseAnunciosSummary {
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub sem_preco_base: u64,
     pub total_anuncios: u64,
     pub preco_base_total: f64,
     pub registos: Vec<BaseAnuncioItem>,
+}
+
+impl BaseAnunciosSummary {
+    pub fn format_prices(&self, euros: fn(f64) -> String) -> String {
+        covered_amount(
+            self.preco_base_total,
+            self.total_anuncios,
+            self.sem_preco_base,
+            euros,
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

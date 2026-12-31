@@ -46,7 +46,9 @@ impl Database {
 
     /// Lista os concelhos/sedes mais representados na base de dados local (agrupando sem acentos/maiúsculas).
     pub fn list_regions(&self, limit: usize) -> Result<Vec<RegionRankEntry>> {
-        let limit = limit.clamp(1, 200) as i64;
+        // Uma consulta explícita à lista nacional deve poder incluir
+        // todos os concelhos, mantendo o limite das sedes não normalizadas.
+        let limit = limit.clamp(1, if self.caps.use_concelho { 400 } else { 200 }) as i64;
         let (display, group, filter) = if self.caps.use_concelho {
             (
                 "e.concelho",
@@ -66,7 +68,7 @@ impl Database {
                    COALESCE(SUM(CASE WHEN e.pme = 1 THEN 1 ELSE 0 END), 0),
                    COALESCE(SUM(COALESCE(b.tot_valor_adjudicatario, 0.0)), 0.0) AS base_adj_eur
             FROM entidades e LEFT JOIN base_entidades_resumo b ON b.nif=e.nif
-            WHERE {filter} GROUP BY {group} ORDER BY total_entidades DESC, base_adj_eur DESC LIMIT ?1");
+            WHERE {filter} GROUP BY {group} ORDER BY total_entidades DESC, base_adj_eur DESC, {group} ASC LIMIT ?1");
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt
             .query_map([limit], |r| {
@@ -263,16 +265,9 @@ impl Database {
         })
     }
 
-    /// Agrega todas as fontes, distribuições (sedes/CAEs) e ranking de topo de uma coorte numa
-    /// única passagem SQLite (`WITH cohort AS MATERIALIZED` + `CROSS JOIN` a partir da coorte).
-    fn aggregate_cohort(
-        &self,
-        where_sql: &str,
-        params_slice: &[rusqlite::types::Value],
-        top_limit: usize,
-        collect_top_sedes: bool,
-        collect_top_caes: bool,
-    ) -> Result<CohortAggregation> {
+    // A ficha agregada e a lista por NIF partilham a seleção de parcelas,
+    // a atribuição por papel e o tratamento de quotas incompletas.
+    pub(super) fn cohort_sql(&self, where_sql: &str, members: bool) -> String {
         let consig_exists = if self.caps.has_at_consignacao {
             "EXISTS(SELECT 1 FROM at_consignacao ac WHERE ac.nif = c.nif)"
         } else {
@@ -284,14 +279,14 @@ impl Database {
             "0"
         };
         let eu_fts_cte = if self.caps.has_eu_fts_grants {
-            "SELECT c.nif, SUM(COALESCE(f.montante_contratado, f.montante_estimado, 0.0)) AS v FROM cohort c CROSS JOIN eu_fts_grants f ON f.nif = c.nif GROUP BY c.nif"
+            "SELECT c.nif, SUM(COALESCE(f.montante_contratado, f.montante_estimado)) AS v, count(*) AS n, max(f.montante_contratado IS NULL AND f.montante_estimado IS NULL) AS gap FROM cohort c CROSS JOIN eu_fts_grants f ON f.nif = c.nif GROUP BY c.nif"
         } else {
-            "SELECT '' AS nif, 0.0 AS v WHERE 0"
+            "SELECT '' AS nif, NULL AS v, 0 AS n, 0 AS gap WHERE 0"
         };
         let bf_cte = if self.caps.has_beneficios_fiscais {
-            "SELECT c.nif, SUM(COALESCE(bf.valor, 0.0)) AS v FROM cohort c CROSS JOIN beneficios_fiscais bf ON bf.nif = c.nif GROUP BY c.nif"
+            "SELECT c.nif, SUM(bf.valor) AS v, count(*) AS n, max(bf.valor IS NULL) AS gap FROM cohort c CROSS JOIN beneficios_fiscais bf ON bf.nif = c.nif GROUP BY c.nif"
         } else {
-            "SELECT '' AS nif, 0.0 AS v WHERE 0"
+            "SELECT '' AS nif, NULL AS v, 0 AS n, 0 AS gap WHERE 0"
         };
 
         let location = if self.caps.use_concelho {
@@ -299,52 +294,18 @@ impl Database {
         } else {
             "e.sede"
         };
-        let sql = format!(
-            r#"
-            WITH cohort AS MATERIALIZED (
-                SELECT e.nif, e.pme, {location} AS sede, e.cae
-                FROM entidades e
-                WHERE {where_sql}
-            ),
-            prr_t AS (
-                SELECT c.nif,
-                       SUM(COALESCE(p.valor_contratado, 0.0)) AS v,
-                       SUM(COALESCE(p.valor_pago, 0.0)) AS vp
-                FROM cohort c
-                CROSS JOIN prr_entidades p ON p.nif = c.nif
-                WHERE p.papel_entidade = 'Beneficiário Final'
-                GROUP BY c.nif
-            ),
-            pt30_t AS (
-                SELECT c.nif,
-                       SUM(COALESCE(p.fundo_aprovado, 0.0)) AS v
-                FROM cohort c
-                CROSS JOIN pt2030_entidades p ON p.nif = c.nif
-                GROUP BY c.nif
-            ),
-            pt20_t AS (
-                SELECT c.nif,
-                       SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0) AS v
-                FROM cohort c
-                CROSS JOIN pt2020_beneficiarios b ON b.nif = c.nif
-                LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-                GROUP BY c.nif
-            ),
-            fts_t AS ({eu_fts_cte}),
-            bf_t AS ({bf_cte}),
-            igf_t AS (
-                SELECT c.nif,
-                       SUM(COALESCE(s.valor, 0.0)) AS v
-                FROM cohort c
-                CROSS JOIN subvencoes s ON s.nif_beneficiario = c.nif
-                GROUP BY c.nif
-            )
-            SELECT
-                c.nif,
-                c.pme,
-                c.sede,
-                c.cae,
-                EXISTS(SELECT 1 FROM startups st WHERE st.nif = c.nif),
+        let name = if members { ", e.nome_principal" } else { "" };
+        let details = if members {
+            r#"c.nome_principal,
+               b.tot_adjudicatario, b.tot_valor_adjudicatario, b.tot_valor_adjudicatario IS NULL,
+               b.tot_adjudicante, b.tot_valor_adjudicante, b.tot_valor_adjudicante IS NULL,
+               prr_t.n, prr_t.v, prr_t.gap, pt30_t.n, pt30_t.v, pt30_t.gap,
+               pt20_t.n, pt20_t.v, pt20_t.gap, fts_t.n, fts_t.v, fts_t.gap,
+               bf_t.n, bf_t.v, bf_t.gap, igf_t.n, igf_t.v, igf_t.gap"#
+                .to_owned()
+        } else {
+            format!(
+                r#"
                 {consig_exists},
                 {gleif_exists},
                 COALESCE(b.tot_adjudicatario, 0),
@@ -363,7 +324,68 @@ impl Database {
                 CASE WHEN bf_t.nif IS NOT NULL THEN 1 ELSE 0 END,
                 COALESCE(bf_t.v, 0.0),
                 CASE WHEN igf_t.nif IS NOT NULL THEN 1 ELSE 0 END,
-                COALESCE(igf_t.v, 0.0)
+                COALESCE(igf_t.v, 0.0)"#
+            )
+        };
+        let projects = if members {
+            "count(DISTINCT p.cd_projeto)"
+        } else {
+            "0"
+        };
+        format!(
+            r#"
+            WITH cohort AS MATERIALIZED (
+                SELECT e.nif, e.pme, {location} AS sede, e.cae{name}
+                FROM entidades e
+                WHERE {where_sql}
+            ),
+            prr_t AS (
+                SELECT c.nif,
+                       SUM(p.valor_contratado) AS v,
+                       {projects} AS n,
+                       max(p.valor_contratado IS NULL) AS gap,
+                       SUM(COALESCE(p.valor_pago, 0.0)) AS vp
+                FROM cohort c
+                CROSS JOIN prr_entidades p ON p.nif = c.nif
+                WHERE p.papel_entidade = 'Beneficiário Final'
+                GROUP BY c.nif
+            ),
+            pt30_t AS (
+                SELECT c.nif,
+                       SUM(p.fundo_aprovado) AS v, count(*) AS n,
+                       max(p.fundo_aprovado IS NULL) AS gap
+                FROM cohort c
+                CROSS JOIN pt2030_entidades p ON p.nif = c.nif
+                GROUP BY c.nif
+            ),
+            pt20_t AS (
+                SELECT b.nif, SUM(o.apoio_aprovado * b.percentagem / 100.0) AS v,
+                       count(*) AS n, max(o.apoio_aprovado IS NULL OR b.percentagem IS NULL) AS gap
+                FROM (
+                    SELECT c.nif,p.codigo_operacao,
+                           CASE WHEN count(p.percentagem)=count(*) THEN sum(p.percentagem) END AS percentagem
+                    FROM cohort c CROSS JOIN pt2020_beneficiarios p ON p.nif=c.nif
+                    GROUP BY c.nif,p.codigo_operacao
+                ) b
+                LEFT JOIN pt2020_operacoes o USING(codigo_operacao)
+                GROUP BY b.nif
+            ),
+            fts_t AS ({eu_fts_cte}),
+            bf_t AS ({bf_cte}),
+            igf_t AS (
+                SELECT c.nif,
+                       SUM(s.valor) AS v, count(*) AS n, max(s.valor IS NULL) AS gap
+                FROM cohort c
+                CROSS JOIN subvencoes s ON s.nif_beneficiario = c.nif
+                GROUP BY c.nif
+            )
+            SELECT
+                c.nif,
+                c.pme,
+                c.sede,
+                c.cae,
+                EXISTS(SELECT 1 FROM startups st WHERE st.nif = c.nif),
+                {details}
             FROM cohort c
             LEFT JOIN base_entidades_resumo b ON b.nif = c.nif
             LEFT JOIN prr_t ON prr_t.nif = c.nif
@@ -373,8 +395,20 @@ impl Database {
             LEFT JOIN bf_t ON bf_t.nif = c.nif
             LEFT JOIN igf_t ON igf_t.nif = c.nif
             "#
-        );
+        )
+    }
 
+    /// Agrega todas as fontes, distribuições (sedes/CAEs) e ranking de topo de uma coorte numa
+    /// única passagem SQLite (`WITH cohort AS MATERIALIZED` + `CROSS JOIN` a partir da coorte).
+    fn aggregate_cohort(
+        &self,
+        where_sql: &str,
+        params_slice: &[rusqlite::types::Value],
+        top_limit: usize,
+        collect_top_sedes: bool,
+        collect_top_caes: bool,
+    ) -> Result<CohortAggregation> {
+        let sql = self.cohort_sql(where_sql, false);
         let mut stmt = self.conn.prepare(&sql)?;
         let mut rows = stmt.query(params_from_iter(params_slice.iter()))?;
 

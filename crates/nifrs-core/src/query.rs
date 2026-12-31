@@ -7,6 +7,8 @@ mod funding;
 mod health;
 mod indicators;
 mod market;
+mod members;
+mod operacoes;
 mod rankings;
 mod search;
 mod sectors;
@@ -14,10 +16,16 @@ mod source_types;
 mod sources;
 mod types;
 mod watch;
+// Contadores de lacunas só são serializados quando há dados em falta.
+// O zero implícito conserva as respostas das edições com cobertura completa.
+fn is_zero(count: &u64) -> bool {
+    *count == 0
+}
 
 pub use avisos::{
     AtividadeAviso, Aviso, AvisoRelacionado, AvisoResumo, DistribuicaoAviso, EdicoesAvisos,
     EntidadeAviso, EstadoAviso, FonteAviso, PesquisaAvisos, normalizar_aviso,
+    plano::{AvisoPrevisto, BeneficiariosPlano, CorrespondenciaAviso, HistoricoAviso, PlanoAvisos},
 };
 pub use enriquecimento::*;
 pub use health::{Diagnosis, StatusReport};
@@ -28,6 +36,7 @@ pub use market::{
     CategoriaMercado, Comparacao, Concentracao, ConcentracaoPapel, EntidadeSemelhante, Mercado,
     Metrica, ParceiroPrincipal, normalizar_cpv,
 };
+pub use operacoes::{FonteOperacao, Operacao, Participacao, codigo_operacao};
 pub use sectors::cae_division_label_pt;
 pub use source_types::{
     BaseAnuncioItem, BaseAnunciosSummary, BaseContractItem, BaseHistoricalTotals,
@@ -38,17 +47,20 @@ pub use source_types::{
     IneFinancasMunicipaisAno, IneFinancasMunicipaisSummary, PortalBaseSummary,
     PrrContratualizacaoItem, PrrProjectItem, PrrRoleTotal, PrrSummary, Pt2020Operation,
     Pt2020Summary, Pt2030Operation, Pt2030Summary, StartupInfo, SubvencaoItem, SubvencoesSummary,
+    covered_amount,
 };
 pub use types::{
-    BaseProcurementSignals, BatchEntityRow, BatchStatus, BucketCount, CohortTotals,
-    CompareEntityItem, ConcentrationAlert, DatabaseStatus, DirectAwardThresholdCluster,
-    EntityAnalytics, EntityAnalyticsReport, EntityCompactSummary, EntityProfile, PartnerSummary,
-    ProcurementIndicators, RankingEntry, RankingFilter, RankingResult, RankingSource,
-    RegionRankEntry, RegionSummary, SearchFilter, SearchHit, SearchSourceFilter, SectorRankEntry,
-    SectorSummary, SignificantModificationAlert, SingleBidderStats, SourceSyncInfo,
+    BaseProcurementSignals, BatchEntityRow, BatchStatus, BucketCount, CohortMeasure, CohortMember,
+    CohortTotals, CompareEntityItem, ComparisonCoverage, ConcentrationAlert, DatabaseStatus,
+    DirectAwardThresholdCluster, EntityAnalytics, EntityAnalyticsReport, EntityCohort,
+    EntityCompactSummary, EntityProfile, PartnerSummary, ProcurementIndicators, RankingEntry,
+    RankingFilter, RankingResult, RankingSource, RegionRankEntry, RegionSummary, SearchFilter,
+    SearchHit, SearchSourceFilter, SectorRankEntry, SectorSummary, SignificantModificationAlert,
+    SingleBidderStats, SourceSyncInfo,
 };
 pub use watch::{
-    Change, ChangeGroup, MAX_WATCH_CENTS, WatchFilter, WatchList, WatchSummary, Watched, watch_path,
+    Change, ChangeGroup, MAX_WATCH_CENTS, WatchFilter, WatchList, WatchPage, WatchSummary, Watched,
+    watch_path,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -86,6 +98,7 @@ struct SchemaCaps {
     has_base_v4_tipo_contrato: bool,
     has_base_mod_subcontratados: bool,
     has_pt2030_cofin: bool,
+    has_pt2030_plano: bool,
     has_pt2020_natureza: bool,
     has_prr_nota: bool,
     use_sede_fold: bool,
@@ -181,6 +194,7 @@ impl SchemaCaps {
             has_base_v4_tipo_contrato: has_col("base_contratos", "tipo_contrato")?,
             has_base_mod_subcontratados: has_col("base_modificacoes", "subcontratados")?,
             has_pt2030_cofin: has_col("pt2030_operacoes", "cofinanciamento_pct")?,
+            has_pt2030_plano: tables.contains("pt2030_plano"),
             has_pt2020_natureza: has_col("pt2020_operacoes", "natureza_investimento")?,
             has_prr_nota: has_col("prr_projetos", "nota_final_candidatura")?,
             use_sede_fold: has_sede_fold_col && sede_fold_ready,
@@ -217,6 +231,7 @@ pub struct Database {
     conn: Connection,
     path: String,
     caps: SchemaCaps,
+    avisos: Option<std::cell::RefCell<avisos::CacheAvisos>>,
 }
 
 impl Database {
@@ -269,7 +284,15 @@ impl Database {
     fn from_connection(conn: Connection, path: String) -> Result<Self> {
         register_sql_helpers(&conn)?;
         let caps = SchemaCaps::detect(&conn)?;
-        Ok(Self { conn, path, caps })
+        let avisos = conn
+            .is_readonly(rusqlite::DatabaseName::Main)?
+            .then(Default::default);
+        Ok(Self {
+            conn,
+            path,
+            caps,
+            avisos,
+        })
     }
 
     pub fn lookup_nif(&self, raw_nif: &str, limit: usize) -> Result<Option<EntityProfile>> {

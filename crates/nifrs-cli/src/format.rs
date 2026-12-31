@@ -3,6 +3,7 @@ mod avisos;
 mod batch;
 mod comparison;
 mod market;
+mod operacao;
 mod profile;
 mod rankings;
 mod status;
@@ -15,10 +16,11 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 pub use analytics::print_analytics_report;
-pub use avisos::{print_aviso, print_aviso_ausente, print_avisos};
+pub use avisos::{print_aviso, print_aviso_ausente, print_avisos, print_plano};
 pub use batch::{format_batch_csv, print_batch_table};
 pub use comparison::print_comparison;
 pub use market::print_market;
+pub use operacao::print_operacao;
 pub use profile::{print_profile, print_search_hits, print_vies_result};
 pub use rankings::{
     print_ranking, print_region_list, print_region_summary, print_sector_list, print_sector_summary,
@@ -179,6 +181,11 @@ pub fn fmt_opt_eur(v: Option<f64>) -> String {
         Some(x) if x.is_finite() => fmt_eur(x),
         _ => "s/ preço".to_string(),
     }
+}
+
+/// Montantes de financiamento desconhecidos não são preços em falta.
+pub fn fmt_amount(value: Option<f64>) -> String {
+    value.map(fmt_eur).unwrap_or_else(|| "—".to_owned())
 }
 
 /// Formata euros com sinal `+` explícito para variações positivas.

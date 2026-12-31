@@ -302,17 +302,19 @@ pub(super) fn build_resumo_lines(p: &EntityProfile, base_period: &str) -> Vec<Li
         )));
     } else {
         lines.push(Line::from(format!(
-            "  {} registos ({} projetos) | contratado: {} | consumido: {}",
+            "  {} registos ({} projetos) | contratado ou estimado: {} | consumido: {}",
             fmt_int(p.eu_fts.total_registos),
             fmt_int(p.eu_fts.total_projetos_distintos),
-            fmt_eur(p.eu_fts.montante_contratado_total),
-            fmt_eur(p.eu_fts.montante_consumido_total),
+            p.eu_fts.format_contracted(fmt_eur),
+            p.eu_fts.format_consumed(fmt_eur),
         )));
-        if let Some(bar) = exec_bar_line(
-            "Consumo EU FTS",
-            p.eu_fts.montante_consumido_total,
-            p.eu_fts.montante_contratado_total,
-        ) {
+        if p.eu_fts.comparable()
+            && let Some(bar) = exec_bar_line(
+                "Consumo EU FTS",
+                p.eu_fts.montante_consumido_total,
+                p.eu_fts.montante_contratado_total,
+            )
+        {
             lines.push(bar);
         }
     }
@@ -378,7 +380,7 @@ pub(super) fn build_resumo_lines(p: &EntityProfile, base_period: &str) -> Vec<Li
         lines.push(Line::from(format!(
             "  Anúncios (adjudicante): {} | preço base acumulado: {}",
             fmt_int(an.total_anuncios),
-            fmt_eur(an.preco_base_total),
+            an.format_prices(fmt_eur),
         )));
     }
     if p.portal_base.resumo_historico.is_none()

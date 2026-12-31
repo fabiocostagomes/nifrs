@@ -41,6 +41,65 @@ function callsView(found, text) {
     (found.avisos.some(c => c.fonte === "prr") ? `<p class="omitted-note">${prrName}</p>` : "");
 }
 
+const plannedCalls = () => $("call-mode").value === "planned";
+const planPage = "https://portugal2030.pt/plano-anual-de-avisos/";
+const noBreakdown = "Há fundo aprovado nas operações, mas a base regista 0 € para cada entidade.";
+const missingShares = (aviso, entidades) =>
+  aviso.fonte === "pt2030" && aviso.fundo_aprovado > 0 && entidades[0]?.fundo_aprovado === 0;
+
+function planBeneficiaries({ aviso, entidades, total_entidades }, nif) {
+  if (!entidades.length) return "—";
+  if (nif) {
+    const e = entidades[0];
+    return `<button type="button" class="link-btn" data-open-nif="${esc(e.nif)}">${esc(e.nome || e.nif)}</button>` +
+      `<small>${plural(e.operacoes, "operação", "operações")} deste NIF · ${plural(total_entidades, "entidade", "entidades")} na edição</small>`;
+  }
+  const hidden = total_entidades - entidades.length;
+  const note = missingShares(aviso, entidades) ? `<small>${noBreakdown}</small>` : "";
+  return note + '<ul>' + entidades.map(e =>
+    `<li><button type="button" class="link-btn" data-open-nif="${esc(e.nif)}" title="${esc(e.nif)} · ${esc(eur(e.fundo_aprovado))}">${esc(e.nome || e.nif)}</button></li>`
+  ).join("") + "</ul>" + (hidden > 0
+    ? `<button type="button" class="link-btn" data-open-call="${esc(aviso.codigo)}">Ver mais no retrato · ${plural(total_entidades, "entidade", "entidades")}</button>`
+    : "");
+}
+
+function planView(plan, nif) {
+  const source = plan.fonte.startsWith("https://portugal2030.pt/") ? plan.fonte : planPage;
+  const hidden = plan.total - plan.avisos.length;
+  const heading = `<p class="callout">As datas do <a class="link-btn" href="${esc(source)}" target="_blank" rel="noopener noreferrer">Plano Anual de Avisos</a> são previsões. Confirma a abertura na ${officialCalls("pt2030")}.</p>` +
+    (nif ? `<p class="note">NIF ${esc(nif)} · Apenas edições com a mesma designação e os mesmos programas. A participação anterior não confirma elegibilidade.</p>` : "");
+  if (!plan.total) return heading + empty("Nenhuma previsão corresponde aos filtros.");
+  return heading + plan.avisos.map(item => {
+    const history = item.historico.length ? table(
+      ["Aviso anterior", "Comparação", nif ? "Operações da edição" : "Operações", "Mediana por operação", nif ? "Participação da entidade" : "Entidades beneficiárias"],
+      item.historico.map(entry => {
+        const { aviso, correspondencia } = entry;
+        return [
+          `<button type="button" class="link-btn mono" data-open-call="${esc(aviso.codigo)}">${esc(aviso.codigo)}</button>`,
+          correspondencia === "mesma_designacao" ? "Mesma designação" :
+            correspondencia === "sugestao_programas" ? "Sugestão · aprovações em parte dos programas" :
+            `Sugestão a confirmar<small>${esc(aviso.designacao)}</small>`,
+          intNum(aviso.total_operacoes),
+          eur(aviso.fundo_mediano),
+          planBeneficiaries(entry, nif)
+        ];
+      }),
+      [2, 3], { nowrap: [0], wrap: [1, 4], cardFull: [1, 4] }
+    ) : '<p class="note">Sem histórico comparável na base.</p>';
+    return `<article class="record planned-call">
+      <div class="flex">
+        <code>${esc(date(item.inicio_previsto) || "Sem data")} → ${esc(date(item.fim_previsto) || "—")}</code>
+        ${tag("ID " + item.id)}${esc(item.programa)}
+        <strong title="${esc(eur(item.dotacao_fundo))}">Dotação ${join([compactEur(item.dotacao_fundo), item.fundo])}</strong>
+      </div>
+      <h4>${esc(item.designacao)}</h4>
+      <p class="note">${join([item.natureza, item.tipo_beneficiario, item.modalidade, item.regioes])}</p>
+      ${item.objetivo_especifico ? `<p class="note">${esc(item.objetivo_especifico)}</p>` : ""}
+      ${history}
+    </article>`;
+  }).join("") + (hidden ? `<p class="note">E mais ${plural(hidden, "previsão", "previsões")}. Aumenta o limite ou filtra a pesquisa.</p>` : "");
+}
+
 function callView(c, back) {
   const prr = c.fonte === "prr";
   const fund = c.fundo_por_operacao;
@@ -67,7 +126,7 @@ function callView(c, back) {
   } : { label: "Nota das aprovadas", value: "—", sub: "Não publicada" });
 
   const top = 10;
-  let out = (back ? '<button type="button" class="link-btn note" data-call-list>← Lista de avisos</button>' : "") +
+  let out = (back ? `<button type="button" class="link-btn note" data-call-list>← ${plannedCalls() ? "Plano Anual de Avisos" : "Lista de avisos"}</button>` : "") +
     `<div class="meta" style="margin-top:12px"><code>${esc(c.codigo)}</code>${tag(callSources[c.fonte].nome)}</div>` +
     `<h2 id="call-name" tabindex="-1" style="margin:4px 0 20px">${esc(c.designacao || c.codigo)}</h2>` +
     kpiGrid(cards) +
@@ -78,6 +137,9 @@ function callView(c, back) {
           ? "Uma operação não tem entidade identificada na fonte. Conta para os totais, mas fica fora da lista."
           : `${intNum(c.operacoes_sem_entidade)} operações não têm entidade identificada na fonte. Contam para os totais, mas ficam fora da lista.`}</p>`;
   }
+  if (c.operacoes_sem_atividade > 0) {
+    out += `<p class="note">Com atividade identificada em ${intNum(c.total_operacoes - c.operacoes_sem_atividade)} de ${intNum(c.total_operacoes)} operações.</p>`;
+  }
   if (c.atividades.length) {
     const rows = c.atividades.slice(0, top);
     out += `<h3>${prr ? "Operações por atividade da entidade (CAE)" : "Atividade das operações (CAE)"}</h3>` + table(
@@ -86,6 +148,7 @@ function callView(c, back) {
         barCell(percent(a.operacoes_pct), a.operacoes_pct, rows[0].operacoes_pct)]),
       [2, 3], { nowrap: [0], wrap: [1], cardFull: [1] }
     );
+    if (prr && c.atividades.length > 1) out += '<p class="note">Um projeto pode ter beneficiários finais de várias atividades.</p>';
     if (c.atividades.length > top) out += `<p class="note">E mais ${plural(c.atividades.length - top, "atividade", "atividades")}.</p>`;
   }
   if (c.entidades.length) {
@@ -93,7 +156,10 @@ function callView(c, back) {
     const open = (e, text, cls = "") => state.live || demo?.profiles?.[e.nif]
       ? `<button type="button" class="link-btn${cls}" data-open-nif="${esc(e.nif)}">${esc(text)}</button>`
       : cls ? `<code>${esc(text)}</code>` : esc(text);
-    out += "<h3>Entidades com mais fundo aprovado</h3>" + table(
+    out += missingShares(c, c.entidades)
+      ? `<h3>Entidades beneficiárias</h3><p class="note">${noBreakdown}</p>`
+      : "<h3>Entidades com mais fundo aprovado</h3>";
+    out += table(
       ["NIF", "Entidade", "Operações", "Fundo aprovado"],
       c.entidades.map(e => [open(e, e.nif, " mono"), open(e, e.nome), intNum(e.operacoes),
         barCell(eur(e.fundo_aprovado), e.fundo_aprovado, c.entidades[0].fundo_aprovado)]),
@@ -135,6 +201,7 @@ function demoCalls(text, limit) {
 }
 
 const callText = () => $("call-query").value.trim();
+const callNif = () => plannedCalls() ? $("call-nif").value.trim() : "";
 const callLimit = () => Math.max(1, Math.min(200, Number($("call-limit").value) || 20));
 
 /** Com um código abre o aviso. Sem ele, pesquisa o texto do formulário. */
@@ -145,8 +212,10 @@ async function loadCalls(code, { back = !!code, focus = back } = {}) {
   const timer = setTimeout(() => controller.abort("timeout"), 15000);
   const text = callText();
   const limit = callLimit();
+  const desde = $("call-from").value;
+  const beneficiary = callNif();
   // O aviso fica escolhido durante o pedido, para resistir a mudanças seguidas do limite.
-  const choose = () => { state.call = code ? { code, text, limit, back } : null; };
+  const choose = () => { state.call = code ? { code, text, desde, beneficiary, limit, back } : null; };
   choose();
   const fetchCalls = path => get("funding-calls" + path, controller.signal);
   $("call-error").hidden = true;
@@ -156,6 +225,32 @@ async function loadCalls(code, { back = !!code, focus = back } = {}) {
     if (!code) {
       const params = new URLSearchParams({ limit });
       if (text) params.set("q", text);
+      if (plannedCalls()) {
+        if (!state.live) {
+          $("call-body").innerHTML = empty("Liga a API local para consultar as previsões do Portugal 2030 e comparar edições anteriores.");
+          return;
+        }
+        if (desde) params.set("desde", desde);
+        const nif = beneficiary.replace(/^pt/i, "").replace(/[\s.\-‐‑–—]/g, "");
+        if (beneficiary) {
+          // Não incluir NIFs pessoais no URL. A API valida o dígito de controlo.
+          if (!/^(?:[56]\d|7[12789]|9[0189])\d{7}$/.test(nif))
+            throw new Error("Indica o NIF de uma pessoa coletiva ou entidade pública.");
+          params.set("beneficiario", nif);
+        }
+        const plan = await fetchCalls("/planned?" + params);
+        if (controller !== state.callReq) return;
+        if (nif && plan.avisos.some(p => !p.historico.length || p.historico.some(h =>
+          h.correspondencia !== "mesma_designacao" || h.entidades.length !== 1 || h.entidades[0].nif !== nif)))
+          throw new Error("A API ligada não aplicou o filtro de beneficiário. Atualiza o nifrs.");
+        $("call-meta").textContent = [
+          plural(plan.total, "aviso previsto", "avisos previstos"),
+          "Portugal 2030" + (plan.edicao ? " · Plano de " + date(plan.edicao) : ""),
+          plan.edicao_operacoes && "Aprovações publicadas em " + date(plan.edicao_operacoes)
+        ].filter(Boolean).join(" · ");
+        $("call-body").innerHTML = planView(plan, nif);
+        return;
+      }
       const found = state.live ? await fetchCalls("?" + params) : demoCalls(text, limit);
       if (controller !== state.callReq) return;
       if (text && found.total === 1) {
@@ -207,13 +302,37 @@ function reloadCalls() {
 }
 function submitCalls(event) {
   // Com o mesmo texto, o limite aplica-se às entidades do aviso aberto.
-  const same = state.call?.text === callText();
+  const same = state.call?.text === callText() && state.call.desde === $("call-from").value &&
+    state.call.beneficiary === callNif();
   if (same && (event.target.id === "call-limit" || state.call.limit !== callLimit())) reloadCalls();
   else loadCalls();
 }
 $("call-run").onclick = submitCalls;
-$("call-recent").onclick = () => { $("call-query").value = ""; loadCalls(); };
-for (const id of ["call-query", "call-limit"]) {
+const historyHint = $("call-query").placeholder;
+function syncCallFilters() {
+  const plan = plannedCalls();
+  $("call-date").hidden = !plan;
+  $("call-entity").hidden = !plan;
+  $("call-query-label").textContent = plan ? "ID, tema, programa ou região" : "Código ou tema do aviso";
+  $("call-query").placeholder = plan ? "ex.: internacionalização PME" : historyHint;
+  $("call-recent").textContent = plan ? "Limpar" : "Recentes";
+}
+function openEntityPlan(nif) {
+  $("call-mode").value = "planned";
+  $("call-query").value = "";
+  $("call-from").value = "";
+  $("call-nif").value = nif;
+  syncCallFilters();
+  setAppMode("calls");
+  $("call-nif").focus();
+}
+$("call-mode").onchange = () => {
+  syncCallFilters();
+  if (callKey(callText())) $("call-query").value = "";
+  loadCalls();
+};
+$("call-recent").onclick = () => { $("call-query").value = ""; $("call-from").value = ""; $("call-nif").value = ""; loadCalls(); };
+for (const id of ["call-query", "call-limit", "call-from", "call-nif"]) {
   $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submitCalls(e); } });
 }
 $("call-body").onclick = event => {

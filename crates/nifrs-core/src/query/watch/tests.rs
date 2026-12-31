@@ -410,3 +410,43 @@ fn dashboard_filters_the_whole_period_before_pagination() {
     filter.source = Some("acss".to_owned());
     assert_eq!(list.dashboard(&filter, 200).unwrap()["summary"]["total"], 1);
 }
+
+#[test]
+fn filtered_page_is_consistent_with_dashboard_and_does_not_expose_settings() {
+    let mut list = WatchList::open(Path::new(":memory:")).unwrap();
+    list.add(&fixture(), ID).unwrap();
+    list.set_threshold(ID, 100000).unwrap();
+    list.0.execute_batch(r#"
+        INSERT INTO changes(nif,source,item,detected_at,current)
+        VALUES ('506811913','pt2030','A',strftime('%Y-%m-%dT%H:%M:%SZ','now'),'[{"aprovado":100,"pago":1234}]'),
+               ('506811913','pt2030','B',strftime('%Y-%m-%dT%H:%M:%SZ','now'),'[{"aprovado":250}]'),
+               ('506811913','pt2020','C',strftime('%Y-%m-%dT%H:%M:%SZ','now'),'[{"aprovado_operacao":200}]'),
+               ('506811913','pt2030','D',strftime('%Y-%m-%dT%H:%M:%SZ','now'),'[{"aprovado":99.99}]');
+    "#).unwrap();
+    let mut filter = WatchFilter {
+        nif: Some(ID.into()),
+        source: Some("pt2030".into()),
+        kind: Some("added".into()),
+        min_cents: Some(10000),
+        offset: Some(1),
+        ..Default::default()
+    };
+    let page = list.page(&filter, 1).unwrap();
+    assert_eq!(page.summary.total, 2);
+    assert_eq!(page.changes[0].key, "A");
+    assert_eq!(page.amounts, vec![Some(10000)]);
+    let dashboard = list.dashboard(&filter, 1).unwrap();
+    let json = serde_json::to_value(page).unwrap();
+    for (field, value) in json.as_object().unwrap() {
+        assert_eq!(dashboard[field], *value);
+    }
+    for key in ["watched", "thresholds", "mode"] {
+        assert!(json.get(key).is_none());
+    }
+    filter.offset = Some(2);
+    let last = list.page(&filter, 1).unwrap();
+    assert!(last.changes.is_empty());
+    assert_eq!(last.summary.total, 2);
+    filter.min_cents = Some(MAX_WATCH_CENTS + 1);
+    assert!(list.page(&filter, 1).is_err());
+}

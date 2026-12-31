@@ -171,6 +171,11 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         "inputSchema": {
                             "type": "object",
                             "properties": {
+                                "cobertura": {
+                                    "type":"boolean",
+                                    "description":"Inclui contagens de montantes em falta nos anúncios do BASE e nos fundos EU FTS.",
+                                    "default":false
+                                },
                                 "nifs": {
                                     "type": "array",
                                     "items": { "type": "string" },
@@ -323,6 +328,17 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                         }
                     },
                     {
+                        "name": "funding_operation",
+                        "description": "Consulta uma operação do Portugal 2030, PRR, Portugal 2020 ou MAR 2020 pelo código completo. Distingue o apoio global dos valores individuais, os papéis no PRR e as quotas estimadas do Portugal 2020 e MAR 2020. As entidades identificadas podem representar só parte do financiamento.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "codigo": {"type":"string","description":"Código exato da operação ou projeto, como COMPETE2030-FEDER-03125600."}
+                            },
+                            "required":["codigo"]
+                        }
+                    },
+                    {
                         "name": "funding_call",
                         "description": "Histórico das operações aprovadas num aviso do Portugal 2030 ou do PRR: fundo aprovado e pago, fundo habitual por operação, notas das aprovadas, atividades, entidades com mais apoio e avisos relacionados. Com texto, pesquisa avisos. Sem texto, lista os mais recentes. A fonte não indica que avisos estão abertos nem as candidaturas recusadas, por isso não permite calcular taxas de aprovação. A nota mais baixa não é a nota de corte. No PRR, a designação é a do investimento.",
                         "inputSchema": {
@@ -335,6 +351,32 @@ fn handle_request(db: &Database, id: Value, method: &str, params: &Value) -> Val
                                 "limit": {
                                     "type": "integer",
                                     "description": "Número máximo de entidades do aviso ou de avisos encontrados (predefinido: 10, máximo: 200).",
+                                    "default": 10
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "name": "planned_funding_calls",
+                        "description": "Pesquisa o Plano Anual de Avisos do Portugal 2030, incluindo previsões sem histórico. As datas são indicativas e não confirmam candidaturas abertas. Cada aviso anterior tem a sua mediana por operação e até três beneficiários. Confirma as sugestões e consulta o retrato pelo código em funding_call.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "aviso": {
+                                    "type": "string",
+                                    "description": "ID do plano ou termos como tema, programa, região ou tipo de beneficiário."
+                                },
+                                "desde": {
+                                    "type": "string",
+                                    "description": "Data de início prevista mínima, inclusive (AAAA-MM-DD)."
+                                },
+                                "beneficiario": {
+                                    "type": "string",
+                                    "description": "NIF coletivo. Mostra apenas participações desse NIF em edições com a mesma designação e os mesmos programas. Os totais referem-se à edição. Não determina elegibilidade."
+                                },
+                                "limit": {
+                                    "type": "integer",
+                                    "description": "Número máximo de previsões a devolver (máximo 200).",
                                     "default": 10
                                 }
                             }
@@ -494,7 +536,10 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                     .ok_or_else(|| "Cada elemento de 'nifs' deve ser uma string".to_string())?;
                 nifs.push(s.to_string());
             }
-            let res = db.compare_nifs(&nifs).map_err(|e| e.to_string())?;
+            let coverage = optional_bool(args, "cobertura")?.unwrap_or(false);
+            let res = db
+                .compare_with_coverage(&nifs, coverage)
+                .map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&res).map_err(|e| e.to_string())
         }
         "convert_ine_cae" => {
@@ -603,6 +648,30 @@ fn call_tool(db: &Database, name: &str, args: &Value) -> Result<String, String> 
                 }
             }
         }
+        "planned_funding_calls" => {
+            let text = optional_str(args, "aviso")?.filter(|t| !t.trim().is_empty());
+            let desde = optional_str(args, "desde")?;
+            let beneficiario = optional_str(args, "beneficiario")?;
+            let limit = optional_u64(args, "limit")?.unwrap_or(10).clamp(1, 200) as usize;
+            let plan = db
+                .avisos_previstos_com_beneficiarios(
+                    text.as_deref(),
+                    desde.as_deref(),
+                    limit,
+                    beneficiario.as_deref().into(),
+                )
+                .map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())
+        }
+        "funding_operation" => {
+            let code = optional_str(args, "codigo")?.ok_or("Falta o argumento 'codigo'.")?;
+            match db.operacao(&code).map_err(|e| e.to_string())? {
+                Some(operation) => {
+                    serde_json::to_string_pretty(&operation).map_err(|e| e.to_string())
+                }
+                None => Ok(json!({"found":false,"operacao":code.trim()}).to_string()),
+            }
+        }
         "funding_call" => {
             let text = optional_str(args, "aviso")?.filter(|t| !t.trim().is_empty());
             let limit = optional_u64(args, "limit")?.unwrap_or(10).clamp(1, 200) as usize;
@@ -698,8 +767,10 @@ mod tests {
             "INSERT INTO entidades (nif, kind, nome_principal)
                  VALUES ('506811913', 'pessoa_coletiva', 'Teste');
              INSERT INTO fontes_sync VALUES ('startup','','','','','','2026-01-01',NULL,1,1,0,0,'');
+             INSERT INTO fontes_sync VALUES ('pt2030_plano','','','','','','2026-01-01',NULL,1,1,0,0,'');
+             INSERT INTO pt2030_plano (id, designacao, programa) VALUES ('12','Teste','CENTRO2030');
              INSERT INTO pt2030_operacoes (codigo_operacao, aviso_codigo, fundo_aprovado)
-                 VALUES ('1', 'MPr-2024-2', 100);",
+                 VALUES ('O-1', 'MPr-2024-2', 100);",
         )
         .unwrap();
         nifrs_core::schema::finalize_canonical_and_fts(&conn).unwrap();
@@ -738,6 +809,7 @@ mod tests {
                 "compare_entities" => json!({"nifs": ["506811913", "500391670"]}),
                 "search_entities" => json!({"query": "Teste"}),
                 "top_entities" => json!({"fonte": "base"}),
+                "funding_operation" => json!({"codigo": "O-1"}),
                 _ => json!({}),
             };
             let params = json!({"name": name, "arguments": args});
@@ -765,7 +837,9 @@ mod tests {
                 match name {
                     "lookup_nif" => assert_eq!(value["nome_principal"], "Teste"),
                     "search_entities" => assert_eq!(value[0]["nif"], "506811913"),
+                    "funding_operation" => assert_eq!(value["codigo"], "O-1"),
                     "funding_call" => assert_eq!(value["avisos"][0]["codigo"], "MPr-2024-2"),
+                    "planned_funding_calls" => assert_eq!(value["avisos"][0]["id"], "12"),
                     _ => {}
                 }
             }

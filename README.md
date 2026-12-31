@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>Consulta instantânea e offline de dados abertos oficiais de Portugal (<code>dados.gov.pt</code>) por NIF ou nome de entidade.</strong><br />
-  100% Rust · SQLite + FTS5 · CLI · TUI (<code>ratatui</code>) · MCP (<code>stdio</code>) · API HTTP + Web UI (<code>/ui</code>) · Custo 0 €
+  Motor em Rust · SQLite + FTS5 · CLI · TUI (<code>ratatui</code>) · MCP (<code>stdio</code>) · API HTTP + Web UI (<code>/ui</code>) · Desktop (Electron)
 </p>
 
 ---
@@ -27,6 +27,7 @@ Experimenta a interface web minimalista (com dados reais de exemplo e ligação 
 | :--- | :--- | :--- |
 | **PRR** | Recuperar Portugal | Projetos, entidades (separa *Beneficiário Final*, *Intermediário* e *Fornecedor*), contratualização, CAE, sede e ligação ao Portal BASE (`cd_base_gov`) |
 | **PT2030** | AD&C | Operações e entidades com valores individuais por beneficiário em consórcios |
+| **[Plano Anual de Avisos](https://portugal2030.pt/plano-anual-de-avisos/)** | Portugal 2030 | Datas e dotações previstas, programas, regiões, destinatários e comparação com edições anteriores (`notspecified`) |
 | **PT2020 + MAR2020** | AD&C | Operações aprovadas e quota proporcional por beneficiário |
 | **Fundos UE (EU FTS)** | Comissão Europeia | Fundos europeus de gestão direta (`2019–2025` em `data-latest`; `2007–2025` em `--full`): Horizonte Europa, Horizonte 2020, Erasmus+, CEF, LIFE, Digital Europe (`CC BY 4.0`) |
 | **Portal BASE** | IMPIC | Totais históricos acumulados de sempre + contratos detalhados (`2024–2026` no snapshot compacto; **`2012–2026`** em `--full`) como adjudicatário e adjudicante |
@@ -133,16 +134,46 @@ nifrs market 500051070 --cpv 452
 
 O comando mostra a concentração por ano e compara a entidade com outras de valor próximo na mesma categoria de contratos. Na interface Web, a ficha inclui também uma rede interativa de relações. O [guia de relações e comparação](https://github.com/fabiocostagomes/nifrs/blob/main/docs/mercado.md) explica os critérios e as limitações.
 
-## Histórico de um aviso do Portugal 2030 ou do PRR
+[Compara duas a dez entidades](docs/desktop.md#comparar-e-preparar-uma-reunião) no computador e exporta um relatório imprimível ou uma folha de cálculo. No terminal, usa `nifrs compare 502790024 504527380 503933813`. Quando há montantes em falta, a tabela indica quantos registos contribuíram para cada soma.
+
+O JSON habitual da comparação mantém-se. Para receber também as contagens de montantes em falta nos anúncios do BASE e nos fundos EU FTS usa `nifrs compare --cobertura 502790024 504527380 --json`, o parâmetro `cobertura=true` de `GET /api/v1/compare` ou o booleano `cobertura` da ferramenta MCP `compare_entities`. Nos fundos de gestão direta, a estimativa entra apenas quando falta o montante contratado. As contagens de montantes em falta na ficha por NIF são omitidas quando valem zero.
+
+## Operações por entidade
+
+`nifrs operacao COMPETE2030-FEDER-03125600` mostra o apoio global e a parte de cada entidade. Em `nifrs tui 502286296`, **F4** abre as operações da ficha e **/** permite consultar outro código. Na Web local, seleciona **Operações** ou **Ver operação** na ficha de uma entidade. O [guia de operações](docs/operacoes.md) explica os papéis no PRR, as estimativas do Portugal 2020 e MAR 2020 e os dados em falta nas fontes.
+
+## Avisos previstos e histórico de aprovações
 
 ```bash
 nifrs aviso MPr-2024-2
 nifrs aviso 01/C05-i14.01/2025
 nifrs aviso "inovação produtiva"
 nifrs aviso
+nifrs aviso --previstos "internacionalização PME" --desde 2027-01-01
+nifrs aviso --previstos --beneficiario 502286296
 ```
 
 O comando mostra as operações aprovadas num aviso, com o fundo habitual por projeto, as notas, as atividades, a parte já paga e as entidades com mais apoio. Com texto, procura avisos pela designação. Sem argumentos, lista os mais recentes. No PRR, a designação é a do investimento, porque a fonte não publica o nome do aviso. Não indica que avisos estão abertos. Os mesmos dados estão na API, no MCP e no separador **Avisos** da interface Web. O [guia dos avisos](https://github.com/fabiocostagomes/nifrs/blob/main/docs/avisos.md) explica as limitações.
+
+Com `--previstos` ou em **Avisos → Avisos previstos**, consulta o Plano Anual do Portugal 2030. Cada previsão mostra as edições comparáveis, o número de operações aprovadas, a mediana do fundo por operação e exemplos de beneficiários. As sugestões precisam de confirmação. As datas são indicativas. O plano é atualizado na construção das bases e chega através de `nifrs update`.
+
+Para [partir de um NIF](docs/avisos.md#do-nif-ao-plano), junta `--beneficiario` a `--previstos`. O nifrs procura a entidade nas listas completas das edições com a mesma designação e os mesmos programas. A participação passada não confirma elegibilidade.
+
+Na TUI, usa **F2** ou arranca com `nifrs tui --previstos "SICE"`. As setas escolhem a previsão e a edição. **Enter** abre o retrato e, a partir dele, a ficha de uma entidade.
+
+## Aplicação de computador
+
+Na [aplicação de computador](docs/desktop.md), usa **Ctrl+K** para procurar uma entidade. Abre a ficha para consultar contratos, fundos, benefícios fiscais, relações e indicadores. Podes comparar até dez entidades, acompanhar alterações entre edições e exportar dossiês. A visão geral liga a contratação mensal no Portal BASE aos contratos publicados e reúne os rankings, as previsões do Portugal 2030 e os prazos para propostas. A aplicação usa Electron, React e o motor Rust e tem uma compilação própria.
+
+Em **Avisos previstos** e **Aprovações**, podes [marcar favoritos, escrever notas privadas e agendar lembretes](docs/desktop.md#favoritos-notas-privadas-e-lembretes). Consulta tudo em **Acompanhar → Avisos**. Os dados ficam no perfil local da aplicação.
+
+Em **Acompanhar → Cruzamentos**, [cruza uma lista de entidades com as previsões](docs/desktop.md#cruzar-entidades-com-avisos). Usa as entidades que acompanhas, a comparação, uma lista temporária ou [carteiras privadas](docs/desktop.md#carteiras-privadas) com até 500 NIFs cada. Na ficha de uma só entidade, escolhe **Avisos**. O CSV conserva as datas das fontes e as participações por edição. Podes também [imprimir o relatório ou guardar datas no calendário](docs/desktop.md#relatório-e-calendário).
+
+Em **Carteiras → Financiamento**, [consulta o apoio por entidade e os projetos partilhados](docs/desktop.md#financiamento-da-carteira). Em **Operações**, pesquisa por código, título, aviso ou NIF. Abre uma operação para conferir o que cabe a cada participante.
+
+A interface inclui a fonte JetBrains Mono. Em [Cores da aplicação](docs/desktop.md#cores-da-aplicação), escolhe o modo claro ou escuro, segue o sistema ou usa a paleta ativa do Omarchy em Linux.
+
+Em **Contratos → Partes**, pesquisa pelo NIF do comprador, do fornecedor ou pelos dois. A contagem nas relações de uma entidade abre os [contratos entre as duas partes](docs/desktop.md#contratação-e-análise). **Totais** mostra a repartição anual e permite exportar todas as páginas para CSV.
 
 ## Acompanhar entidades
 
@@ -151,9 +182,12 @@ nifrs watch add 506811913
 nifrs watch list
 nifrs watch summary
 nifrs changes --nif 506811913 --days 30 --limit 10 --json
+nifrs watch history --source base --kind award --min-cents 100000 --limit 50 --json
 ```
 
 A primeira leitura guarda uma referência local. Depois, o nifrs compara as edições e distingue adjudicações como fornecedor, compras, alterações de contratos e adendas do BASE. Também acompanha os indicadores públicos da ACSS, do CORDIS e do TED e as restantes fontes descritas no [guia de acompanhamento](https://github.com/fabiocostagomes/nifrs/blob/main/docs/acompanhamento.md). A data indica quando o nifrs detetou a novidade. Uma ampliação da cobertura pode trazer registos antigos.
+
+`nifrs watch history` lê o histórico já guardado sem o alterar. Usa `nifrs watch sync` para incorporar uma nova edição primeiro. O exemplo seleciona adjudicações de pelo menos 1 000 € nos últimos 30 dias. `--offset 50` passa à segunda página. O resumo abrange todas as páginas da seleção. Na aplicação, [Acompanhar → Alterações](docs/desktop.md#histórico-de-alterações) permite guardar esse resumo em CSV.
 
 `nifrs watch summary` resume os últimos sete dias. Para receber avisos locais opcionais usa `nifrs watch notify weekly` ou `nifrs watch notify on`. Os avisos começam desligados. Experimenta `nifrs watch notify test` e consulta a [entrega automática](https://github.com/fabiocostagomes/nifrs/blob/main/docs/acompanhamento.md#entregar-avisos-sem-atualizar-a-base) para receber o resumo semanal mesmo quando a próxima atualização ainda demora.
 
@@ -167,6 +201,7 @@ Cada base tem o seu próprio histórico, guardado ao lado do ficheiro principal 
 # Interface terminal interativa (TUI com 10 separadores, debounce + cache LRU, ajuda '?', micro-barras e export JSON/CSV/HTML)
 nifrs tui
 nifrs tui "agua fastio"
+nifrs tui --previstos "SICE" --desde 2027-01-01
 
 # Consulta direta por NIF (2–40 ms, 100% offline) e validação IVA UE opcional (--vies)
 nifrs 500391670
@@ -185,6 +220,10 @@ nifrs sector
 nifrs sector 62 --top 10
 nifrs region
 nifrs region Lisboa --top 10
+nifrs region --top 400
+
+# Todas as entidades da interseção, com indicadores por fonte
+nifrs grupo --cae 62 --concelho Porto --json
 
 # Pesquisa full-text por nome (tolerante a acentos) e/ou filtros estruturados
 nifrs search "agua fastio"
@@ -217,7 +256,7 @@ nifrs doctor --deep --json   # Inclui PRAGMA quick_check
 
 ### Servidor MCP (`stdio`) para agentes de IA
 
-O mesmo binário expõe as 16 ferramentas `database_diagnostics`, `entity_indicators`, `entity_market`, `funding_call`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`:
+O mesmo binário expõe as 17 ferramentas `database_diagnostics`, `entity_indicators`, `entity_market`, `funding_call`, `planned_funding_calls`, `lookup_nif`, `analyze_entity`, `generate_entity_report`, `sector_summary`, `region_summary`, `search_entities`, `compare_entities`, `top_entities`, `lookup_ine_cae`, `convert_ine_cae`, `validate_vat_vies` (estas três só a pedido, em tempo real) e `data_sources_status` sobre `stdio`.
 
 ```json
 {
@@ -256,6 +295,7 @@ Em `/ui`, os favoritos e as últimas oito consultas bem-sucedidas ficam apenas n
 - `GET /api/v1/sectors?limit=20` & `GET /api/v1/sectors/{cae}?top=15`
 - `GET /api/v1/regions?limit=20` & `GET /api/v1/regions/{sede}?top=15`
 - `GET /api/v1/funding-calls?q={termo}` & `GET /api/v1/funding-calls/{codigo}?limit=10`
+- `GET /api/v1/funding-calls/planned?q={termo}&desde={AAAA-MM-DD}&beneficiario={NIF}&limit=10`
 - `GET /api/v1/search?q={termo}&sede={sede}&startup=true&limit=20`
 - `GET /api/v1/rankings?fonte=bf&ano=2025&imposto=IRC&limit=20`
 - `GET /api/v1/compare?nifs=500391670,504615947`

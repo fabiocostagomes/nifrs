@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 
 use super::ReportBlock;
 use super::formatting::{
-    fmt_eur, fmt_eur_signed, fmt_int, fmt_pct, fmt_pct_0, fmt_pct_signed, format_snapshot_ts,
-    format_year_range,
+    fmt_eur, fmt_eur_signed, fmt_int, fmt_montante, fmt_pct, fmt_pct_signed, fmt_quota,
+    format_snapshot_ts, format_year_range,
 };
 use crate::nif::sanitize_cp1252_control_chars;
 use crate::query::{EntityProfile, Indicadores};
@@ -82,30 +82,48 @@ pub(super) fn render_html(
         );
     }
     if p.pt2020.total_operacoes > 0 {
-        let exec = execution_bar_html(
-            p.pt2020.apoio_executado_proporcional_estimado,
-            p.pt2020.apoio_aprovado_proporcional_estimado,
-            "Exec.",
-        );
+        let exec = if p.pt2020.cobertura_completa() {
+            execution_bar_html(
+                p.pt2020.apoio_executado_proporcional_estimado,
+                p.pt2020.apoio_aprovado_proporcional_estimado,
+                "Exec.",
+            )
+        } else {
+            escape_html(&fmt_montante(p.pt2020.executado_estimado()))
+        };
         let _ = writeln!(
             out,
             "<tr><td>PT2020 / MAR2020 (AD&amp;C)</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
             fmt_int(p.pt2020.total_operacoes),
-            escape_html(&fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado)),
+            escape_html(&fmt_montante(p.pt2020.aprovado_estimado())),
             exec,
         );
     }
-    if p.eu_fts.total_registos > 0 {
-        let exec = execution_bar_html(
-            p.eu_fts.montante_consumido_total,
-            p.eu_fts.montante_contratado_total,
-            "Cons.",
-        );
+    if let Some(nota) = p.pt2020.nota_cobertura() {
         let _ = writeln!(
             out,
-            "<tr><td>Fundos UE diretos (EU FTS)</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+            r#"<tr><td colspan="4">PT2020 / MAR2020 · {}</td></tr>"#,
+            escape_html(&nota)
+        );
+    }
+    if p.eu_fts.total_registos > 0 {
+        let exec = if p.eu_fts.comparable() {
+            execution_bar_html(
+                p.eu_fts.montante_consumido_total,
+                p.eu_fts.montante_contratado_total,
+                "Cons.",
+            )
+        } else {
+            format!(
+                "Consumido · {}",
+                escape_html(&p.eu_fts.format_consumed(fmt_eur))
+            )
+        };
+        let _ = writeln!(
+            out,
+            "<tr><td>Fundos UE diretos (EU FTS) · contratado ou estimado</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
             fmt_int(p.eu_fts.total_registos),
-            escape_html(&fmt_eur(p.eu_fts.montante_contratado_total)),
+            escape_html(&p.eu_fts.format_contracted(fmt_eur)),
             exec,
         );
     }
@@ -146,7 +164,7 @@ pub(super) fn render_html(
             out,
             "<tr><td>Portal BASE — Anúncios</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num small\">Preço base</td></tr>",
             fmt_int(an.total_anuncios),
-            escape_html(&fmt_eur(an.preco_base_total)),
+            escape_html(&an.format_prices(fmt_eur)),
         );
     }
     if p.subvencoes.total_recebidas > 0 {
@@ -387,17 +405,18 @@ pub(super) fn render_html(
         if !p.pt2020.operacoes.is_empty() {
             let _ = writeln!(
                 out,
-                "<h3>PT2020 / MAR2020 — AD&amp;C</h3><table><thead><tr><th>Fonte</th><th>Código</th><th>Programa</th><th class=\"num\">Quota</th><th class=\"num\">Apoio Operação</th></tr></thead><tbody>"
+                "<h3>PT2020 / MAR2020 — AD&amp;C</h3><table><thead><tr><th>Fonte</th><th>Código</th><th>Programa</th><th class=\"num\">Quota</th><th class=\"num\">Apoio à operação</th><th class=\"num\">Parte estimada</th></tr></thead><tbody>"
             );
             for op in &p.pt2020.operacoes {
                 let _ = writeln!(
                     out,
-                    "<tr><td class=\"nowrap\">{}</td><td class=\"mono nowrap\">{}</td><td class=\"desc\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+                    "<tr><td class=\"nowrap\">{}</td><td class=\"mono nowrap\">{}</td><td class=\"desc\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
                     escape_html(&op.programa_fonte),
                     escape_html(&op.codigo_operacao),
                     escape_html(op.programa_operacional.as_deref().unwrap_or("-")),
-                    escape_html(&fmt_pct_0(op.percentagem.unwrap_or(100.0))),
-                    escape_html(&fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0))),
+                    escape_html(&fmt_quota(op.percentagem)),
+                    escape_html(&fmt_montante(op.operacao_apoio_aprovado)),
+                    escape_html(&fmt_montante(op.aprovado_estimado())),
                 );
             }
             let _ = writeln!(out, "</tbody></table>");
@@ -419,14 +438,8 @@ pub(super) fn render_html(
                     g.ano,
                     escape_html(g.programa.as_deref().unwrap_or("-")),
                     escape_html(subj),
-                    escape_html(&fmt_eur(
-                        g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0)
-                    )),
-                    escape_html(
-                        &g.montante_consumido
-                            .map(fmt_eur)
-                            .unwrap_or_else(|| "-".into())
-                    ),
+                    escape_html(&g.format_contracted(fmt_eur)),
+                    escape_html(&g.format_consumed(fmt_eur)),
                 );
             }
             let _ = writeln!(out, "</tbody></table>");

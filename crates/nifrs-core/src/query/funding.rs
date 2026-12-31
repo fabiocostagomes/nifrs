@@ -16,22 +16,25 @@ impl Database {
             return Ok(EuFtsSummary::default());
         }
 
-        let (total_registos, total_projetos, montante_contratado_total, montante_consumido_total): (
+        let (total_registos, total_projetos, montante_contratado_total, montante_consumido_total, sem_contratado_ou_estimado, sem_consumido): (
             i64,
             i64,
             f64,
             f64,
+            u64,u64,
         ) = self.conn.query_row(
             r#"
             SELECT COUNT(*),
                    COUNT(DISTINCT COALESCE(NULLIF(project_id, ''), NULLIF(ref_compromisso_legal, ''), CAST(id AS TEXT))),
                    COALESCE(SUM(COALESCE(montante_contratado, montante_estimado, 0.0)), 0.0),
-                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0)
+                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0),
+                   COUNT(*)-COUNT(COALESCE(montante_contratado,montante_estimado)),
+                   COUNT(*)-COUNT(montante_consumido)
             FROM eu_fts_grants
             WHERE nif = ?1
             "#,
             [nif],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?,r.get(4)?,r.get(5)?)),
         )?;
 
         if total_registos == 0 {
@@ -50,7 +53,9 @@ impl Database {
             SELECT COALESCE(programa, 'Outro'),
                    COUNT(*),
                    COALESCE(SUM(COALESCE(montante_contratado, montante_estimado, 0.0)), 0.0),
-                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0)
+                   COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0),
+                   COUNT(*)-COUNT(COALESCE(montante_contratado,montante_estimado)),
+                   COUNT(*)-COUNT(montante_consumido)
             FROM eu_fts_grants
             WHERE nif = ?1
             GROUP BY COALESCE(programa, 'Outro')
@@ -61,6 +66,8 @@ impl Database {
         let totais_por_programa = stmt_prog
             .query_map([nif], |r| {
                 Ok(EuFtsProgramaTotal {
+                    sem_contratado_ou_estimado: r.get(4)?,
+                    sem_consumido: r.get(5)?,
                     programa: r.get(0)?,
                     num_registos: r.get::<_, i64>(1)? as u64,
                     montante_contratado: r.get(2)?,
@@ -114,6 +121,8 @@ impl Database {
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
         Ok(EuFtsSummary {
+            sem_contratado_ou_estimado,
+            sem_consumido,
             total_registos: total_registos as u64,
             total_projetos_distintos: total_projetos as u64,
             montante_contratado_total,
@@ -222,57 +231,58 @@ impl Database {
     }
 
     pub(super) fn load_pt2020(&self, nif: &str, limit: usize) -> Result<Pt2020Summary> {
-        // Calcula quota proporcional da entidade (apoio * percentagem / 100) sem inflacionar consórcios
-        let (count, est_apr, est_exe): (i64, f64, f64) = self.conn.query_row(
+        // A percentagem de um beneficiário pode faltar mesmo com apoio global.
+        // Agregar por operação antes do limite e não atribuir o saldo por diferença.
+        let mut summary = self.conn.prepare_cached(
             r#"
-            SELECT COUNT(*),
-                   COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0),
-                   COALESCE(SUM(COALESCE(o.apoio_executado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0)
-            FROM pt2020_beneficiarios b
-            LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-            WHERE b.nif = ?1
+            SELECT COUNT(*), COUNT(*) - COUNT(b.percentagem),
+                   COUNT(*) - COUNT(o.apoio_aprovado * b.percentagem),
+                   COUNT(*) - COUNT(o.apoio_executado * b.percentagem),
+                   COALESCE(SUM(o.apoio_aprovado * b.percentagem / 100.0), 0.0),
+                   COALESCE(SUM(o.apoio_executado * b.percentagem / 100.0), 0.0)
+            FROM (
+                SELECT codigo_operacao,
+                       CASE WHEN count(percentagem)=count(*) THEN sum(percentagem) END AS percentagem
+                FROM pt2020_beneficiarios WHERE nif=?1 GROUP BY codigo_operacao
+            ) b
+            LEFT JOIN pt2020_operacoes o USING(codigo_operacao)
             "#,
-            [nif],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
+        )?.query_row([nif], |r| Ok(Pt2020Summary {
+            total_operacoes: r.get(0)?,
+            operacoes_sem_percentagem: r.get(1)?,
+            operacoes_sem_aprovado_estimado: r.get(2)?,
+            operacoes_sem_executado_estimado: r.get(3)?,
+            apoio_aprovado_proporcional_estimado: r.get(4)?,
+            apoio_executado_proporcional_estimado: r.get(5)?,
+            operacoes: Vec::new(),
+        }))?;
 
-        if count == 0 || limit == 0 {
-            return Ok(Pt2020Summary {
-                total_operacoes: count as u64,
-                apoio_aprovado_proporcional_estimado: est_apr,
-                apoio_executado_proporcional_estimado: est_exe,
-                operacoes: Vec::new(),
-            });
+        if summary.total_operacoes == 0 || limit == 0 {
+            return Ok(summary);
         }
 
-        let has_v4 = self.caps.has_pt2020_natureza;
-        let sql = if has_v4 {
-            r#"
-            SELECT b.codigo_operacao, COALESCE(o.programa_fonte, 'PT2020'), o.designacao,
-                   o.programa_operacional, o.fundo_sigla, o.estado, b.percentagem, b.principal,
-                   o.apoio_aprovado, o.apoio_executado, o.data_conclusao_efetiva,
-                   o.natureza_investimento, o.nuts2, o.distrito, o.concelho
-            FROM pt2020_beneficiarios b
-            LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-            WHERE b.nif = ?1
-            ORDER BY COALESCE(o.apoio_aprovado, 0.0) DESC
-            LIMIT ?2
-            "#
+        let extra = if self.caps.has_pt2020_natureza {
+            "o.natureza_investimento, o.nuts2, o.distrito, o.concelho"
         } else {
+            "NULL, NULL, NULL, NULL"
+        };
+        let sql = format!(
             r#"
             SELECT b.codigo_operacao, COALESCE(o.programa_fonte, 'PT2020'), o.designacao,
-                   o.programa_operacional, o.fundo_sigla, o.estado, b.percentagem, b.principal,
-                   o.apoio_aprovado, o.apoio_executado, o.data_conclusao_efetiva,
-                   NULL, NULL, NULL, NULL
+                   o.programa_operacional, o.fundo_sigla, o.estado,
+                   CASE WHEN count(b.percentagem)=count(*) THEN sum(b.percentagem) END,
+                   max(b.principal), o.apoio_aprovado, o.apoio_executado,
+                   o.data_conclusao_efetiva, {extra}
             FROM pt2020_beneficiarios b
-            LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-            WHERE b.nif = ?1
-            ORDER BY COALESCE(o.apoio_aprovado, 0.0) DESC
+            LEFT JOIN pt2020_operacoes o USING(codigo_operacao)
+            WHERE b.nif=?1
+            GROUP BY b.codigo_operacao
+            ORDER BY COALESCE(o.apoio_aprovado, 0.0) DESC, b.codigo_operacao
             LIMIT ?2
-            "#
-        };
-        let mut stmt = self.conn.prepare_cached(sql)?;
-        let items = stmt
+        "#
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        summary.operacoes = stmt
             .query_map(params![nif, limit as i64], |r| {
                 Ok(Pt2020Operation {
                     codigo_operacao: r.get(0)?,
@@ -294,24 +304,19 @@ impl Database {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        Ok(Pt2020Summary {
-            total_operacoes: count as u64,
-            apoio_aprovado_proporcional_estimado: est_apr,
-            apoio_executado_proporcional_estimado: est_exe,
-            operacoes: items,
-        })
+        Ok(summary)
     }
 
     pub(super) fn load_prr(&self, nif: &str, limit: usize) -> Result<PrrSummary> {
         let mut stmt_roles = self.conn.prepare_cached(
             r#"
-            SELECT COALESCE(papel_entidade, 'Outro'), COUNT(*),
+            SELECT COALESCE(papel_entidade, 'Outro'), COUNT(DISTINCT cd_projeto),
                    COALESCE(SUM(valor_contratado), 0.0),
                    COALESCE(SUM(valor_pago), 0.0)
             FROM prr_entidades
             WHERE nif = ?1
             GROUP BY papel_entidade
-            ORDER BY COUNT(*) DESC
+            ORDER BY 2 DESC, 1
             "#,
         )?;
         let totais_por_papel = stmt_roles
@@ -325,36 +330,36 @@ impl Database {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
-        let has_prr_v4 = self.caps.has_prr_nota;
         let projetos = if totais_por_papel.is_empty() || limit == 0 {
             Vec::new()
         } else {
-            let sql_proj = if has_prr_v4 {
-                r#"
-                SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
-                       e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
-                       p.dt_inicio, p.dt_efetiva_conclusao, p.nota_final_candidatura, p.cd_projeto
-                FROM prr_entidades e
-                LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
-                WHERE e.nif = ?1
-                ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
-                         COALESCE(e.valor_contratado, 0.0) DESC
-                LIMIT ?2
-                "#
+            // O mesmo NIF pode ter várias parcelas no mesmo projeto e papel.
+            // Agregar antes do limite e preservar NULL se não há montante publicado.
+            let nota = if self.caps.has_prr_nota {
+                "p.nota_final_candidatura"
             } else {
+                "NULL"
+            };
+            let sql_proj = format!(
                 r#"
+                WITH participacoes AS (
+                    SELECT cd_projeto, papel_entidade,
+                           SUM(valor_contratado) AS contratado, SUM(valor_pago) AS pago
+                    FROM prr_entidades
+                    WHERE nif = ?1
+                    GROUP BY cd_projeto, papel_entidade
+                )
                 SELECT e.cd_projeto, p.ds_projeto, p.cd_investimento, e.papel_entidade,
-                       e.valor_contratado, e.valor_pago, p.valor_aprovado, p.valor_pago,
-                       p.dt_inicio, p.dt_efetiva_conclusao, NULL, p.cd_projeto
-                FROM prr_entidades e
+                       e.contratado, e.pago, p.valor_aprovado, p.valor_pago,
+                       p.dt_inicio, p.dt_efetiva_conclusao, {nota}, p.cd_projeto
+                FROM participacoes e
                 LEFT JOIN prr_projetos p ON p.cd_projeto = e.cd_projeto
-                WHERE e.nif = ?1
                 ORDER BY CASE WHEN e.papel_entidade = 'Beneficiário Final' THEN 0 ELSE 1 END,
-                         COALESCE(e.valor_contratado, 0.0) DESC
+                         COALESCE(e.contratado, 0.0) DESC, e.cd_projeto, e.papel_entidade
                 LIMIT ?2
                 "#
-            };
-            let mut stmt_proj = self.conn.prepare_cached(sql_proj)?;
+            );
+            let mut stmt_proj = self.conn.prepare_cached(&sql_proj)?;
             stmt_proj
                 .query_map(params![nif, limit as i64], |r| {
                     // A importação aceita entidades cujo projeto não consta da base.

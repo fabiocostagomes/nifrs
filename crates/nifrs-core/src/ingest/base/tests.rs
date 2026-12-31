@@ -90,11 +90,8 @@ fn parses_nivel1_base_helpers() {
         opt_clean_text(Some("Justificação ref. 215123140")),
         Some("Justificação ref. [NIF-RGPD]".into())
     );
-    assert_eq!(opt_positive_f64(&Some(serde_json::json!(0.0))), None);
-    assert_eq!(
-        opt_positive_f64(&Some(serde_json::json!(1250.5))),
-        Some(1250.5)
-    );
+    assert_eq!(notice_price(&Some(serde_json::json!(0.0))), Some(0.0));
+    assert_eq!(notice_price(&Some(serde_json::json!(1250.5))), Some(1250.5));
 }
 
 #[test]
@@ -366,5 +363,60 @@ fn flex_string_matches_serde_json_value_to_string_across_numeric_edge_cases() {
             .0
             .as_deref(),
         Some("9001.0")
+    );
+}
+
+#[test]
+fn previous_notices_require_unambiguous_ids_numbers_buyers_and_chronology() {
+    let mut db = Connection::open_in_memory().unwrap();
+    init_schema(&db).unwrap();
+    let file =
+        std::env::temp_dir().join(format!("nifrs_test_anterior_{}.json", std::process::id()));
+    let mut rows = Vec::new();
+    for i in 1..=9 {
+        rows.push(serde_json::json!({
+           "IDAnuncio":i,"nAnuncio":format!("{i}/2026"),"nifEntidade":"500051054",
+           "dataPublicacao":format!("2026-04-0{i}"),"PrecoBase":0,
+           "anuncioAnterior":[{"antIDAnuncio":"1","antNAnuncio":"1/2026"}]
+        }));
+    }
+    rows[0]["PrecoBase"] = serde_json::json!("Inexistente");
+    rows[2]["nifEntidade"] = serde_json::json!("508085888");
+    rows[3]["anuncioAnterior"][0]["antNAnuncio"] = serde_json::json!("9/2026");
+    rows[4]["dataPublicacao"] = serde_json::json!("2026-03-31");
+    rows[5]["anuncioAnterior"] =
+        serde_json::json!([{},{"antIDAnuncio":"1","antNAnuncio":"1/2026"}]);
+    rows[6]["anuncioAnterior"][0]["antIDAnuncio"] = serde_json::json!("999");
+    rows[7]["anuncioAnterior"][0]["antNAnuncio"] = serde_json::json!("texto privado");
+    let mut replace = rows[8].clone();
+    replace["anuncioAnterior"] = serde_json::Value::Null;
+    rows.push(replace);
+    std::fs::write(&file, serde_json::to_vec(&rows).unwrap()).unwrap();
+    ingest_base_anuncios_json(&mut db, &file, 2026).unwrap();
+    std::fs::remove_file(file).unwrap();
+    let totals: (i64, i64) = db
+        .query_row(
+            "SELECT count(*),count(preco_base) FROM base_anuncios",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(totals, (9, 8));
+    let found: String = db
+        .query_row(
+            "SELECT group_concat(id_anuncio||'/'||anterior_id) FROM base_anuncios_relacoes",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(found, "2/1");
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM base_anuncios_anteriores WHERE id_anuncio IN ('1','6','8','9')",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
     );
 }

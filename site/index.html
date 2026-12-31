@@ -21,6 +21,7 @@
           <button id="mode-compare" role="tab" aria-selected="false" data-app-mode="compare">Comparação <span id="compare-badge"></span></button>
           <button id="mode-aggregates" role="tab" aria-selected="false" data-app-mode="aggregates">Setores</button>
           <button id="mode-calls" role="tab" aria-selected="false" data-app-mode="calls">Avisos</button>
+          <button id="mode-operations" role="tab" aria-selected="false" data-app-mode="operations" hidden>Operações</button>
         </nav>
       </div>
       <div class="flex tools">
@@ -320,11 +321,26 @@
       <div id="agg-body"></div>
     </section>
 
-    <section id="view-calls" class="panel-box" hidden aria-label="Histórico dos avisos do Portugal 2030 e do PRR">
+    <section id="view-calls" class="panel-box" hidden aria-label="Previsões e histórico dos avisos">
       <div class="filters-grid">
+        <div class="field">
+          <label for="call-mode">Consulta</label>
+          <select id="call-mode">
+            <option value="history">Aprovações</option>
+            <option value="planned">Avisos previstos</option>
+          </select>
+        </div>
         <div class="field" style="flex:1;min-width:220px">
-          <label for="call-query">Código ou tema do aviso</label>
+          <label id="call-query-label" for="call-query">Código ou tema do aviso</label>
           <input id="call-query" type="text" placeholder="ex.: MPr-2024-2 ou inovação produtiva (vazio lista os mais recentes)">
+        </div>
+        <div class="field" id="call-date" hidden>
+          <label for="call-from">Início previsto desde</label>
+          <input id="call-from" type="date">
+        </div>
+        <div class="field" id="call-entity" hidden>
+          <label for="call-nif">NIF do beneficiário</label>
+          <input id="call-nif" type="text" inputmode="numeric" maxlength="24" autocomplete="off" placeholder="Opcional">
         </div>
         <div class="field" style="width:84px;min-width:74px">
           <label for="call-limit">Limite</label>
@@ -336,6 +352,21 @@
       <p id="call-meta" class="note" role="status" style="margin-bottom:14px"></p>
       <p id="call-error" role="alert" style="color:var(--danger);margin-bottom:12px" hidden></p>
       <div id="call-body"></div>
+    </section>
+
+    <section id="view-operations" class="panel-box" hidden aria-label="Operações de financiamento">
+      <form class="filters-grid" id="operation-form">
+        <div class="field">
+          <label for="operation-code">Código exato da operação ou projeto</label>
+          <input id="operation-code" autocomplete="off" spellcheck="false" required aria-describedby="operation-help" placeholder="Ex. COMPETE2030-FEDER-03125600">
+        </div>
+        <button type="submit" class="btn-primary">Consultar</button>
+        <button type="button" class="btn-ghost" id="operation-return" hidden>Voltar à entidade</button>
+      </form>
+      <p class="note" id="operation-help">Portugal 2030, PRR, Portugal 2020 e MAR 2020. Conserva as maiúsculas, as barras, os sinais + e os zeros do código.</p>
+      <p id="operation-status" class="note" role="status"></p>
+      <p id="operation-error" role="alert" hidden></p>
+      <div id="operation-body"></div>
     </section>
   </main>
 
@@ -359,6 +390,7 @@
   <script src="js/rankings.js"></script>
   <script src="js/sectors.js"></script>
   <script src="js/calls.js"></script>
+  <script src="js/operations.js"></script>
   <script src="js/watch.js"></script>
   <script>
     "use strict";

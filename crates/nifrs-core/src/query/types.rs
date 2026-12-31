@@ -343,6 +343,9 @@ pub struct EntityCompactSummary {
     pub pt2030_operacoes_count: u64,
     pub pt2030_fundo_aprovado_eur: f64,
     pub pt2020_operacoes_count: u64,
+    /// Operações sem uma quota de apoio aprovado estimável.
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub pt2020_sem_estimativa_count: u64,
     pub pt2020_quota_estimada_eur: f64,
     #[serde(default)]
     pub eu_fts_registos_count: u64,
@@ -364,9 +367,29 @@ pub struct EntityCompactSummary {
     pub bf_total_eur: f64,
 }
 
+impl EntityCompactSummary {
+    pub fn pt2020_estimado(&self) -> Option<f64> {
+        (self.pt2020_sem_estimativa_count == 0
+            || self.pt2020_sem_estimativa_count < self.pt2020_operacoes_count)
+            .then_some(self.pt2020_quota_estimada_eur)
+    }
+}
+
+/// Contagens de valores ausentes nas séries em que a ausência não
+/// equivale a zero. Só se incluem na comparação detalhada.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ComparisonCoverage {
+    pub anuncios_sem_preco_base: u64,
+    pub eu_fts_sem_contratado_ou_estimado: u64,
+    pub eu_fts_sem_consumido: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CompareEntityItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cobertura: Option<ComparisonCoverage>,
     pub nif: String,
     pub found: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -486,6 +509,47 @@ pub struct RankingEntry {
     pub registos: u64,
     pub valor_principal: f64,
     pub valor_secundario: Option<f64>,
+}
+
+/// Uma medida só existe quando a entidade tem registos nessa fonte.
+/// Sem valores conhecidos o total é nulo. Parcial inclui qualquer parcela em falta.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct CohortMeasure {
+    pub registos: u64,
+    pub valor_eur: Option<f64>,
+    pub parcial: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct CohortMember {
+    pub nif: String,
+    pub nome_principal: String,
+    pub sede: Option<String>,
+    pub cae: Option<String>,
+    pub pme: Option<bool>,
+    pub is_startup: bool,
+    pub base_fornecedor: Option<CohortMeasure>,
+    pub base_comprador: Option<CohortMeasure>,
+    pub prr_final: Option<CohortMeasure>,
+    pub pt2030: Option<CohortMeasure>,
+    pub pt2020: Option<CohortMeasure>,
+    pub eu_fts: Option<CohortMeasure>,
+    pub beneficios_fiscais: Option<CohortMeasure>,
+    pub igf_recebido: Option<CohortMeasure>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct EntityCohort {
+    pub built_at: Option<String>,
+    pub concelhos_normalizados: bool,
+    pub total_na_base: u64,
+    pub com_sede: u64,
+    pub com_cae: u64,
+    pub com_sede_e_cae: u64,
+    pub entidades: Vec<CohortMember>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

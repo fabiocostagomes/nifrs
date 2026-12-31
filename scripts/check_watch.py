@@ -166,6 +166,7 @@ def check(binary, root, previous, web):
         notices.unlink()
     assert cli("watch", "notify") == {"mode": "off"}
     assert cli("watch", "summary") == dict(days=7, total=0, groups=[])
+    assert cli("watch", "history")["summary"] == dict(days=30, total=0, groups=[])
     assert cli("watch", "notify", "deliver") == {"sent": False}
     check_http(cmd, [], web)
     assert not history.exists()
@@ -208,6 +209,13 @@ def check(binary, root, previous, web):
         "award", "purchase", "indicator_changed", "contract_changed", "amendment"}
     assert items[1]["previous"][0]["preco"] == 5 and items[1]["current"][0]["preco"] == 99
     before = history.read_bytes()
+    filters = ("watch", "history", "--days", "7", "--source", "base",
+               "--kind", "contract_changed", "--nif", NIF, "--min-cents")
+    selected = cli(*filters, "9900")
+    assert selected["summary"]["total"] == 1 and selected["amounts"] == [9900]
+    assert selected["changes"] == [items[1]]
+    assert not set(selected).intersection({"mode", "thresholds", "watched"})
+    assert not cli(*filters, "9901")["changes"]
     check_http(cmd, items, web)
     assert history.read_bytes() == before
     if simulate:
@@ -236,6 +244,9 @@ def check(binary, root, previous, web):
                 '[{"contratado":10}]' FROM n;
         """)
     records = cli("changes", "--limit", "201")
+    page = cli("watch", "history", "--offset", "200", "--limit", "50")
+    assert page["changes"] == records[200:] and page["summary"]["total"] == 201
+    assert page["offset"] == 200 and len(page["amounts"]) == 1
     assert len(records) == 201
     check_http(cmd, records, web)
     assert cli("watch", "remove", NIF)["removed"]

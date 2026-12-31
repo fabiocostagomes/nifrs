@@ -165,6 +165,13 @@ pub(super) enum CacheKey {
         text: Option<String>,
         limit: usize,
     },
+    PlannedFundingCalls {
+        text: Option<String>,
+        desde: Option<String>,
+        beneficiario: Option<String>,
+        limit: usize,
+    },
+    FundingOperation(String),
     FundingCall {
         code: String,
         limit: usize,
@@ -390,7 +397,9 @@ where
                 let key_owned = cache_key.clone();
                 let calls_sem = matches!(
                     cache_key,
-                    CacheKey::FundingCalls { .. } | CacheKey::FundingCall { .. }
+                    CacheKey::FundingCalls { .. }
+                        | CacheKey::FundingCall { .. }
+                        | CacheKey::PlannedFundingCalls { .. }
                 )
                 .then(|| Arc::clone(&state.calls_sem));
                 // Tarefa destacada: mesmo que o cliente líder cancele o pedido HTTP a meio,

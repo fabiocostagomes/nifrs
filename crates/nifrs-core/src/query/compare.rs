@@ -3,7 +3,10 @@ use std::collections::HashSet;
 
 use rusqlite::OptionalExtension;
 
-use super::{BatchEntityRow, BatchStatus, CompareEntityItem, Database, EntityCompactSummary};
+use super::{
+    BatchEntityRow, BatchStatus, CompareEntityItem, ComparisonCoverage, Database,
+    EntityCompactSummary,
+};
 use crate::error::{NifrsError, Result};
 use crate::nif::{
     EntityKind, NifParseOutcome, parse_collective_nif, redact_personal_nifs_in_text,
@@ -13,6 +16,13 @@ use crate::nif::{
 impl Database {
     /// Calcula um resumo numérico compacto das 9 fontes oficiais para uma entidade coletiva já validada.
     pub(super) fn load_compact_summary(&self, nif: &str) -> Result<Option<EntityCompactSummary>> {
+        Ok(self.summary_and_coverage(nif)?.map(|(summary, _)| summary))
+    }
+
+    fn summary_and_coverage(
+        &self,
+        nif: &str,
+    ) -> Result<Option<(EntityCompactSummary, ComparisonCoverage)>> {
         struct CompactHeader {
             kind_str: String,
             nome_principal: String,
@@ -96,7 +106,7 @@ impl Database {
             .conn
             .prepare_cached(
                 r#"
-                SELECT COUNT(*), COALESCE(SUM(valor_contratado), 0.0)
+                SELECT COUNT(DISTINCT cd_projeto), COALESCE(SUM(valor_contratado), 0.0)
                 FROM prr_entidades
                 WHERE nif = ?1 AND papel_entidade = 'Beneficiário Final'
                 "#,
@@ -110,18 +120,7 @@ impl Database {
             )?
             .query_row([nif], |r| Ok((r.get(0)?, r.get(1)?)))?;
 
-        let (pt2020_operacoes_count, pt2020_quota_estimada_eur): (i64, f64) = self
-            .conn
-            .prepare_cached(
-                r#"
-                SELECT COUNT(*),
-                       COALESCE(SUM(COALESCE(o.apoio_aprovado, 0.0) * COALESCE(b.percentagem, 100.0) / 100.0), 0.0)
-                FROM pt2020_beneficiarios b
-                LEFT JOIN pt2020_operacoes o ON o.codigo_operacao = b.codigo_operacao
-                WHERE b.nif = ?1
-                "#,
-            )?
-            .query_row([nif], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let pt2020 = self.load_pt2020(nif, 0)?;
 
         let (base_mod_count, base_mod_delta_preco_eur) = if self.caps.has_base_modificacoes {
             self.load_base_modificacoes_totals(nif)?
@@ -129,17 +128,10 @@ impl Database {
             (0, 0.0)
         };
 
-        let (base_anuncios_count, base_anuncios_preco_base_eur): (i64, f64) = if self
-            .caps
-            .has_base_anuncios
-        {
-            self.conn
-                .prepare_cached(
-                    "SELECT COUNT(*), COALESCE(SUM(preco_base), 0.0) FROM base_anuncios WHERE nif_entidade = ?1",
-                )?
-                .query_row([nif], |r| Ok((r.get(0)?, r.get(1)?)))?
+        let notices = if self.caps.has_base_anuncios {
+            self.load_base_anuncios(nif, 0)?
         } else {
-            (0, 0.0)
+            super::BaseAnunciosSummary::default()
         };
 
         let (igf_recebido_count, igf_recebido_eur): (i64, f64) = self
@@ -159,61 +151,84 @@ impl Database {
             (0, 0.0)
         };
 
-        let (eu_fts_registos_count, eu_fts_contratado_eur, eu_fts_consumido_eur): (i64, f64, f64) =
-            if self.caps.has_eu_fts_grants {
-                self.conn
+        let (
+            eu_fts_registos_count,
+            eu_fts_contratado_eur,
+            eu_fts_consumido_eur,
+            eu_fts_sem_contratado_ou_estimado,
+            eu_fts_sem_consumido,
+        ): (i64, f64, f64, u64, u64) = if self.caps.has_eu_fts_grants {
+            self.conn
                     .prepare_cached(
                         r#"
                         SELECT COUNT(*),
                                COALESCE(SUM(COALESCE(montante_contratado, montante_estimado, 0.0)), 0.0),
-                               COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0)
+                               COALESCE(SUM(COALESCE(montante_consumido, 0.0)), 0.0),
+                               COUNT(*)-COUNT(COALESCE(montante_contratado,montante_estimado)),
+                               COUNT(*)-COUNT(montante_consumido)
                         FROM eu_fts_grants
                         WHERE nif = ?1
                         "#,
                     )?
-                    .query_row([nif], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            } else {
-                (0, 0.0, 0.0)
-            };
+                    .query_row([nif], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?,r.get(4)?)))?
+        } else {
+            (0, 0.0, 0.0, 0, 0)
+        };
 
         let lei = self.load_gleif_lei(nif)?;
 
-        Ok(Some(EntityCompactSummary {
-            nif: nif.to_string(),
-            kind: EntityKind::from_db_str(&kind_str),
-            nome_principal: sanitize_cp1252_control_chars(&nome_principal),
-            sede,
-            cae,
-            pme: pme_i.map(|v| v != 0),
-            is_startup,
-            is_consignacao_irs,
-            lei,
-            prr_projetos_count: prr_projetos_count as u64,
-            prr_beneficiario_final_eur,
-            pt2030_operacoes_count: pt2030_operacoes_count as u64,
-            pt2030_fundo_aprovado_eur,
-            pt2020_operacoes_count: pt2020_operacoes_count as u64,
-            pt2020_quota_estimada_eur,
-            eu_fts_registos_count: eu_fts_registos_count as u64,
-            eu_fts_contratado_eur,
-            eu_fts_consumido_eur,
-            base_hist_adjudicatario_count: base_hist_adjudicatario_count as u64,
-            base_hist_adjudicatario_eur,
-            base_hist_adjudicante_count: base_hist_adjudicante_count as u64,
-            base_hist_adjudicante_eur,
-            base_mod_count,
-            base_mod_delta_preco_eur,
-            base_anuncios_count: base_anuncios_count as u64,
-            base_anuncios_preco_base_eur,
-            igf_recebido_count: igf_recebido_count as u64,
-            igf_recebido_eur,
-            bf_registos_count: bf_registos_count as u64,
-            bf_total_eur,
-        }))
+        Ok(Some((
+            EntityCompactSummary {
+                nif: nif.to_string(),
+                kind: EntityKind::from_db_str(&kind_str),
+                nome_principal: sanitize_cp1252_control_chars(&nome_principal),
+                sede,
+                cae,
+                pme: pme_i.map(|v| v != 0),
+                is_startup,
+                is_consignacao_irs,
+                lei,
+                prr_projetos_count: prr_projetos_count as u64,
+                prr_beneficiario_final_eur,
+                pt2030_operacoes_count: pt2030_operacoes_count as u64,
+                pt2030_fundo_aprovado_eur,
+                pt2020_operacoes_count: pt2020.total_operacoes,
+                pt2020_sem_estimativa_count: pt2020.operacoes_sem_aprovado_estimado,
+                pt2020_quota_estimada_eur: pt2020.apoio_aprovado_proporcional_estimado,
+                eu_fts_registos_count: eu_fts_registos_count as u64,
+                eu_fts_contratado_eur,
+                eu_fts_consumido_eur,
+                base_hist_adjudicatario_count: base_hist_adjudicatario_count as u64,
+                base_hist_adjudicatario_eur,
+                base_hist_adjudicante_count: base_hist_adjudicante_count as u64,
+                base_hist_adjudicante_eur,
+                base_mod_count,
+                base_mod_delta_preco_eur,
+                base_anuncios_count: notices.total_anuncios,
+                base_anuncios_preco_base_eur: notices.preco_base_total,
+                igf_recebido_count: igf_recebido_count as u64,
+                igf_recebido_eur,
+                bf_registos_count: bf_registos_count as u64,
+                bf_total_eur,
+            },
+            ComparisonCoverage {
+                anuncios_sem_preco_base: notices.sem_preco_base,
+                eu_fts_sem_contratado_ou_estimado,
+                eu_fts_sem_consumido,
+            },
+        )))
     }
 
     /// Compara entre 2 e 10 entidades coletivas lado-a-lado através de todas as fontes oficiais.
     pub fn compare_nifs(&self, raw_nifs: &[String]) -> Result<Vec<CompareEntityItem>> {
+        self.compare_with_coverage(raw_nifs, false)
+    }
+
+    pub fn compare_with_coverage(
+        &self,
+        raw_nifs: &[String],
+        coverage: bool,
+    ) -> Result<Vec<CompareEntityItem>> {
         let mut unique_nifs = Vec::new();
         for raw in raw_nifs {
             let nif = match parse_collective_nif(raw) {
@@ -239,8 +254,9 @@ impl Database {
 
         let mut out = Vec::with_capacity(unique_nifs.len());
         for nif in unique_nifs {
-            let summary = self.load_compact_summary(&nif)?;
+            let (summary, measures) = self.summary_and_coverage(&nif)?.unzip();
             out.push(CompareEntityItem {
+                cobertura: measures.filter(|_| coverage),
                 found: summary.is_some(),
                 nif,
                 summary,

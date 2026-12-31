@@ -80,11 +80,17 @@ def check_coverage(previous, candidate):
         if name not in current:
             problems.append(f"Recurso em falta: {name}")
             continue
+        # A cada edição do plano muda o período de previsão. A contagem pode
+        # baixar mesmo quando todas as linhas do novo Excel foram importadas.
+        new = current[name]
+        renewed_plan = (name == "pt2030_plano" and old.get("last_modified")
+                        and (new.get("last_modified") or "") > old["last_modified"]
+                        and new["rows_total"] == new["rows_kept"] > 0)
         for field in ("rows_total", "rows_kept"):
-            before, after = old[field], current[name][field]
+            before, after = old[field], new[field]
             if after < before:
                 warn(f"{name} perdeu registos em {field} ({before} → {after})")
-                if after * 10 < before * 9:
+                if after * 10 < before * 9 and not renewed_plan:
                     problems.append(f"{name} perdeu mais de 10% em {field}")
     coverage = {item["source"]: item for item in candidate.get("indicator_coverage", [])}
     for old in previous.get("indicator_coverage", []):

@@ -1,7 +1,7 @@
 use crate::format;
 use nifrs_core::query::{
-    Database, FonteAviso, RankingFilter, RankingSource, SearchFilter, SearchSourceFilter,
-    normalizar_aviso,
+    BeneficiariosPlano, Database, FonteAviso, RankingFilter, RankingSource, SearchFilter,
+    SearchSourceFilter, normalizar_aviso,
 };
 use nifrs_core::report::{ReportFormat, render_database_report};
 use std::fs;
@@ -120,6 +120,38 @@ pub(super) fn cmd_report(
         }
         None => {
             print!("{rendered}");
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn cmd_group(
+    db_path: &Path,
+    cae: Option<&str>,
+    region: Option<&str>,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let group = Database::open_readonly(db_path)?.cohort_members(cae, region)?;
+    if as_json {
+        println!("{}", serde_json::to_string(&group)?);
+    } else {
+        println!(
+            "{} entidades · NIF · CAE · {} · Nome",
+            group.entidades.len(),
+            if group.concelhos_normalizados {
+                "Concelho"
+            } else {
+                "Sede"
+            }
+        );
+        for r in group.entidades {
+            println!(
+                "{}  {}  {}  {}",
+                r.nif,
+                r.cae.as_deref().unwrap_or("—"),
+                r.sede.as_deref().unwrap_or("—"),
+                r.nome_principal
+            );
         }
     }
     Ok(())
@@ -270,9 +302,10 @@ pub(super) fn cmd_compare(
     db_path: &Path,
     nifs: &[String],
     as_json: bool,
+    cobertura: bool,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(db_path)?;
-    let items = db.compare_nifs(nifs)?;
+    let items = db.compare_with_coverage(nifs, cobertura || !as_json)?;
     if as_json {
         println!("{}", serde_json::to_string_pretty(&items)?);
     } else {
@@ -357,13 +390,43 @@ pub(super) fn cmd_market(
     Ok(())
 }
 
+pub(super) fn cmd_operacao(
+    path: &Path,
+    codigo: &str,
+    as_json: bool,
+) -> nifrs_core::error::Result<()> {
+    let db = Database::open_readonly(path)?;
+    match (db.operacao(codigo)?, as_json) {
+        (Some(operation), true) => println!("{}", serde_json::to_string_pretty(&operation)?),
+        (Some(operation), false) => format::print_operacao(&operation),
+        (None, true) => println!(
+            "{}",
+            serde_json::json!({"found":false,"operacao":codigo.trim()})
+        ),
+        (None, false) => println!("Sem operação com o código {} nesta edição.", codigo.trim()),
+    }
+    Ok(())
+}
+
 pub(super) fn cmd_aviso(
     path: &Path,
     text: Option<&str>,
+    previstos: bool,
+    desde: Option<&str>,
+    beneficiarios: BeneficiariosPlano<'_>,
     limit: usize,
     as_json: bool,
 ) -> nifrs_core::error::Result<()> {
     let db = Database::open_readonly(path)?;
+    if previstos {
+        let plan = db.avisos_previstos_com_beneficiarios(text, desde, limit, beneficiarios)?;
+        if as_json {
+            println!("{}", serde_json::to_string_pretty(&plan)?);
+        } else {
+            format::print_plano(&plan, beneficiarios);
+        }
+        return Ok(());
+    }
     let Some((text, code)) = text.and_then(|t| Some((t, normalizar_aviso(t)?))) else {
         let found = db.pesquisar_avisos(text, limit)?;
         if as_json {

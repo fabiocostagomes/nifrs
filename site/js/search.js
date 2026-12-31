@@ -174,6 +174,9 @@ document.addEventListener("focusin", event => {
 
 function setMode(live, status) {
   state.live = live;
+  resetOperations();
+  $("mode-operations").hidden = !live;
+  if (!live && state.appMode === "operations") setAppMode("entities");
   $("search-sector").hidden = true;
   $("query").placeholder = live ? "NIF, nome, cae:62, cpv:722 ou freguesias:Porto" : "Pesquisar por NIF ou nome da entidade";
   $("query").setAttribute("aria-label", $("query").placeholder);
@@ -404,7 +407,10 @@ function buildClientReportMarkdown(p) {
     lines.push(`- **PRR (${r.papel}):** ${eur(r.valor_contratado)} (${intNum(r.num_projetos)} proj. · pago ${eur(r.valor_pago)})`);
   }
   if (p.pt2030?.total_operacoes) lines.push(`- **PT2030:** ${eur(p.pt2030.entidade_fundo_aprovado_total)} (${intNum(p.pt2030.total_operacoes)} op.)`);
-  if (p.pt2020?.total_operacoes) lines.push(`- **PT2020 / MAR2020:** ${eur(p.pt2020.apoio_aprovado_proporcional_estimado)} (${intNum(p.pt2020.total_operacoes)} op.)`);
+  if (p.pt2020?.total_operacoes) {
+    const q = pt2020Coverage(p.pt2020);
+    lines.push(`- **PT2020 / MAR2020:** ${eur(q.approved)} estimados (${intNum(p.pt2020.total_operacoes)} op.)` + (q.note ? " " + q.note : ""));
+  }
   if (p.eu_fts?.total_registos) lines.push(`- **Fundos UE (EU FTS):** ${eur(p.eu_fts.montante_contratado_total)} (${intNum(p.eu_fts.total_registos)} reg.)`);
   if (p.portal_base?.resumo_historico) {
     const h = p.portal_base.resumo_historico;

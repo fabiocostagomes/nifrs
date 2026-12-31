@@ -15,6 +15,11 @@ pub enum NifrsError {
     )]
     DatabaseNotFound(String),
 
+    #[error(
+        "A base instalada não inclui o Plano Anual de Avisos do Portugal 2030. Corre `nifrs update` para obter uma edição com o plano."
+    )]
+    PlanoIndisponivel,
+
     #[error("Erro SQLite: {0}")]
     Sqlite(#[from] rusqlite::Error),
 

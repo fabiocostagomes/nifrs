@@ -1,6 +1,6 @@
 use clap::Subcommand;
 use nifrs_core::error::{NifrsError, Result};
-use nifrs_core::query::{Database, WatchList, watch_path};
+use nifrs_core::query::{Database, WatchFilter, WatchList, watch_path};
 use serde_json::json;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -21,6 +21,27 @@ pub enum Action {
         nif: Option<String>,
         #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u32).range(1..=36500))]
         days: u32,
+    },
+    /// Lê o histórico já registado, sem sincronizar. Aplica os filtros antes da paginação.
+    History {
+        #[arg(long)]
+        nif: Option<String>,
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..=36500))]
+        days: u32,
+        /// Fonte observada (por exemplo base, prr ou pt2030)
+        #[arg(long)]
+        source: Option<String>,
+        /// Tipo de novidade (por exemplo award, purchase ou changed)
+        #[arg(long)]
+        kind: Option<String>,
+        /// Montante atual de referência mínimo, em cêntimos. Zero inclui registos sem valor.
+        #[arg(long, default_value_t = 0)]
+        min_cents: u64,
+        /// Número de novidades iniciais a saltar
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u32).range(1..=10000))]
+        limit: u32,
     },
     /// Controla os avisos locais (por sincronização ou por semana UTC concluída)
     Notify {
@@ -72,8 +93,10 @@ pub fn run(db_path: &Path, action: Action, as_json: bool) -> Result<()> {
     }
     let create = matches!(&action, Action::Add { .. })
         || matches!(&action,Action::Notify {mode} if mode == "on" || mode == "weekly");
-    let mut list = if !create && !path.exists() {
+    let mut list = if !create && !path.try_exists()? {
         WatchList::open(Path::new(":memory:"))?
+    } else if matches!(&action, Action::History { .. }) {
+        WatchList::open_readonly(&path)?
     } else {
         WatchList::open(&path)?
     };
@@ -124,6 +147,46 @@ pub fn run(db_path: &Path, action: Action, as_json: bool) -> Result<()> {
                     _ => "desligadas",
                 };
                 println!("Notificações locais · {description}");
+            }
+        }
+        Action::History {
+            nif,
+            days,
+            source,
+            kind,
+            min_cents,
+            offset,
+            limit,
+        } => {
+            let page = list.page(
+                &WatchFilter {
+                    nif,
+                    source,
+                    kind,
+                    days: Some(days),
+                    min_cents: Some(min_cents),
+                    offset: Some(offset),
+                },
+                limit as usize,
+            )?;
+            if as_json {
+                println!("{}", serde_json::to_string(&page)?);
+            } else {
+                println!(
+                    "Últimos {days} dias · {} novidades · {} nesta página",
+                    page.summary.total,
+                    page.changes.len()
+                );
+                for entry in page.changes {
+                    println!(
+                        "{}  {} · {} · {} · {}",
+                        entry.detected_at,
+                        entry.nif,
+                        entry.source,
+                        entry.key,
+                        label(&entry.kind)
+                    );
+                }
             }
         }
         Action::Summary { nif, days } => {

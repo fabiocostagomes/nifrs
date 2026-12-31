@@ -417,6 +417,11 @@ fn parse_pt_bool(raw: Option<&str>) -> Option<i32> {
     }
 }
 
+// Zero é distinto de ausência ou de «Inexistente».
+fn notice_price(value: &Option<serde_json::Value>) -> Option<f64> {
+    value_to_f64(value).filter(|v| v.is_finite() && *v >= 0.0)
+}
+
 fn opt_clean_text(raw: Option<&str>) -> Option<String> {
     let s = redact_personal_nifs_in_text(&clean_entity_name(raw?));
     if s.is_empty() || s == "-" || s.eq_ignore_ascii_case("n/a") {
@@ -424,10 +429,6 @@ fn opt_clean_text(raw: Option<&str>) -> Option<String> {
     } else {
         Some(s)
     }
-}
-
-fn opt_positive_f64(v: &Option<serde_json::Value>) -> Option<f64> {
-    value_to_f64(v).filter(|x| *x > 0.0)
 }
 
 fn build_acordo_quadro(num: Option<&str>, descr: Option<&str>) -> Option<String> {
@@ -648,6 +649,8 @@ pub fn ingest_base_modificacoes_json(
 
 #[derive(Debug, Deserialize)]
 struct BaseAnuncioRaw {
+    #[serde(rename = "anuncioAnterior")]
+    anterior: Option<serde_json::Value>,
     #[serde(rename = "IDAnuncio")]
     id_anuncio: Option<serde_json::Value>,
     #[serde(rename = "nAnuncio")]
@@ -687,6 +690,31 @@ struct BaseAnuncioRaw {
     pecas_procedimento: Option<String>,
 }
 
+// A publicação pode indicar vários atos. Não escolher o primeiro nem
+// inferir ligações a partir da descrição ou do número de anúncio.
+fn previous_notice(raw: Option<&serde_json::Value>, current: &str) -> Option<(String, String)> {
+    let [reference] = raw?.as_array()?.as_slice() else {
+        return None;
+    };
+    let id = value_to_string(&reference.get("antIDAnuncio").cloned())?;
+    let number = reference.get("antNAnuncio")?.as_str()?.trim();
+    let (serial, year) = number.split_once('/')?;
+    if id == current
+        || id.len() > 20
+        || !id.bytes().all(|b| b.is_ascii_digit())
+        || serial.is_empty()
+        || serial.len() > 8
+        || year.len() != 4
+        || !serial
+            .bytes()
+            .chain(year.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((id, number.to_owned()))
+}
+
 fn opt_http_url(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim)
         .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
@@ -723,9 +751,18 @@ pub fn ingest_base_anuncios_json(
             "#,
         )?;
 
+        let mut clear_link =
+            tx.prepare("DELETE FROM base_anuncios_anteriores WHERE id_anuncio=?1")?;
+        let mut link = tx.prepare(
+            "INSERT INTO base_anuncios_anteriores(id_anuncio, anterior_id, anterior_numero)
+             VALUES (?1, ?2, ?3)",
+        )?;
+
         struct AnunciosVisitor<'a, 'b> {
             entity_cache: &'a mut EntityUpsertCache<'b>,
             stmt_an: &'a mut Statement<'b>,
+            clear_link: &'a mut Statement<'b>,
+            link: &'a mut Statement<'b>,
             fallback_year: u16,
             stats: &'a mut IngestStats,
             db_err: &'a mut Option<NifrsError>,
@@ -758,7 +795,7 @@ pub fn ingest_base_anuncios_json(
                             let data_pub = normalize_base_date(a.data_publicacao.as_deref());
                             let data_lim = normalize_base_date(a.data_limite_propostas.as_deref());
                             let prazo = value_to_i64(&a.prazo_propostas).filter(|&v| v > 0);
-                            let preco_base = opt_positive_f64(&a.preco_base);
+                            let preco_base = notice_price(&a.preco_base);
                             let cpv = extract_string_list(&a.cpvs);
                             let aq = parse_pt_bool(a.acordo_quadro.as_deref());
                             let amb = parse_pt_bool(a.criter_ambient.as_deref());
@@ -789,6 +826,16 @@ pub fn ingest_base_anuncios_json(
                                     url_dr,
                                     link_pecas,
                                 ])
+                                .and_then(|_| {
+                                    // INSERT OR REPLACE também substitui a referência.
+                                    self.clear_link.execute([&id_anuncio])?;
+                                    if let Some((id, number)) =
+                                        previous_notice(a.anterior.as_ref(), &id_anuncio)
+                                    {
+                                        self.link.execute(params![id_anuncio, id, number])?;
+                                    }
+                                    Ok(())
+                                })
                                 .map_err(NifrsError::from)
                                 .and_then(|_| {
                                     self.entity_cache.upsert_clean(
@@ -817,6 +864,8 @@ pub fn ingest_base_anuncios_json(
         let visitor = AnunciosVisitor {
             entity_cache: &mut entity_cache,
             stmt_an: &mut stmt_an,
+            clear_link: &mut clear_link,
+            link: &mut link,
             fallback_year,
             stats: &mut stats,
             db_err: &mut db_err,

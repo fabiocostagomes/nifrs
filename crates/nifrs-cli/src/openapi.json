@@ -60,6 +60,16 @@
           "type": "string"
         }
       },
+      "cobertura": {
+        "description": "Incluir contagens de montantes em falta nos anúncios do BASE e nos fundos EU FTS.",
+        "in": "query",
+        "name": "cobertura",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
       "cpv": {
         "in": "query",
         "name": "cpv",
@@ -124,9 +134,54 @@
           "type": "string"
         }
       },
+      "operacaoPath": {
+        "description": "Código completo da operação ou projeto. Codifica cada barra como %2F e cada sinal + como %2B.",
+        "examples": {
+          "prr": {
+            "value": "01/C15-i05/2021.P25"
+          },
+          "pt2030": {
+            "value": "COMPETE2030-FEDER-03125600"
+          }
+        },
+        "in": "path",
+        "name": "codigo",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "papel": {
         "in": "query",
         "name": "papel",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "planoBeneficiario": {
+        "description": "NIF coletivo. Filtra antes do limite e restringe o histórico às participações deste NIF em edições com a mesma designação e os mesmos programas. Os totais continuam a descrever cada edição. Não determina elegibilidade.",
+        "in": "query",
+        "name": "beneficiario",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "planoDesde": {
+        "description": "Início previsto a partir desta data, inclusive. Sem data, as previsões futuras aparecem primeiro.",
+        "in": "query",
+        "name": "desde",
+        "required": false,
+        "schema": {
+          "format": "date",
+          "type": "string"
+        }
+      },
+      "planoTexto": {
+        "description": "ID no plano ou termos a procurar no tema, programa, data de início, fundo, região, beneficiários, natureza, modalidade ou objetivo.",
+        "in": "query",
+        "name": "q",
         "required": false,
         "schema": {
           "type": "string"
@@ -303,6 +358,13 @@
           "codigo": {
             "type": "string"
           },
+          "codigos_origem": {
+            "description": "Grafias da mesma edição encontradas nos dados. A primeira é o código\nrepresentativo. Permite consultar as operações sem omitir variantes.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "cofinanciamento_pct": {
             "description": "Fundo aprovado em relação ao custo elegível.",
             "format": "double",
@@ -397,6 +459,12 @@
             ],
             "description": "Notas das candidaturas aprovadas, na escala de cada aviso. Nem todos as publicam."
           },
+          "operacoes_sem_atividade": {
+            "description": "Operações sem divisão CAE conhecida. No PRR basta uma atividade\nidentificada entre os beneficiários finais do projeto.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "operacoes_sem_entidade": {
             "description": "Operações sem nenhum beneficiário identificado como entidade.",
             "format": "uint64",
@@ -432,11 +500,13 @@
         "required": [
           "fonte",
           "codigo",
+          "codigos_origem",
           "designacao",
           "edicao",
           "programas",
           "total_operacoes",
           "operacoes_sem_entidade",
+          "operacoes_sem_atividade",
           "total_entidades",
           "entidades_pt2020",
           "custo_elegivel_aprovado",
@@ -452,6 +522,106 @@
           "estados",
           "entidades",
           "avisos_relacionados"
+        ],
+        "type": "object"
+      },
+      "AvisoPrevisto": {
+        "properties": {
+          "designacao": {
+            "type": "string"
+          },
+          "dotacao_fundo": {
+            "description": "Dotação prevista em euros para o aviso inteiro.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fim_previsto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fundo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "historico": {
+            "items": {
+              "$ref": "#/components/schemas/HistoricoAviso"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "ID no plano desta edição. Não é um código de aviso publicado.",
+            "type": "string"
+          },
+          "inicio_previsto": {
+            "description": "Previsão do plano. Não confirma a abertura de candidaturas.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "modalidade": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "natureza": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "objetivo_especifico": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "programa": {
+            "type": "string"
+          },
+          "quadrimestre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "regioes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tipo_beneficiario": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "designacao",
+          "programa",
+          "inicio_previsto",
+          "fim_previsto",
+          "quadrimestre",
+          "dotacao_fundo",
+          "fundo",
+          "regioes",
+          "tipo_beneficiario",
+          "natureza",
+          "modalidade",
+          "objetivo_especifico",
+          "historico"
         ],
         "type": "object"
       },
@@ -604,6 +774,11 @@
               "$ref": "#/components/schemas/BaseAnuncioItem"
             },
             "type": "array"
+          },
+          "sem_preco_base": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           },
           "total_anuncios": {
             "format": "uint64",
@@ -1695,6 +1870,160 @@
         ],
         "type": "object"
       },
+      "CohortMeasure": {
+        "description": "Uma medida só existe quando a entidade tem registos nessa fonte.\nSem valores conhecidos o total é nulo. Parcial inclui qualquer parcela em falta.",
+        "properties": {
+          "parcial": {
+            "type": "boolean"
+          },
+          "registos": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "valor_eur": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "registos",
+          "valor_eur",
+          "parcial"
+        ],
+        "type": "object"
+      },
+      "CohortMember": {
+        "properties": {
+          "base_comprador": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "base_fornecedor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "beneficios_fiscais": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cae": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eu_fts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "igf_recebido": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_startup": {
+            "type": "boolean"
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome_principal": {
+            "type": "string"
+          },
+          "pme": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "prr_final": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pt2020": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pt2030": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sede": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nif",
+          "nome_principal",
+          "sede",
+          "cae",
+          "pme",
+          "is_startup",
+          "base_fornecedor",
+          "base_comprador",
+          "prr_final",
+          "pt2030",
+          "pt2020",
+          "eu_fts",
+          "beneficios_fiscais",
+          "igf_recebido"
+        ],
+        "type": "object"
+      },
       "CohortTotals": {
         "properties": {
           "base_adjudicante_contratos": {
@@ -1917,6 +2246,9 @@
       },
       "CompareEntityItem": {
         "properties": {
+          "cobertura": {
+            "$ref": "#/components/schemas/ComparisonCoverage"
+          },
           "found": {
             "type": "boolean"
           },
@@ -1938,6 +2270,32 @@
           "$ref": "#/components/schemas/CompareEntityItem"
         },
         "type": "array"
+      },
+      "ComparisonCoverage": {
+        "description": "Contagens de valores ausentes nas séries em que a ausência não\nequivale a zero. Só se incluem na comparação detalhada.",
+        "properties": {
+          "anuncios_sem_preco_base": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eu_fts_sem_consumido": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eu_fts_sem_contratado_ou_estimado": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "anuncios_sem_preco_base",
+          "eu_fts_sem_contratado_ou_estimado",
+          "eu_fts_sem_consumido"
+        ],
+        "type": "object"
       },
       "Concentracao": {
         "properties": {
@@ -2293,6 +2651,25 @@
           "compradores"
         ],
         "type": "object"
+      },
+      "CorrespondenciaAviso": {
+        "oneOf": [
+          {
+            "const": "mesma_designacao",
+            "description": "Mesma designação normalizada e mesmos programas.",
+            "type": "string"
+          },
+          {
+            "const": "sugestao_programas",
+            "description": "Mesma designação, mas só parte dos programas tem aprovações identificadas.",
+            "type": "string"
+          },
+          {
+            "const": "sugestao",
+            "description": "Designação semelhante nos mesmos programas.",
+            "type": "string"
+          }
+        ]
       },
       "Diagnosis": {
         "description": "Resultado de `doctor` e da ferramenta MCP `database_diagnostics`.",
@@ -2671,6 +3048,55 @@
         ],
         "type": "object"
       },
+      "EntityCohort": {
+        "properties": {
+          "built_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "com_cae": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "com_sede": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "com_sede_e_cae": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "concelhos_normalizados": {
+            "type": "boolean"
+          },
+          "entidades": {
+            "items": {
+              "$ref": "#/components/schemas/CohortMember"
+            },
+            "type": "array"
+          },
+          "total_na_base": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "built_at",
+          "concelhos_normalizados",
+          "total_na_base",
+          "com_sede",
+          "com_cae",
+          "com_sede_e_cae",
+          "entidades"
+        ],
+        "type": "object"
+      },
       "EntityCompactSummary": {
         "properties": {
           "base_anuncios_count": {
@@ -2791,6 +3217,12 @@
           "pt2020_quota_estimada_eur": {
             "format": "double",
             "type": "number"
+          },
+          "pt2020_sem_estimativa_count": {
+            "description": "Operações sem uma quota de apoio aprovado estimável.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           },
           "pt2030_fundo_aprovado_eur": {
             "format": "double",
@@ -3135,6 +3567,16 @@
           },
           "programa": {
             "type": "string"
+          },
+          "sem_consumido": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sem_contratado_ou_estimado": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -3167,6 +3609,16 @@
               "$ref": "#/components/schemas/EuFtsGrantItem"
             },
             "type": "array"
+          },
+          "sem_consumido": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sem_contratado_ou_estimado": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           },
           "totais_por_programa": {
             "items": {
@@ -3239,6 +3691,15 @@
         ],
         "type": "string"
       },
+      "FonteOperacao": {
+        "enum": [
+          "pt2030",
+          "prr",
+          "pt2020",
+          "mar2020"
+        ],
+        "type": "string"
+      },
       "Freguesia": {
         "properties": {
           "codigo_ine": {
@@ -3284,6 +3745,26 @@
       },
       "FundingCalls": {
         "$ref": "#/components/schemas/PesquisaAvisos"
+      },
+      "FundingOperation": {
+        "$ref": "#/components/schemas/Operacao"
+      },
+      "FundingOperationNotFound": {
+        "description": "Código de operação ausente na CLI e no MCP. A API devolve 404.",
+        "properties": {
+          "found": {
+            "const": false,
+            "type": "boolean"
+          },
+          "operacao": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operacao",
+          "found"
+        ],
+        "type": "object"
       },
       "GleifGroupInfo": {
         "properties": {
@@ -3449,6 +3930,36 @@
         "required": [
           "status",
           "version"
+        ],
+        "type": "object"
+      },
+      "HistoricoAviso": {
+        "properties": {
+          "aviso": {
+            "$ref": "#/components/schemas/AvisoResumo",
+            "description": "Código para consultar o retrato completo e estatísticas desta edição."
+          },
+          "correspondencia": {
+            "$ref": "#/components/schemas/CorrespondenciaAviso"
+          },
+          "entidades": {
+            "description": "Por omissão, até três exemplos por fundo aprovado decrescente, com desempate por NIF.\nCom o filtro de beneficiário, apenas a participação desse NIF. Os totais são da edição.",
+            "items": {
+              "$ref": "#/components/schemas/EntidadeAviso"
+            },
+            "type": "array"
+          },
+          "total_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "correspondencia",
+          "aviso",
+          "total_entidades",
+          "entidades"
         ],
         "type": "object"
       },
@@ -3899,6 +4410,221 @@
         ],
         "type": "object"
       },
+      "Operacao": {
+        "properties": {
+          "aprovado": {
+            "description": "Valores globais da operação. Nunca se obtêm somando diferentes papéis.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "area_tematica": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "aviso_codigo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "aviso_designacao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "beneficiario_identificado": {
+            "description": "Sem beneficiário coletivo identificado omite-se o título livre. Um\nintermediário ou fornecedor do PRR não identifica o beneficiário final.",
+            "type": "boolean"
+          },
+          "cae": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "cofinanciamento_pct": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "concelho": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conclusao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conclusao_prevista": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "custo_elegivel": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "designacao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edicao": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edicao_entidades": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "emprestimos": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "estado": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "executado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fonte": {
+            "$ref": "#/components/schemas/FonteOperacao"
+          },
+          "fundo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inicio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inicio_previsto": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "investimento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nota": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pago": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "participacoes": {
+            "items": {
+              "$ref": "#/components/schemas/Participacao"
+            },
+            "type": "array"
+          },
+          "programa": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quotas_estimadas": {
+            "description": "As parcelas de apoio por entidade são estimativas proporcionais no PT/MAR 2020.",
+            "type": "boolean"
+          },
+          "subvencoes": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total_entidades": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fonte",
+          "codigo",
+          "designacao",
+          "edicao",
+          "edicao_entidades",
+          "programa",
+          "fundo",
+          "investimento",
+          "estado",
+          "aviso_codigo",
+          "aviso_designacao",
+          "area_tematica",
+          "cae",
+          "concelho",
+          "inicio",
+          "inicio_previsto",
+          "conclusao_prevista",
+          "conclusao",
+          "nota",
+          "custo_elegivel",
+          "cofinanciamento_pct",
+          "aprovado",
+          "executado",
+          "pago",
+          "subvencoes",
+          "emprestimos",
+          "total_entidades",
+          "beneficiario_identificado",
+          "quotas_estimadas",
+          "participacoes"
+        ],
+        "type": "object"
+      },
       "ParceiroPrincipal": {
         "properties": {
           "nif": {
@@ -3916,6 +4642,76 @@
           "nif",
           "nome",
           "quota_valor_pct"
+        ],
+        "type": "object"
+      },
+      "Participacao": {
+        "properties": {
+          "aprovado": {
+            "description": "No Portugal 2020 e no MAR 2020, estimativa pela percentagem publicada.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "contratado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "executado": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "nif": {
+            "type": "string"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "pago": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "papel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parcelas": {
+            "description": "Número de linhas do mesmo NIF neste papel e nesta operação.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "percentagem": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nif",
+          "nome",
+          "papel",
+          "parcelas",
+          "percentagem",
+          "contratado",
+          "aprovado",
+          "executado",
+          "pago"
         ],
         "type": "object"
       },
@@ -3977,6 +4773,51 @@
         },
         "required": [
           "edicoes",
+          "total",
+          "avisos"
+        ],
+        "type": "object"
+      },
+      "PlannedFundingCalls": {
+        "$ref": "#/components/schemas/PlanoAvisos"
+      },
+      "PlanoAvisos": {
+        "properties": {
+          "avisos": {
+            "items": {
+              "$ref": "#/components/schemas/AvisoPrevisto"
+            },
+            "type": "array"
+          },
+          "edicao": {
+            "description": "Data da edição do Excel, quando identificada.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edicao_operacoes": {
+            "description": "Data de publicação das operações aprovadas, independente da data do plano.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fonte": {
+            "description": "Endereço do ficheiro oficial ou da página do plano numa importação manual.",
+            "type": "string"
+          },
+          "total": {
+            "description": "Previsões encontradas antes de aplicar o limite, incluindo as sem histórico.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "edicao",
+          "fonte",
+          "edicao_operacoes",
           "total",
           "avisos"
         ],
@@ -4396,6 +5237,24 @@
               "$ref": "#/components/schemas/Pt2020Operation"
             },
             "type": "array"
+          },
+          "operacoes_sem_aprovado_estimado": {
+            "description": "Faltam a quota completa ou o montante aprovado da operação.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "operacoes_sem_executado_estimado": {
+            "description": "Faltam a quota completa ou o montante executado da operação.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "operacoes_sem_percentagem": {
+            "description": "Operações sem percentagem completa para o NIF. Contam para o total\nde operações e ficam fora das somas proporcionais.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           },
           "total_operacoes": {
             "format": "uint64",
@@ -5505,6 +6364,57 @@
         },
         "type": "array"
       },
+      "WatchPage": {
+        "description": "Resumo de todo o intervalo filtrado e uma página de alterações,\nsem a lista de outras entidades nem as preferências de notificações.",
+        "properties": {
+          "amounts": {
+            "description": "Montante de referência em cêntimos, pela mesma ordem de changes.",
+            "items": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "type": "array"
+          },
+          "offset": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "series": {
+            "additionalProperties": {
+              "items": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/WatchSummary"
+          }
+        },
+        "required": [
+          "summary",
+          "series",
+          "changes",
+          "amounts",
+          "offset"
+        ],
+        "type": "object"
+      },
       "WatchSummary": {
         "properties": {
           "days": {
@@ -5572,6 +6482,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/nifs"
+          },
+          {
+            "$ref": "#/components/parameters/cobertura"
           }
         ],
         "responses": {
@@ -5823,6 +6736,42 @@
         "summary": "Avisos do Portugal 2030 e do PRR com operações aprovadas"
       }
     },
+    "/api/v1/funding-calls/planned": {
+      "get": {
+        "description": "As previsões não confirmam candidaturas abertas. Cada código histórico permite consultar o respetivo retrato. Uma base sem o plano devolve 503.",
+        "operationId": "plannedFundingCalls",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/planoTexto"
+          },
+          {
+            "$ref": "#/components/parameters/planoDesde"
+          },
+          {
+            "$ref": "#/components/parameters/planoBeneficiario"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannedFundingCalls"
+                }
+              }
+            },
+            "description": "Previsões do Plano Anual de Avisos do Portugal 2030 com aprovações de anos anteriores"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Previsões do Plano Anual de Avisos do Portugal 2030 com aprovações de anos anteriores"
+      }
+    },
     "/api/v1/funding-calls/{codigo}": {
       "get": {
         "operationId": "fundingCall",
@@ -5850,6 +6799,32 @@
           }
         },
         "summary": "Operações aprovadas num aviso"
+      }
+    },
+    "/api/v1/funding-operations/{codigo}": {
+      "get": {
+        "operationId": "fundingOperation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/operacaoPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundingOperation"
+                }
+              }
+            },
+            "description": "Operação de financiamento e participações por entidade e papel"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Operação de financiamento e participações por entidade e papel"
       }
     },
     "/api/v1/openapi.json": {
@@ -6171,6 +7146,7 @@
     "<NIF>": "Entity",
     "analyze": "Analytics",
     "aviso": "FundingCalls",
+    "aviso --previstos": "PlannedFundingCalls",
     "aviso <CÓDIGO>": "FundingCall",
     "aviso <TEXTO>": "FundingCalls",
     "batch": "Batch",
@@ -6178,9 +7154,11 @@
     "changes": "Changes",
     "compare": "Comparison",
     "doctor": "Doctor",
+    "grupo": "EntityCohort",
     "indicators": "Indicators",
     "lookup": "Entity",
     "market": "Market",
+    "operacao": "FundingOperation",
     "region": "Regions",
     "region <SEDE>": "Region",
     "search": "Hits",
@@ -6189,6 +7167,7 @@
     "status": "Status",
     "top": "Rankings",
     "update": "Update",
+    "watch history": "WatchPage",
     "watch list": "WatchList",
     "watch summary": "WatchSummary"
   },
@@ -6222,12 +7201,19 @@
       "FundingCalls",
       "FundingCallNotFound"
     ],
+    "funding_operation": [
+      "FundingOperation",
+      "FundingOperationNotFound"
+    ],
     "lookup_ine_cae": [
       "Ine"
     ],
     "lookup_nif": [
       "Entity",
       "NotFound"
+    ],
+    "planned_funding_calls": [
+      "PlannedFundingCalls"
     ],
     "region_summary": [
       "Region",

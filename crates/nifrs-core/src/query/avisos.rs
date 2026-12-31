@@ -1,11 +1,13 @@
 //! Retrato dos avisos do Portugal 2030 e do PRR, a partir das operações aprovadas.
 //!
-//! As fontes não incluem candidaturas recusadas nem avisos sem aprovações. As
+//! As fontes históricas não incluem candidaturas recusadas nem avisos sem aprovações. As
 //! operações sem uma entidade identificada contam para os totais, mas não são
 //! associadas a ninguém.
 //!
 //! O PRR não tem uma coluna com o aviso. O código de cada projeto começa pelo
 //! do aviso, como em `01/C05-i14.01/2025.P123`, e o nome é o do investimento.
+pub(super) mod plano;
+
 use rusqlite::OptionalExtension;
 use serde::Serialize;
 use std::cmp::Reverse;
@@ -134,6 +136,9 @@ pub struct AvisoRelacionado {
 pub struct Aviso {
     pub fonte: FonteAviso,
     pub codigo: String,
+    /// Grafias da mesma edição encontradas nos dados. A primeira é o código
+    /// representativo. Permite consultar as operações sem omitir variantes.
+    pub codigos_origem: Vec<String>,
     /// Designação do aviso. No PRR é a do investimento, a única publicada.
     pub designacao: String,
     /// Data em que a edição dos dados foi publicada.
@@ -142,6 +147,9 @@ pub struct Aviso {
     pub total_operacoes: u64,
     /// Operações sem nenhum beneficiário identificado como entidade.
     pub operacoes_sem_entidade: u64,
+    /// Operações sem divisão CAE conhecida. No PRR basta uma atividade
+    /// identificada entre os beneficiários finais do projeto.
+    pub operacoes_sem_atividade: u64,
     /// Beneficiários com NIF. No PRR contam apenas os beneficiários finais.
     pub total_entidades: u64,
     /// Entidades que também constam do Portugal 2020 ou do MAR 2020.
@@ -297,9 +305,16 @@ fn chave_relacao(aviso: &AvisoResumo) -> (String, String) {
         return (String::new(), investimento(&aviso.codigo));
     }
     let program = aviso.codigo.split('-').next().unwrap_or_default();
-    let text = words(&aviso.designacao);
+    (
+        program.to_ascii_uppercase(),
+        chave_designacao(&aviso.designacao),
+    )
+}
+
+fn chave_designacao(designacao: &str) -> String {
+    let text = words(designacao);
     let kept: Vec<_> = text.split(' ').filter(|w| !LIGACOES.contains(w)).collect();
-    (program.to_ascii_uppercase(), kept.join(" "))
+    kept.join(" ")
 }
 
 /// Ano e número do aviso, para ordenar os mais recentes primeiro.
@@ -325,6 +340,21 @@ fn contem_termos(text: &str, terms: &[String]) -> bool {
         let short = term.rsplit(' ').next().is_some_and(|w| w.len() < 3);
         text.contains(&format!(" {term}{}", if short { " " } else { "" }))
     })
+}
+
+fn termos_pesquisa(text: Option<&str>) -> Result<Vec<String>> {
+    let terms: Vec<_> = text
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(words)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if text.is_some() && terms.is_empty() {
+        return Err(NifrsError::Other(
+            "Indica o código de um aviso ou parte da designação".into(),
+        ));
+    }
+    Ok(terms)
 }
 
 #[derive(Default)]
@@ -363,12 +393,23 @@ impl Soma {
 
 /// Um aviso e todas as formas em que a fonte escreve o seu código. Se
 /// `PACS-2025-04` e `PACS-2025-4` existirem na base, contam como um só.
+#[derive(Clone)]
 struct AvisoBase {
     /// Código normalizado, que identifica o aviso.
     chave: String,
     resumo: AvisoResumo,
     /// Códigos publicados, em JSON, para as consultas de detalhe.
     codigos: String,
+}
+
+/// Só nas ligações de leitura. As listas e os retratos usam o mesmo resumo
+/// de cada fonte enquanto a edição da base se mantiver. Não guarda fichas,
+/// listas de beneficiários ou filtros do utilizador.
+#[derive(Default)]
+pub(super) struct CacheAvisos {
+    versao: i64,
+    pt2030: Option<Vec<AvisoBase>>,
+    prr: Option<Vec<AvisoBase>>,
 }
 
 /// Valores das operações de um só aviso.
@@ -379,6 +420,7 @@ struct Operacoes {
     custo: Option<f64>,
     executado: Option<f64>,
     sem_entidade: u64,
+    sem_atividade: u64,
     programas: HashMap<String, u64>,
     atividades: HashMap<String, u64>,
     estados: HashMap<String, u64>,
@@ -402,8 +444,36 @@ impl Database {
             .filter(|d| d.as_bytes()[4] == b'-'))
     }
 
-    /// Totais de todos os avisos de uma fonte, numa só leitura da tabela.
     fn resumos_avisos(&self, fonte: FonteAviso) -> Result<Vec<AvisoBase>> {
+        let Some(cache) = &self.avisos else {
+            return self.calcular_resumos_avisos(fonte);
+        };
+        // data_version é local à ligação e varia com os commits das outras
+        // ligações. A leitura faz parte da mesma transação que o detalhe.
+        let versao = self
+            .conn
+            .query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
+        let mut cache = cache.borrow_mut();
+        if cache.versao != versao {
+            *cache = CacheAvisos {
+                versao,
+                ..Default::default()
+            };
+        }
+        let resumos = match fonte {
+            FonteAviso::Pt2030 => &mut cache.pt2030,
+            FonteAviso::Prr => &mut cache.prr,
+        };
+        if let Some(all) = resumos {
+            return Ok(all.clone());
+        }
+        let all = self.calcular_resumos_avisos(fonte)?;
+        *resumos = Some(all.clone());
+        Ok(all)
+    }
+
+    /// Totais de todos os avisos de uma fonte, numa só leitura da tabela.
+    fn calcular_resumos_avisos(&self, fonte: FonteAviso) -> Result<Vec<AvisoBase>> {
         // As bases anteriores ao esquema v4 não têm a designação nem a nota.
         if !self.caps.has_pt2030_cofin || !self.caps.has_prr_nota {
             return Err(NifrsError::Other(
@@ -546,10 +616,18 @@ impl Database {
             out.notas.extend(r.get::<_, Option<f64>>(1)?);
             cost += r.get::<_, f64>(2)?;
             executed += r.get::<_, f64>(3)?;
-            let division: String = r.get::<_, String>(5)?.chars().take(2).collect();
+            let cae = r.get::<_, String>(5)?;
+            let division = cae
+                .trim()
+                .get(..2)
+                .filter(|s| *s != "00" && s.bytes().all(|b| b.is_ascii_digit()));
+            if let Some(division) = division {
+                *out.atividades.entry(division.to_owned()).or_insert(0) += 1;
+            } else {
+                out.sem_atividade += 1;
+            }
             for (counts, value) in [
                 (&mut out.programas, r.get::<_, String>(4)?),
-                (&mut out.atividades, division),
                 (&mut out.estados, r.get::<_, String>(6)?),
             ] {
                 if !value.is_empty() {
@@ -585,19 +663,26 @@ impl Database {
                 ON e.cd_projeto=p.cd_projeto AND +e.papel_entidade='Beneficiário Final'",
         )?;
         let mut rows = stmt.query([codigos])?;
-        let (mut identified, mut seen) = (HashSet::<String>::new(), HashSet::new());
+        // A soma das divisões pode exceder o número de projetos. Registar a
+        // cobertura uma única vez para cada projeto com beneficiário final.
+        let mut identified = HashMap::new();
+        let mut seen = HashSet::new();
         while let Some(r) = rows.next()? {
             let project: String = r.get(0)?;
+            let classified = identified.entry(project.clone()).or_insert(false);
             // A fonte omite o zero inicial, como em 2100 em vez de 02100.
-            if let Some(cae) = normalize_cae5(&r.get::<_, String>(1)?) {
+            if let Some(cae) =
+                normalize_cae5(&r.get::<_, String>(1)?).filter(|s| !s.starts_with("00"))
+            {
+                *classified = true;
                 let division = cae[..2].to_owned();
-                if seen.insert((project.clone(), division.clone())) {
+                if seen.insert((project, division.clone())) {
                     *out.atividades.entry(division).or_insert(0) += 1;
                 }
             }
-            identified.insert(project);
         }
         out.sem_entidade = total - identified.len() as u64;
+        out.sem_atividade = total - identified.values().filter(|&&v| v).count() as u64;
         out.programas
             .insert("Plano de Recuperação e Resiliência".into(), total);
         Ok(out)
@@ -639,12 +724,16 @@ impl Database {
         let related = all
             .into_iter()
             .map(|call| {
-                let others = self.entidades_aviso(&call)?;
-                Ok(AvisoRelacionado {
-                    entidades_comuns: others
+                let entidades_comuns = if nifs.is_empty() {
+                    0
+                } else {
+                    self.entidades_aviso(&call)?
                         .iter()
                         .filter(|(e, _)| nifs.contains(e.nif.as_str()))
-                        .count() as u64,
+                        .count() as u64
+                };
+                Ok(AvisoRelacionado {
+                    entidades_comuns,
                     aviso: call.resumo,
                 })
             })
@@ -652,6 +741,7 @@ impl Database {
 
         Ok(Some(Aviso {
             fonte,
+            codigos_origem: serde_json::from_str(&call.codigos)?,
             edicao: self.edicao_avisos(fonte)?,
             programas: contagens(operations.programas)
                 .into_iter()
@@ -659,6 +749,7 @@ impl Database {
                 .collect(),
             total_operacoes: summary.total_operacoes,
             operacoes_sem_entidade: operations.sem_entidade,
+            operacoes_sem_atividade: operations.sem_atividade,
             total_entidades: entities.len() as u64,
             entidades_pt2020: entities.iter().filter(|(_, before)| *before).count() as u64,
             custo_elegivel_aprovado: operations.custo,
@@ -699,17 +790,7 @@ impl Database {
     /// seu aviso. Sem texto, devolve todos.
     pub fn pesquisar_avisos(&self, text: Option<&str>, limit: usize) -> Result<PesquisaAvisos> {
         let code = text.and_then(normalizar_aviso);
-        let terms: Vec<_> = text
-            .unwrap_or_default()
-            .split_whitespace()
-            .map(words)
-            .filter(|t| !t.is_empty())
-            .collect();
-        if text.is_some() && terms.is_empty() {
-            return Err(NifrsError::Other(
-                "Indica o código de um aviso ou parte da designação".into(),
-            ));
-        }
+        let terms = termos_pesquisa(text)?;
         let _read = self.read_snapshot()?;
         let mut found = self.resumos_avisos(FonteAviso::Pt2030)?;
         found.extend(self.resumos_avisos(FonteAviso::Prr)?);

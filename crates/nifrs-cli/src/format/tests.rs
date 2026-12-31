@@ -39,6 +39,7 @@ fn formats_pt_pt_numbers_and_normalizes_negative_zero() {
 #[test]
 fn renders_side_by_side_comparison_without_ansi_when_plain() {
     let make = |nif: &str, nome: &str, base: f64| CompareEntityItem {
+        cobertura: None,
         nif: nif.into(),
         found: true,
         summary: Some(EntityCompactSummary {
@@ -55,6 +56,7 @@ fn renders_side_by_side_comparison_without_ansi_when_plain() {
             prr_beneficiario_final_eur: 0.0,
             pt2030_operacoes_count: 0,
             pt2030_fundo_aprovado_eur: 0.0,
+            pt2020_sem_estimativa_count: 0,
             pt2020_operacoes_count: 0,
             pt2020_quota_estimada_eur: 0.0,
             eu_fts_registos_count: 0,

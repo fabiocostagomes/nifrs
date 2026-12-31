@@ -387,7 +387,7 @@ pub fn cell_to_opt_date(row: &[Data], idx: Option<usize>) -> Option<String> {
             if trimmed.is_empty() || trimmed == "-" {
                 None
             } else if trimmed.len() >= 10 && trimmed.as_bytes()[4] == b'-' {
-                Some(trimmed[..10].to_string())
+                trimmed.get(..10).map(str::to_owned)
             } else if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%d/%m/%Y") {
                 Some(d.format("%Y-%m-%d").to_string())
             } else {

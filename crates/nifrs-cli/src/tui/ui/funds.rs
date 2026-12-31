@@ -3,7 +3,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::{clean, exec_bar_line, section_header};
-use crate::format::{fmt_eur, fmt_int, fmt_pct};
+use crate::format::{fmt_amount, fmt_eur, fmt_int, fmt_pct};
 
 pub(super) fn build_prr_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     let mut lines = vec![section_header(
@@ -152,8 +152,11 @@ pub(super) fn build_pt2030_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     lines.push(Line::from(""));
 
     for op in &p.pt2030.operacoes {
-        let perc = op.percentagem.unwrap_or(100.0);
-        let is_consortium = perc < 99.9;
+        let perc = op
+            .percentagem
+            .map(fmt_pct)
+            .unwrap_or_else(|| "quota desconhecida".to_owned());
+        let is_consortium = op.percentagem.is_some_and(|p| p < 99.9);
         let mut head = vec![
             Span::styled(
                 format!("▸ {} ", op.codigo_operacao),
@@ -162,11 +165,7 @@ pub(super) fn build_pt2030_lines(p: &EntityProfile) -> Vec<Line<'_>> {
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!(
-                    "[{} · {}] ",
-                    op.papel.as_deref().unwrap_or("-"),
-                    fmt_pct(perc)
-                ),
+                format!("[{} · {}] ", op.papel.as_deref().unwrap_or("-"), perc),
                 Style::default().fg(if is_consortium {
                     Color::LightMagenta
                 } else {
@@ -224,10 +223,12 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     lines.push(Line::from(format!(
         "Operações: {} | Apoio aprovado (quota estimada): {} | Executado: {}",
         fmt_int(p.pt2020.total_operacoes),
-        fmt_eur(p.pt2020.apoio_aprovado_proporcional_estimado),
-        fmt_eur(p.pt2020.apoio_executado_proporcional_estimado),
+        fmt_amount(p.pt2020.aprovado_estimado()),
+        fmt_amount(p.pt2020.executado_estimado()),
     )));
-    if let Some(bar) = exec_bar_line(
+    if let Some(nota) = p.pt2020.nota_cobertura() {
+        lines.push(Line::from(nota));
+    } else if let Some(bar) = exec_bar_line(
         "Execução estimada",
         p.pt2020.apoio_executado_proporcional_estimado,
         p.pt2020.apoio_aprovado_proporcional_estimado,
@@ -235,10 +236,12 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
         lines.push(bar);
     }
     lines.push(Line::from(""));
-
     for op in &p.pt2020.operacoes {
-        let perc = op.percentagem.unwrap_or(100.0);
-        let is_consortium = perc < 99.9;
+        let perc = op
+            .percentagem
+            .map(fmt_pct)
+            .unwrap_or_else(|| "quota desconhecida".to_owned());
+        let is_consortium = op.percentagem.is_some_and(|p| p < 99.9);
         let mut head = vec![
             Span::styled(
                 format!("▸ [{}] {} ", op.programa_fonte, op.codigo_operacao),
@@ -249,7 +252,7 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
             Span::styled(
                 format!(
                     "({}{}) ",
-                    fmt_pct(perc),
+                    perc,
                     if op.principal.unwrap_or(false) {
                         " · Principal"
                     } else {
@@ -282,9 +285,10 @@ pub(super) fn build_pt2020_lines(p: &EntityProfile) -> Vec<Line<'_>> {
             .map(|g| format!(" | {}", clean(g)))
             .unwrap_or_default();
         lines.push(Line::from(format!(
-            "    Apoio operação: {} (executado: {}) | {} | {} [{}]{}",
-            fmt_eur(op.operacao_apoio_aprovado.unwrap_or(0.0)),
-            fmt_eur(op.operacao_apoio_executado.unwrap_or(0.0)),
+            "    Parte estimada: {} | Apoio operação: {} (executado: {}) | {} | {} [{}]{}",
+            fmt_amount(op.aprovado_estimado()),
+            fmt_amount(op.operacao_apoio_aprovado),
+            fmt_amount(op.operacao_apoio_executado),
             op.fundo_sigla.as_deref().unwrap_or("-"),
             clean(op.programa_operacional.as_deref().unwrap_or("-")),
             op.estado.as_deref().unwrap_or("-"),
@@ -308,17 +312,19 @@ pub(super) fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'_>> {
     }
 
     lines.push(Line::from(format!(
-        "Registos: {} ({} projetos) | Contratado: {} | Consumido: {}",
+        "Registos: {} ({} projetos) | Contratado ou estimado: {} | Consumido: {}",
         fmt_int(fts.total_registos),
         fmt_int(fts.total_projetos_distintos),
-        fmt_eur(fts.montante_contratado_total),
-        fmt_eur(fts.montante_consumido_total),
+        fts.format_contracted(fmt_eur),
+        fts.format_consumed(fmt_eur),
     )));
-    if let Some(bar) = exec_bar_line(
-        "Taxa de consumo",
-        fts.montante_consumido_total,
-        fts.montante_contratado_total,
-    ) {
+    if fts.comparable()
+        && let Some(bar) = exec_bar_line(
+            "Taxa de consumo",
+            fts.montante_consumido_total,
+            fts.montante_contratado_total,
+        )
+    {
         lines.push(bar);
     }
     lines.push(Line::from(""));
@@ -336,8 +342,18 @@ pub(super) fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'_>> {
                 Span::raw(format!(
                     "({} reg.) — contratado: {} | consumido: {}",
                     fmt_int(pr.num_registos),
-                    fmt_eur(pr.montante_contratado),
-                    fmt_eur(pr.montante_consumido)
+                    nifrs_core::query::covered_amount(
+                        pr.montante_contratado,
+                        pr.num_registos,
+                        pr.sem_contratado_ou_estimado,
+                        fmt_eur
+                    ),
+                    nifrs_core::query::covered_amount(
+                        pr.montante_consumido,
+                        pr.num_registos,
+                        pr.sem_consumido,
+                        fmt_eur
+                    )
                 )),
             ]));
         }
@@ -380,7 +396,7 @@ pub(super) fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'_>> {
         head.push(Span::raw(clean(title)));
         lines.push(Line::from(head));
 
-        let val = g.montante_contratado.or(g.montante_estimado).unwrap_or(0.0);
+        let val = g.format_contracted(fmt_eur);
         let period = match (g.data_inicio.as_deref(), g.data_fim.as_deref()) {
             (Some(s), Some(e)) => format!(" | {s} → {e}"),
             (Some(s), None) => format!(" | início {s}"),
@@ -389,14 +405,14 @@ pub(super) fn build_eu_fts_lines(p: &EntityProfile) -> Vec<Line<'_>> {
         lines.push(Line::from(vec![
             Span::raw("    Contratado: "),
             Span::styled(
-                fmt_eur(val),
+                val,
                 Style::default()
                     .fg(Color::Green)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::raw(format!(
                 " | Consumido: {} | {}{}",
-                fmt_eur(g.montante_consumido.unwrap_or(0.0)),
+                g.format_consumed(fmt_eur),
                 clean(
                     g.departamento
                         .as_deref()

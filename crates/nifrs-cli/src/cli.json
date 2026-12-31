@@ -26,6 +26,34 @@
       "commands": {},
       "options": [
         {
+          "long": [
+            "previstos"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "desde"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "beneficiario"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "todos-beneficiarios"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
           "default": [
             "10"
           ],
@@ -215,7 +243,15 @@
     },
     "compare": {
       "commands": {},
-      "options": [],
+      "options": [
+        {
+          "long": [
+            "cobertura"
+          ],
+          "max": 0,
+          "min": 0
+        }
+      ],
       "positionals": [
         {
           "max": 10,
@@ -233,6 +269,26 @@
           ],
           "max": 0,
           "min": 0
+        }
+      ],
+      "positionals": []
+    },
+    "grupo": {
+      "commands": {},
+      "options": [
+        {
+          "long": [
+            "cae"
+          ],
+          "max": 1,
+          "min": 1
+        },
+        {
+          "long": [
+            "concelho"
+          ],
+          "max": 1,
+          "min": 1
         }
       ],
       "positionals": []
@@ -300,6 +356,17 @@
       "commands": {},
       "options": [],
       "positionals": []
+    },
+    "operacao": {
+      "commands": {},
+      "options": [],
+      "positionals": [
+        {
+          "max": 1,
+          "min": 1,
+          "required": true
+        }
+      ]
     },
     "region": {
       "commands": {},
@@ -581,7 +648,22 @@
     },
     "tui": {
       "commands": {},
-      "options": [],
+      "options": [
+        {
+          "long": [
+            "previstos"
+          ],
+          "max": 0,
+          "min": 0
+        },
+        {
+          "long": [
+            "desde"
+          ],
+          "max": 1,
+          "min": 1
+        }
+      ],
       "positionals": [
         {
           "max": 1,
@@ -621,6 +703,73 @@
               "required": true
             }
           ]
+        },
+        "history": {
+          "commands": {},
+          "options": [
+            {
+              "long": [
+                "nif"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "default": [
+                "30"
+              ],
+              "long": [
+                "days"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "long": [
+                "source"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "long": [
+                "kind"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "default": [
+                "0"
+              ],
+              "long": [
+                "min-cents"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "default": [
+                "0"
+              ],
+              "long": [
+                "offset"
+              ],
+              "max": 1,
+              "min": 1
+            },
+            {
+              "default": [
+                "50"
+              ],
+              "long": [
+                "limit"
+              ],
+              "max": 1,
+              "min": 1
+            }
+          ],
+          "positionals": []
         },
         "list": {
           "commands": {},

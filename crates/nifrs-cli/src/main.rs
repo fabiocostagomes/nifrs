@@ -20,8 +20,8 @@ mod watch;
 
 use batch::cmd_batch;
 use commands::{
-    cmd_analyze, cmd_aviso, cmd_compare, cmd_indicators, cmd_lookup, cmd_market, cmd_region,
-    cmd_report, cmd_search, cmd_sector, cmd_top,
+    cmd_analyze, cmd_aviso, cmd_compare, cmd_indicators, cmd_lookup, cmd_market, cmd_operacao,
+    cmd_region, cmd_report, cmd_search, cmd_sector, cmd_top,
 };
 use std::fs;
 use std::io::{self, Write};
@@ -34,7 +34,7 @@ use nifrs_core::bundle::{
 };
 use nifrs_core::ingest::{BuildOptions, build_database, build_if_changed};
 use nifrs_core::paths::{default_cache_dir, default_db_path};
-use nifrs_core::query::Database;
+use nifrs_core::query::{BeneficiariosPlano, Database};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -117,6 +117,15 @@ enum Commands {
         #[arg(long, default_value_t = 15)]
         top: usize,
     },
+    /// Lista todas as entidades de um setor, de um concelho ou de ambos, com valores por fonte em JSON
+    Grupo {
+        /// Prefixo CAE literal, com dois a cinco algarismos
+        #[arg(long, required_unless_present = "concelho")]
+        cae: Option<String>,
+        /// Nome completo do concelho, sem distinguir maiúsculas ou acentos
+        #[arg(long)]
+        concelho: Option<String>,
+    },
     /// Análise agregada por concelho/sede (incluindo Finanças Municipais INE); sem argumento lista os maiores concelhos
     Region {
         /// Nome do concelho ou sede (ex.: Lisboa, Porto, Braga). Se omitido, lista os maiores concelhos
@@ -153,6 +162,9 @@ enum Commands {
     },
     /// Compara 2 a 10 entidades coletivas lado-a-lado através de todas as fontes oficiais
     Compare {
+        /// Inclui contagens de montantes em falta nos anúncios do BASE e nos fundos EU FTS
+        #[arg(long)]
+        cobertura: bool,
         /// Lista de 2 a 10 NIFs portugueses de pessoas coletivas/públicas
         #[arg(required = true, num_args = 2..=10)]
         nifs: Vec<String>,
@@ -204,10 +216,27 @@ enum Commands {
         #[arg(long)]
         cpv: Option<String>,
     },
-    /// Mostra o que foi aprovado num aviso do Portugal 2030 ou do PRR ou pesquisa avisos por texto
+    /// Abre uma operação de financiamento e os montantes de cada participante identificado
+    Operacao {
+        /// Código completo da operação ou do projeto, incluindo sinais + e barras
+        codigo: String,
+    },
+    /// Consulta aprovações do Portugal 2030 e PRR ou o plano do Portugal 2030 com --previstos
     Aviso {
         /// Código (ex.: MPr-2024-2 ou 01/C05-i14.01/2025) ou texto (ex.: "inovação produtiva"). Por omissão, lista os avisos mais recentes
         aviso: Option<String>,
+        /// Pesquisa o Plano Anual de Avisos por ID, tema, programa ou região e compara aprovações anteriores
+        #[arg(long)]
+        previstos: bool,
+        /// Início previsto a partir desta data, inclusive
+        #[arg(long, requires = "previstos", value_name = "AAAA-MM-DD")]
+        desde: Option<String>,
+        /// Só previsões com participação deste NIF em edições com a mesma designação e os mesmos programas
+        #[arg(long, requires = "previstos", value_name = "NIF")]
+        beneficiario: Option<String>,
+        /// Inclui a lista completa de beneficiários de cada edição em vez de três exemplos
+        #[arg(long, requires = "previstos", conflicts_with = "beneficiario")]
+        todos_beneficiarios: bool,
         /// Número máximo de entidades do aviso ou de avisos encontrados
         #[arg(long, default_value_t = 10)]
         limit: usize,
@@ -296,10 +325,16 @@ enum Commands {
     },
     /// Arranca o servidor MCP (Model Context Protocol) via stdio
     Mcp,
-    /// Abre a interface terminal interativa (TUI) para pesquisar e explorar entidades
+    /// Consulta entidades, avisos previstos (F2) e operações (F4) no terminal
     Tui {
-        /// Termo de pesquisa ou NIF inicial opcional
+        /// NIF ou pesquisa inicial. Com --previstos, ID, tema, programa ou região
         query: Option<String>,
+        /// Começar no Plano Anual de Avisos do Portugal 2030
+        #[arg(long)]
+        previstos: bool,
+        /// Início previsto a partir desta data, inclusive
+        #[arg(long, requires = "previstos", value_name = "AAAA-MM-DD")]
+        desde: Option<String>,
     },
     /// Arranca uma API HTTP JSON local / self-hosted (axum)
     Serve {
@@ -358,6 +393,9 @@ fn main() -> ExitCode {
             top,
             ine_revisao,
         }) => cmd_sector(&db_path, cae, top, cli.json, ine_revisao),
+        Some(Commands::Grupo { cae, concelho }) => {
+            commands::cmd_group(&db_path, cae.as_deref(), concelho.as_deref(), cli.json)
+        }
         Some(Commands::Region { sede, top }) => cmd_region(&db_path, sede, top, cli.json),
         Some(Commands::Search {
             query,
@@ -371,7 +409,9 @@ fn main() -> ExitCode {
         }) => cmd_search(
             &db_path, query, sede, cae, cpv, pme, startup, fonte, limit, cli.json,
         ),
-        Some(Commands::Compare { nifs }) => cmd_compare(&db_path, &nifs, cli.json),
+        Some(Commands::Compare { nifs, cobertura }) => {
+            cmd_compare(&db_path, &nifs, cli.json, cobertura)
+        }
         Some(Commands::Batch { input, format }) => cmd_batch(&db_path, input, &format, cli.json),
         Some(Commands::Top {
             fonte,
@@ -388,9 +428,27 @@ fn main() -> ExitCode {
         ),
         Some(Commands::Indicators { nif }) => cmd_indicators(&db_path, &nif, cli.json),
         Some(Commands::Market { nif, cpv }) => cmd_market(&db_path, &nif, cpv.as_deref(), cli.json),
-        Some(Commands::Aviso { aviso, limit }) => {
-            cmd_aviso(&db_path, aviso.as_deref(), limit, cli.json)
-        }
+        Some(Commands::Operacao { codigo }) => cmd_operacao(&db_path, &codigo, cli.json),
+        Some(Commands::Aviso {
+            aviso,
+            previstos,
+            desde,
+            beneficiario,
+            todos_beneficiarios,
+            limit,
+        }) => cmd_aviso(
+            &db_path,
+            aviso.as_deref(),
+            previstos,
+            desde.as_deref(),
+            if todos_beneficiarios {
+                BeneficiariosPlano::Todos
+            } else {
+                beneficiario.as_deref().into()
+            },
+            limit,
+            cli.json,
+        ),
         Some(Commands::Watch { action }) => watch::run(&db_path, action, cli.json),
         Some(Commands::Changes { nif, days, limit }) => {
             watch::changes(&db_path, nif.as_deref(), days, limit as usize, cli.json)
@@ -442,7 +500,11 @@ fn main() -> ExitCode {
             cmd_build(&opts, bundle_dir, if_changed_from, cli.json)
         }
         Some(Commands::Mcp) => mcp::run_mcp_stdio(&db_path),
-        Some(Commands::Tui { query }) => tui::run_tui(&db_path, query),
+        Some(Commands::Tui {
+            query,
+            previstos,
+            desde,
+        }) => tui::run_tui(&db_path, query, previstos, desde),
         Some(Commands::Serve {
             host,
             port,

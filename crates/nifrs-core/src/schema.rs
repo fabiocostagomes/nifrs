@@ -162,6 +162,23 @@ pub fn init_tables(conn: &Connection) -> Result<()> {
             fundo_pago              REAL
         );
 
+        -- O ID do plano identifica a previsão, não o código do aviso publicado.
+        CREATE TABLE IF NOT EXISTS pt2030_plano (
+            id                    TEXT PRIMARY KEY NOT NULL,
+            designacao            TEXT NOT NULL,
+            programa              TEXT NOT NULL,
+            inicio_previsto       TEXT,
+            fim_previsto          TEXT,
+            quadrimestre          TEXT,
+            dotacao_fundo         REAL,
+            fundo                 TEXT,
+            regioes               TEXT,
+            tipo_beneficiario     TEXT,
+            natureza              TEXT,
+            modalidade            TEXT,
+            objetivo_especifico   TEXT
+        ) WITHOUT ROWID;
+
         -- 2.3 PT2020 + MAR2020 (AD&C)
         CREATE TABLE IF NOT EXISTS pt2020_operacoes (
             codigo_operacao         TEXT PRIMARY KEY,
@@ -352,6 +369,27 @@ pub fn init_tables(conn: &Connection) -> Result<()> {
             url_dr                  TEXT,
             link_pecas              TEXT
         );
+
+        -- Complemento opcional das bases v11. A referência publicada pode
+        -- apontar para um anúncio de um ano ausente da edição local.
+        CREATE TABLE IF NOT EXISTS base_anuncios_anteriores (
+            id_anuncio TEXT PRIMARY KEY,
+            anterior_id TEXT NOT NULL,
+            anterior_numero TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_base_anterior ON base_anuncios_anteriores(anterior_id);
+
+        -- O número isolado pode repetir-se. A data estritamente crescente
+        -- impede ciclos mesmo que o ficheiro contenha referências circulares.
+        CREATE VIEW IF NOT EXISTS base_anuncios_relacoes AS
+        SELECT r.id_anuncio, r.anterior_id
+        FROM base_anuncios_anteriores r
+        JOIN base_anuncios a ON a.id_anuncio=r.id_anuncio
+        JOIN base_anuncios p ON p.id_anuncio=r.anterior_id
+        WHERE p.n_anuncio=r.anterior_numero AND a.nif_entidade=p.nif_entidade
+          AND p.data_publicacao<a.data_publicacao
+          AND date(p.data_publicacao,'+0 days')=p.data_publicacao
+          AND date(a.data_publicacao,'+0 days')=a.data_publicacao;
 
         -- 2.6 Subvenções & Doações (IGF)
         CREATE TABLE IF NOT EXISTS subvencoes (
@@ -574,6 +612,7 @@ pub fn create_indexes(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_pt2030_ent_nif ON pt2030_entidades(nif, fundo_aprovado, fundo_pago);
         CREATE INDEX IF NOT EXISTS idx_pt2030_ent_op  ON pt2030_entidades(codigo_operacao);
+        CREATE INDEX IF NOT EXISTS idx_pt2030_aviso   ON pt2030_operacoes(aviso_codigo);
 
         CREATE INDEX IF NOT EXISTS idx_pt2020_op_nif  ON pt2020_operacoes(nif_principal);
         CREATE INDEX IF NOT EXISTS idx_pt2020_ben_nif ON pt2020_beneficiarios(nif, codigo_operacao, percentagem);
@@ -586,6 +625,9 @@ pub fn create_indexes(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_base_contratos_ano_id_preco
             ON base_contratos(ano, id_contrato, preco_contratual);
+        -- Na ficha do anúncio, só interessam os contratos com um ID publicado.
+        CREATE INDEX IF NOT EXISTS idx_base_contratos_anuncio
+            ON base_contratos(id_anuncio) WHERE id_anuncio IS NOT NULL;
         -- `market` lê só estes campos. Sem o índice, cada contrato obriga a ler uma linha larga.
         CREATE INDEX IF NOT EXISTS idx_base_contratos_resumo
             ON base_contratos(id_contrato, ano, preco_contratual, tipo_procedimento);

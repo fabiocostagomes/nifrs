@@ -1,0 +1,122 @@
+.status-bar > .quick-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.quick-find {
+  width: min(700px, 86vw);
+  margin: 14vh auto auto;
+  max-height: 76vh;
+  font-size: 13px;
+}
+.quick-entry,
+.quick-find footer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+}
+.quick-entry {
+  border-bottom: var(--line);
+  color: var(--accent);
+}
+.quick-entry input {
+  flex: 1;
+  background: none;
+  font-size: 15px;
+  padding: 4px 0;
+  color: var(--fg);
+  border: none;
+  outline: none;
+}
+.quick-entry:focus-within {
+  box-shadow: inset 2px 0 var(--accent);
+}
+.quick-hints {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 12px 38px;
+  margin: 22px 18px;
+}
+.quick-hints dt {
+  color: var(--secondary);
+}
+.quick-hints dd {
+  margin: 0;
+}
+.quick-find [role='listbox'] {
+  max-height: min(50vh, 420px);
+  overflow: auto;
+}
+.quick-find [role='option'] {
+  display: grid;
+  grid-template-columns: 102px 1fr;
+  align-items: baseline;
+  padding: 10px 18px;
+  cursor: pointer;
+  border-bottom: var(--line);
+}
+.quick-find [role='option']:last-child {
+  border-bottom: none;
+}
+.quick-find [role='option'] > span {
+  color: var(--secondary);
+}
+.quick-find [role='option'] > div {
+  min-width: 0;
+}
+.quick-find [role='option'] strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.quick-find [role='option'] div span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 3px;
+  font-size: 12px;
+}
+.quick-find [role='option']:hover {
+  background: var(--hover);
+}
+.quick-find [aria-selected='true'] {
+  box-shadow: inset 2px 0 var(--accent);
+  background: var(--selected);
+}
+.quick-find [aria-selected='true'] strong {
+  color: var(--accent);
+}
+.quick-find [role='status'] p {
+  padding: 0 18px;
+  color: var(--secondary);
+}
+.quick-find footer {
+  border-top: var(--line);
+  background: var(--shade);
+  color: var(--secondary);
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+.quick-find footer span:last-child {
+  margin-left: auto;
+}
+.quick-find kbd {
+  font: inherit;
+  color: var(--fg);
+}
+@media (max-width: 970px) {
+  .quick-trigger span {
+    display: none;
+  }
+}
+
+.quick-find [role='option'] small {
+  margin-left: 14px;
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 400;
+}
