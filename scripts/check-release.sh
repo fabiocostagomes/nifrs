@@ -12,6 +12,7 @@ fi
 ./scripts/check-fast.sh
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+cargo package --locked --workspace
 cargo build --locked --release --bin nifrs
 "$next" --db "$db" doctor --deep
 python3 -B scripts/check_update.py "$next" "$previous" "$@"
