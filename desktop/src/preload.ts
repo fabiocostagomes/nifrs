@@ -54,7 +54,8 @@ const api: Bridge = {
   operations: (filter) => ipcRenderer.invoke('operations', filter),
   exportOperations: (filter, expected, format) =>
     ipcRenderer.invoke('exportOperations', filter, expected, format),
-  exportContracts: (filter, expected) => ipcRenderer.invoke('exportContracts', filter, expected),
+  exportContracts: (filter, expected, format) =>
+    ipcRenderer.invoke('exportContracts', filter, expected, format),
   cancelExport: () => ipcRenderer.invoke('cancelExport'),
   onExportProgress: (listener) => {
     const event = (_e: Electron.IpcRendererEvent, count: number) => listener(count)

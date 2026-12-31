@@ -6,7 +6,7 @@ const sideRoles = { supplier: 'adjudicatario', buyer: 'adjudicante' }
 
 // A mesma seleção de IDs alimenta o resumo, a lista, os totais por ano e o CSV.
 // Os membros são revalidados na edição em uso e nunca escritos na base pública.
-export function contractIds(book: ContractBook, members?: string[]) {
+function membersOf(book: ContractBook, members?: string[]) {
   if (
     !book ||
     (book.side !== 'buyer' && book.side !== 'supplier') ||
@@ -17,6 +17,20 @@ export function contractIds(book: ContractBook, members?: string[]) {
     !members.every((n) => typeof n === 'string' && /^\d{9}$/.test(n) && publicText(n) === n)
   )
     throw new Error('Carteira ou papel inválido.')
+  return JSON.stringify(members)
+}
+
+const activeMembers = 'SELECT nif FROM entidades WHERE nif IN (SELECT value FROM json_each(?))'
+
+export function noticeBuyers(book: ContractBook, members?: string[]) {
+  const encoded = membersOf(book, members)
+  if (book.side !== 'buyer' || book.scope !== 'all')
+    throw new Error('Os anúncios da carteira requerem todos os membros como compradores.')
+  return { sql: activeMembers, members: encoded }
+}
+
+export function contractIds(book: ContractBook, members?: string[]) {
+  const encoded = membersOf(book, members)
   const side = sideRoles[book.side]
   const other = book.side === 'buyer' ? sideRoles.supplier : sideRoles.buyer
   // Entre membros interessa o mesmo conjunto de contratos nos dois sentidos.
@@ -31,9 +45,9 @@ export function contractIds(book: ContractBook, members?: string[]) {
         (internal ? ' AND min(p.papel)<>max(p.papel)' : '')
   const sql = `SELECT p.id_contrato FROM base_contrato_partes p
     WHERE ${role} AND p.nif IN (
-      SELECT nif FROM entidades WHERE nif IN (SELECT value FROM json_each(?))
+      ${activeMembers}
     ) ${group}`
-  return { sql, members: JSON.stringify(members), side, other }
+  return { sql, members: encoded, side, other }
 }
 
 export function bookContracts(

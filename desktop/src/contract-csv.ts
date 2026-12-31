@@ -1,3 +1,4 @@
+import { dueNotes } from './proposals.ts'
 import { streamCsv } from './stream-csv.ts'
 import { csvCell } from './csv.ts'
 import type { Contract, ContractFilter } from './types'
@@ -30,7 +31,7 @@ export function contractCsv(
     'NIFs dos compradores',
     'Compradores',
     ...(notices
-      ? []
+      ? ['N.º do anúncio', 'Ato', 'Publicação', 'Prazo']
       : ['NIFs dos fornecedores', 'Fornecedores', 'Assinatura', 'Prazo inicial (dias)']),
     ...(revised
       ? ['Fim estimado inicial', 'Prazo aplicado (dias)', 'Data da modificação do prazo']
@@ -55,8 +56,14 @@ export function contractCsv(
         csvCell(item.cpv),
         ...parties('adjudicante'),
       ]
-      if (!notices)
-        fields.push(...parties('adjudicatario'), csvCell(item.signed), String(item.days ?? ''))
+      if (notices)
+        fields.push(
+          csvCell(item.notice?.number ?? null),
+          csvCell(item.notice?.act ?? null),
+          csvCell(item.notice?.published ?? null),
+          csvCell(item.notice ? dueNotes[item.notice.due] : null),
+        )
+      else fields.push(...parties('adjudicatario'), csvCell(item.signed), String(item.days ?? ''))
       if (revised)
         fields.push(
           csvCell(item.initialEnd ?? null),

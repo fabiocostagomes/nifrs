@@ -29,6 +29,7 @@ for (const test of [
   'groups',
   'comparison',
   'pairs',
+  'proposals',
 ]) {
   console.log('A testar · ' + test)
   const result = spawnSync(process.execPath, ['tests/' + test + '.mjs', executable], {

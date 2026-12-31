@@ -1,3 +1,4 @@
+import type { Act, DueFilter, Due } from './proposals'
 import type { Recurrence } from './recurrence'
 import type { GroupQuery, MemberFilter } from './cohort'
 import type { ChangeFilter, ChangeSummary } from './change-history'
@@ -607,6 +608,8 @@ export type Change = {
 export type Notifications = 'on' | 'off' | 'weekly'
 export type Palette = { name: string; bg: string; fg: string; accent: string; dark: boolean }
 export type ContractFilter = {
+  due?: DueFilter
+  act?: Act
   deadline?: Deadline
   book?: ContractBook
   mode: 'published' | 'ending' | 'notices'
@@ -621,6 +624,7 @@ export type ContractFilter = {
 }
 export type Party = { nif: string; name: string; role: string }
 export type Contract = {
+  notice?: { act: string | null; number: string | null; published: string | null; due: Due }
   appliedDays?: number
   changeDay?: string | null
   initialEnd?: string | null
@@ -635,6 +639,8 @@ export type Contract = {
   days: number | null
 }
 export type ContractTotal = {
+  dated?: number
+  review?: number
   year: string | null
   count: number
   priced: number
@@ -658,7 +664,7 @@ export type Bridge = Omit<
   saveParticipations(code: string, filter: string, expected: number): Promise<boolean>
   operations(filter: ProjectsFilter): Promise<ProjectResults>
   exportOperations(filter: ProjectsFilter, expected: number, format?: 'ics'): Promise<number | null>
-  exportContracts(filter: ContractFilter, expected: number): Promise<number | null>
+  exportContracts(filter: ContractFilter, expected: number, format?: 'ics'): Promise<number | null>
   cancelExport(): Promise<void>
   onExportProgress(listener: (completed: number) => void): () => void
   contractTotals(filter: ContractFilter): Promise<ContractTotal[]>

@@ -35,7 +35,7 @@ export function contractOrigin(
   seed: string,
 ): { book: ContractBook; buyer: string; supplier: string } | undefined {
   const [kind, id, revision, side, scope, buyer, supplier] = seed.split(':')
-  if (kind !== 'book') return
+  if (kind !== 'book' && kind !== 'notices-book') return
   if (
     !(side === 'supplier' || side === 'buyer') ||
     !(scope === 'all' || scope === 'shared' || scope === 'internal')
@@ -46,4 +46,11 @@ export function contractOrigin(
 
 export function bookCaption(book: ContractBook) {
   return contractSides[book.side] + ' · ' + contractScopes[book.scope]
+}
+
+export function noticeSeed(book: ContractBook) {
+  return 'notices-' + contractSeed({ ...book, side: 'buyer', scope: 'all' })
+}
+export function buysForBook(book: ContractBook) {
+  return book.side === 'buyer' && book.scope === 'all'
 }

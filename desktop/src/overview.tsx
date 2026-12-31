@@ -230,7 +230,10 @@ function Agenda({ plan }: { plan: Remote<Plan> }) {
   const hasNotices = coverage(db, 'calls').available
   const notices = useQuery(now, () =>
     hasNotices
-      ? window.nifrs.contracts({ mode: 'notices', text: '', cpv: '', from: now, to: '' }, 'agenda')
+      ? window.nifrs.contracts(
+          { mode: 'notices', due: 'dated', text: '', cpv: '', from: now, to: '' },
+          'agenda',
+        )
       : Promise.resolve([]),
   )
   const dates =
@@ -249,7 +252,9 @@ function Agenda({ plan }: { plan: Remote<Plan> }) {
             id: c.id,
             start: c.date!,
             name: c.description,
-            source: c.parties[0]?.name || 'Portal BASE',
+            source: [c.notice?.act, c.parties[0]?.name || 'Portal BASE']
+              .filter(Boolean)
+              .join(' · '),
             amount: c.price,
           }))
   const isPlan = mode === 'plan'

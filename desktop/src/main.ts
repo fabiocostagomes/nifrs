@@ -378,14 +378,24 @@ app.whenReady().then(() => {
       ? books.requireVersion(filter.book.id, filter.book.revision)
       : undefined
   }
-  handle('exportContracts', (filter, expected) =>
-    exportSelection(
-      filter.mode === 'notices' ? 'nifrs-anuncios' : 'nifrs-contratos',
-      (output) => ({ filter, members: contractMembers(filter), output }),
+  handle('exportContracts', (filter, expected, format) => {
+    const calendar = format === 'ics'
+    if (calendar && filter.mode === 'published')
+      throw new Error('Escolhe prazos de propostas ou fins estimados.')
+    return exportSelection(
+      calendar
+        ? filter.mode === 'notices'
+          ? 'nifrs-prazos-propostas'
+          : 'nifrs-fins-contratos'
+        : filter.mode === 'notices'
+          ? 'nifrs-anuncios'
+          : 'nifrs-contratos',
+      (output) => ({ filter, members: contractMembers(filter), output, calendar }),
       expected,
       () => contractMembers(filter),
-    ),
-  )
+      calendar ? 'ics' : 'csv',
+    )
+  })
   handle('exportOperations', (operations, expected, format) => {
     const calendar = format === 'ics'
     return exportSelection(

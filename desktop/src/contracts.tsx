@@ -1,6 +1,7 @@
+import { actLabels, dueLabels } from './proposals'
 import { useEffect, useRef, useState } from 'react'
 import { Users, ArrowLeftRight, ChevronLeft, ChevronRight, ChartColumn, X } from 'lucide-react'
-import { bookCaption, contractOrigin, contractSeed } from './book-contracts'
+import { bookCaption, contractOrigin, contractSeed, buysForBook } from './book-contracts'
 import { deadlineLabels } from './deadlines'
 import { ContractTotals } from './contract-totals'
 import { BaseDetails } from './base-details'
@@ -30,6 +31,8 @@ function period(seed: string): ContractFilter {
   return {
     mode,
     deadline: 'initial',
+    due: undefined,
+    act: undefined,
     announcement: origin === 'announcement' && /^\d+$/.test(first) ? first : '',
     cpv: '',
     text: direct ? '#' + first : '',
@@ -166,7 +169,7 @@ export function Contracts({ initial = '' }: { initial?: string }) {
           >
             {bookName || 'Carteira'}
           </button>
-          <span>{bookCaption(group)}</span>
+          <span>{notices ? 'Anúncios dos membros como compradores' : bookCaption(group)}</span>
           <button
             className="icon"
             aria-label="Retirar filtro de carteira"
@@ -253,7 +256,7 @@ export function Contracts({ initial = '' }: { initial?: string }) {
         </div>
       )}
       <div className="toolbar">
-        {group && filter.mode !== 'notices' ? (
+        {group && !buysForBook(group) && filter.mode !== 'notices' ? (
           <Toggle<'published' | 'ending'>
             label="Portal BASE"
             options={{ published: 'Publicados', ending: 'A terminar' }}
@@ -280,6 +283,7 @@ export function Contracts({ initial = '' }: { initial?: string }) {
           <input
             className="control"
             type="date"
+            disabled={notices && filter.due === 'missing'}
             value={filter.from}
             onChange={(e) => edit({ from: e.target.value })}
           />
@@ -289,6 +293,7 @@ export function Contracts({ initial = '' }: { initial?: string }) {
           <input
             className="control"
             type="date"
+            disabled={notices && filter.due === 'missing'}
             value={filter.to}
             onChange={(e) => edit({ to: e.target.value })}
           />
@@ -303,6 +308,29 @@ export function Contracts({ initial = '' }: { initial?: string }) {
           Repor
         </button>
       </div>
+      {notices && (
+        <div className="toolbar deadline-tools">
+          <Choice
+            label="Tipo de ato"
+            options={actLabels}
+            value={filter.act ?? 'all'}
+            change={(act) => edit({ act })}
+          />
+          <Choice
+            label="Estado do prazo para propostas"
+            options={dueLabels}
+            value={filter.due ?? 'all'}
+            change={(due) =>
+              edit({ due, ...(due === 'missing' || due === 'review' ? { from: '', to: '' } : {}) })
+            }
+          />
+          <span className="muted">
+            {filter.due === 'review'
+              ? 'Prazo anterior à publicação ou data inválida.'
+              : 'Confirma o prazo e a hora nas peças.'}
+          </span>
+        </div>
+      )}
       {ending && (
         <div className="toolbar deadline-tools">
           {changes.available ? (
@@ -414,7 +442,17 @@ export function Contracts({ initial = '' }: { initial?: string }) {
               </button>
             </div>
             <h2>{item.description}</h2>
-            <p className="muted">{item.procedure}</p>
+            <p className="muted">
+              {[item.procedure, item.notice?.act].filter(Boolean).join(' · ')}
+            </p>
+            {item.notice?.due === 'review' && (
+              <p className="caution" role="note">
+                Data a confirmar ·{' '}
+                {item.date && item.notice.published && item.date < item.notice.published
+                  ? 'O prazo antecede a publicação deste ato.'
+                  : 'A publicação ou o prazo não tem uma data válida.'}
+              </p>
+            )}
             <dl className="facts">
               <div>
                 <dt>{label}</dt>
@@ -424,6 +462,18 @@ export function Contracts({ initial = '' }: { initial?: string }) {
                 <dt>{notices ? 'Preço base' : 'Preço contratual'}</dt>
                 <dd>{money(item.price)}</dd>
               </div>
+              {item.notice && (
+                <>
+                  <div>
+                    <dt>N.º do anúncio</dt>
+                    <dd>{item.notice.number ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>Publicação do ato</dt>
+                    <dd>{date(item.notice.published)}</dd>
+                  </div>
+                </>
+              )}
               {!notices && (
                 <>
                   <div>

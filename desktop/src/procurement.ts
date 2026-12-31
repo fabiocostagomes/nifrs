@@ -1,7 +1,9 @@
+import { proposalQuery, type Due } from './proposals.ts'
+import { procurementCalendar } from './calendar.ts'
 import { dateSpan } from './civil-date.ts'
 import { publicText, matcher } from './public-text.ts'
 import type { ContractBook, BookContracts } from './book-contracts'
-import { bookContracts, contractIds } from './book-contract-reader.ts'
+import { bookContracts, contractIds, noticeBuyers } from './book-contract-reader.ts'
 import { baseRecord, type BaseKey, type BaseRecord } from './base-record.ts'
 import { deadlines } from './deadline-query.ts'
 import { contractCsv } from './contract-csv.ts'
@@ -13,7 +15,13 @@ export type Request =
   | { record: BaseKey }
   | { year: string }
   | { contractBook: ContractBook; members: string[] }
-  | { filter: ContractFilter; members?: string[]; totals?: boolean; output?: number }
+  | {
+      filter: ContractFilter
+      members?: string[]
+      totals?: boolean
+      output?: number
+      calendar?: boolean
+    }
 
 // Um código CPV tem oito algarismos e um dígito separado por hífen. Há
 // coincidências com o dígito de controlo do NIF. Só o código estruturado no
@@ -74,12 +82,25 @@ export function procurement(
     const calendar = ending ? deadlines(db, f.deadline) : null
     const when = notices ? 'data_limite_propostas' : (calendar?.date ?? 'data_publicacao')
     const dated = when + ' BETWEEN ? AND ?'
-    const where = [!ending && !f.from && !f.to ? '(' + dated + ' OR ' + when + ' IS NULL)' : dated]
+    const info = notices ? proposalQuery(db, f.act, f.due) : null
+    if (!notices && (f.act || f.due))
+      throw new Error('Os filtros de anúncio não se aplicam a contratos.')
+    const where: string[] = []
+    // Inclui também as datas em falta ou inválidas quando nenhum limite foi pedido.
+    if (ending || f.from || f.to) where.push(dated)
+    else params.length = 0
     if (calendar) where.unshift(...calendar.filters)
+    if (info?.filter) {
+      where.push('tipo_ato=?')
+      params.push(info.filter)
+    }
+    if (info?.due) {
+      where.push('(' + info.state + ')=?')
+      params.push(info.due)
+    }
     if (f.book !== undefined) {
-      if (notices) throw new Error('Uma carteira de contratos não se aplica a anúncios.')
-      const ids = contractIds(f.book, req.members)
-      where.push('id_contrato IN (' + ids.sql + ')')
+      const ids = notices ? noticeBuyers(f.book, req.members) : contractIds(f.book, req.members)
+      where.push((notices ? 'nif_entidade' : 'id_contrato') + ' IN (' + ids.sql + ')')
       params.push(ids.members)
     }
     if (f.announcement !== undefined && f.announcement !== '') {
@@ -157,20 +178,36 @@ export function procurement(
         params.push(q)
       }
     }
-    const from = `FROM ${notices ? 'base_anuncios' : 'base_contratos'}${calendar?.join ?? ''} WHERE ${where.join(' AND ')}`
+    const usable = info ? `(${info.state})='dated'` : `${when} < '9999-12-31'`
+    if (req.calendar) {
+      if (f.mode === 'published' || req.output === undefined || req.totals)
+        throw new Error('Seleção sem calendário de prazos.')
+      where.push(usable)
+    }
+    const from = `FROM ${notices ? 'base_anuncios' : 'base_contratos'}${calendar?.join ?? ''} WHERE ${where.join(' AND ') || '1'}`
+    if (req.calendar && req.output !== undefined) {
+      const column = notices ? 'id_anuncio' : 'id_contrato'
+      const statement = db.prepare(`SELECT ${column} AS id,${when} AS day ${from} ORDER BY day,id`)
+      return procurementCalendar(req.output, statement.iterate(...params), f.mode, progress)
+    }
     if (req.totals) {
       const price = notices ? 'preco_base' : 'preco_contratual'
+      const dates = info
+        ? `,sum(${usable}) AS dated,sum((${info.state})='review') AS review`
+        : ending
+          ? `,sum(${usable}) AS dated`
+          : ''
       return db
         .prepare(
           `SELECT substr(${when},1,4) AS year, count(*) AS count,
         count(${price}) AS priced, sum(${price}) AS value,
-        min(${price}) AS lowest,max(${price}) AS highest
+        min(${price}) AS lowest,max(${price}) AS highest${dates}
         ${from} GROUP BY 1 ORDER BY 1 DESC`,
         )
         .all(...params) as ContractTotal[]
     }
     const columns = notices
-      ? `id_anuncio AS id, descricao AS description, preco_base AS price,
+      ? `${info!.columns}id_anuncio AS id, descricao AS description, preco_base AS price,
       modelo_anuncio AS procedure, nif_entidade AS buyer, designacao_entidade AS name, null AS signed,null AS days`
       : `id_contrato AS id,objeto AS description, preco_contratual AS price,
        tipo_procedimento AS procedure,data_celebracao AS signed,prazo_execucao AS days`
@@ -195,6 +232,16 @@ export function procurement(
         const clean = (value: unknown) => (value == null ? null : publicText(String(value)))
         yield {
           id: String(row.id),
+          ...(notices
+            ? {
+                notice: {
+                  published: clean(row.published),
+                  act: clean(row.act),
+                  number: clean(row.number),
+                  due: row.due as Due,
+                },
+              }
+            : {}),
           description: publicText(String(row.description || row.id)),
           cpv: categories(row.cpv, codes?.all(row.id).map((r) => String(r.codigo)) ?? []),
           procedure: clean(row.procedure),

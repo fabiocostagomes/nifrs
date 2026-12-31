@@ -510,3 +510,71 @@ test('Carteiras distinguem o papel, outros membros e relações internas sem rep
     /inválido/,
   )
 })
+
+test('Anúncios com e sem data de publicação, vários atos e datas por confirmar', async (t) => {
+  const file = fixture(t)
+  const base = { mode: 'notices', from: '', to: '', cpv: '', text: '' }
+  assert.equal(lookup(file, { ...base, due: 'review' })[0].notice.published, null)
+  assert.throws(() => lookup(file, { ...base, act: 'change' }), /tipo de ato/)
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`ALTER TABLE base_anuncios ADD COLUMN tipo_ato TEXT;
+    ALTER TABLE base_anuncios ADD COLUMN data_publicacao TEXT;
+    UPDATE base_anuncios SET tipo_ato='Anúncio de procedimento',data_publicacao='2026-03-01';
+    INSERT INTO base_anuncios VALUES
+    ('33335','120/2026','Mudança','22','2026-03-24',NULL,'Concurso','500051070','Comprador','Anúncio de Alteração','2026-03-25'),
+    ('33336','120/2026','Prazo','22','2026-03-25',0,'Concurso','500051070','Comprador','Aviso de prorrogação de prazo','2026-03-25'),
+    ('33337','123/2026','Outra','22','2026-02-30',1,'Concurso','508085888','Outro','Declaração de retificação de anúncio','2026-02-01'),
+    ('33338','124/2026','Outro','22','2027-01-30',200,'Concurso','508085888','Outro','Anúncio de concurso urgente','2026-04-04')`)
+  } finally {
+    db.close()
+  }
+  const list = (q) => lookup(file, { ...base, ...q }).map((x) => x.id)
+  assert.deepEqual(list({ due: 'review' }), ['33337', '33335'])
+  assert.deepEqual(list({ act: 'change' }), ['33335'])
+  assert.deepEqual(list({ act: 'urgent' }), ['33338'])
+  assert.deepEqual(list({ act: 'extension', due: 'dated' }), ['33336'])
+  assert.deepEqual(list({ act: 'correction', due: 'dated' }), [])
+  assert.deepEqual(list({ due: 'missing' }), ['33334'])
+  assert.throws(() => list({ act: 'toString' }), /inválido/)
+  assert.throws(() => list({ due: 'constructor' }), /inválido/)
+  const members = ['500051070']
+  const filter = { ...base, book: { side: 'buyer', scope: 'all' } }
+  const rows = procurement(file, { filter, members, totals: true })
+  const sum = (k) => rows.reduce((n, r) => n + r[k], 0)
+  assert.deepEqual(['count', 'priced', 'dated', 'review'].map(sum), [4, 3, 2, 1])
+  assert.equal(
+    procurement(file, { filter: { ...filter, cpv: '22', act: 'change' }, members })[0].price,
+    null,
+  )
+  assert.equal(procurement(file, { filter: { ...filter, act: 'urgent' }, members }).length, 0)
+  assert.throws(
+    () =>
+      procurement(file, {
+        filter: { ...filter, book: { side: 'buyer', scope: 'shared' } },
+        members,
+      }),
+    /anúncios/,
+  )
+  const csv = file + '.csv'
+  const out = file + '.ics'
+  const write = (filter, calendar = true) =>
+    atomicExport(calendar ? out : csv, async (fd) =>
+      procurement(file, { filter, members, output: fd.fd, calendar }),
+    )
+  assert.equal(await write(filter, false), 4)
+  assert.match(readFileSync(csv, 'utf8'), /Anúncio de Alteração";"2026-03-25";"Data a confirmar"/)
+  assert.equal(await write(filter), 2)
+  const calendar = readFileSync(out, 'utf8')
+  assert.match(calendar, /BASE #33333/)
+  assert.match(calendar, /DTSTART;VALUE=DATE:20260325\r\nDTEND;VALUE=DATE:20260326/)
+  assert.doesNotMatch(calendar, /3333[4578]\b|500051070|Comprador|VALARM|Aquisição/)
+  assert.ok(calendar.split('\r\n').every((l) => Buffer.byteLength(l) <= 75))
+  assert.equal(await write({ ...base, mode: 'ending' }), 1)
+  const end = readFileSync(out, 'utf8')
+  assert.match(end, /BASE #100/)
+  assert.match(end, /DTSTART;VALUE=DATE:20270101/)
+  assert.doesNotMatch(end, /SINALIZAÇÃO|500051070|Comprador|VALARM/)
+  await assert.rejects(write({ ...base, mode: 'published' }), /calendário/)
+  assert.equal(readFileSync(out, 'utf8'), end)
+})

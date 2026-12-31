@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { asNif } from './identifiers'
-import { contractSides, contractScopes, contractSeed } from './book-contracts'
+import {
+  contractSides,
+  contractScopes,
+  contractSeed,
+  noticeSeed,
+  buysForBook,
+} from './book-contracts'
 import type { ContractScope, ContractSide, ContractBook, ContractMember } from './book-contracts'
 import { count, date, matches, money } from './model'
 import { Choice, EntityLink, Notice, Toggle, useDesk, useQuery } from './shared'
@@ -48,13 +54,21 @@ export function BookContractReport({ initial, value, text, change }: Props) {
             change={restrict}
           />
         </div>
-        <button
-          className="control"
-          disabled={!data?.totals.count}
-          onClick={() => visit('contracts', contractSeed(filter))}
-        >
-          Ver contratos <ChevronRight size={14} />
-        </button>
+        <div className="row">
+          {buysForBook(filter) && coverage(db, 'calls').available && (
+            <button className="control" onClick={() => visit('contracts', noticeSeed(filter))}>
+              Ver anúncios
+              <ChevronRight size={14} />
+            </button>
+          )}
+          <button
+            className="control"
+            disabled={!data?.totals.count}
+            onClick={() => visit('contracts', contractSeed(filter))}
+          >
+            Ver contratos <ChevronRight size={14} />
+          </button>
+        </div>
       </div>
       {!data ? (
         <Notice error={error} />

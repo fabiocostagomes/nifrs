@@ -1,3 +1,4 @@
+import { civilDate } from './civil-date.ts'
 import { writeBlocks } from './write-blocks.ts'
 import { publicText } from './public-text.ts'
 import { phase, type CompletionDates } from './completion.ts'
@@ -229,5 +230,47 @@ export function reminderCalendar(
       (a, b) => ('at' in a.when ? a.when.at : 0) - ('at' in b.when ? b.when.at : 0),
     ),
     now,
+  )
+}
+
+// Um evento por ID público. Não incluir objeto, nomes, NIFs, montantes ou carteira.
+// A revisão de um prazo não muda a identidade do evento.
+export function procurementCalendar(
+  fd: number,
+  rows: Iterable<Record<string, unknown>>,
+  mode: 'notices' | 'ending' | 'published',
+  progress?: (count: number) => void,
+  now = Date.now(),
+) {
+  if (mode !== 'notices' && mode !== 'ending') throw new Error('Seleção sem calendário de prazos.')
+  const stamp = instant(now)
+  const notice = mode === 'notices'
+  return writeBlocks(
+    fd,
+    begin,
+    rows,
+    ({ id, day }) => {
+      if (
+        typeof day !== 'string' ||
+        !civilDate(day) ||
+        day === '9999-12-31' ||
+        typeof id !== 'string' ||
+        !/^\d{1,20}$/.test(id)
+      )
+        throw new Error('Identificação ou data do Portal BASE inválida.')
+      return eventText(
+        {
+          identity: (notice ? 'base-notice:' : 'base-contract:') + id,
+          title: (notice ? 'Prazo para propostas' : 'Fim estimado de contrato') + ' · BASE #' + id,
+          description: notice
+            ? 'Confirma o prazo e a hora nas peças do procedimento. Pode haver alterações ou contratos já celebrados.'
+            : 'Estimativa pela assinatura e pelo prazo de execução. Confirma o estado do contrato e as modificações publicadas.',
+          when: { day },
+        },
+        stamp,
+      )
+    },
+    end,
+    progress,
   )
 }

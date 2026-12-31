@@ -1,8 +1,9 @@
+import { actLabels, dueLabels } from './proposals'
 import { deadlineLabels } from './deadlines'
 import { bookCaption } from './book-contracts'
 import { useExport } from './use-export'
-import { useLayoutEffect, useRef } from 'react'
-import { ChartColumn, Download, X } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { CalendarDays, ChartColumn, Download, X } from 'lucide-react'
 import { count, date, money } from './model'
 import { Notice, useQuery, useTask } from './shared'
 import type { ContractFilter } from './types'
@@ -30,6 +31,10 @@ export function ContractTotals({
   const priced = rows.reduce((n, x) => n + x.priced, 0)
   const amount = rows.reduce((n, x) => n + (x.value ?? 0), 0)
   const notices = filter.mode === 'notices'
+  const dated = rows.reduce((n, x) => n + (x.dated ?? 0), 0)
+  const review = rows.reduce((n, x) => n + (x.review ?? 0), 0)
+  const [calendar, setCalendar] = useState(false)
+  const length = calendar ? dated : total
   const field = notices
     ? 'Prazo para propostas'
     : filter.mode === 'ending'
@@ -37,7 +42,9 @@ export function ContractTotals({
       : 'Publicação'
   const description = [
     filter.mode === 'ending' && deadlineLabels[filter.deadline ?? 'initial'],
-    filter.book && 'Carteira · ' + bookCaption(filter.book),
+    filter.book && (notices ? 'Carteira · compradores' : 'Carteira · ' + bookCaption(filter.book)),
+    notices && filter.act && filter.act !== 'all' && actLabels[filter.act],
+    notices && filter.due && filter.due !== 'all' && dueLabels[filter.due],
     filter.announcement && 'Anúncio #' + filter.announcement,
     filter.buyer && 'Comprador ' + filter.buyer,
     filter.supplier && 'Fornecedor ' + filter.supplier,
@@ -48,13 +55,18 @@ export function ContractTotals({
   ]
     .filter(Boolean)
     .join(' · ')
-  function download() {
+  function download(ics = false) {
+    setCalendar(ics)
     reset()
     void task.start(async () => {
-      const saved = await window.nifrs.exportContracts(filter, total)
-      return saved
-        ? 'CSV guardado com ' + count(saved) + (saved === 1 ? ' registo.' : ' registos.')
-        : 'Exportação cancelada.'
+      const saved = await window.nifrs.exportContracts(
+        filter,
+        ics ? dated : total,
+        ics ? 'ics' : undefined,
+      )
+      if (!saved) return 'Exportação cancelada.'
+      if (ics) return 'Calendário guardado · ' + count(saved) + (saved === 1 ? ' data.' : ' datas.')
+      return 'CSV guardado com ' + count(saved) + (saved === 1 ? ' registo.' : ' registos.')
     })
   }
   function choose(year: string) {
@@ -147,12 +159,29 @@ export function ContractTotals({
                 {priced < total && 'A soma inclui apenas registos com preço conhecido. '}A pesquisa
                 abrange todas as páginas. Seleciona o ano para filtrar.
               </p>
+              {notices && (
+                <p className="muted">
+                  Cada ato conta uma vez. Há {count(dated)} com data utilizável, {count(review)} a
+                  confirmar e {count(total - dated - review)} sem prazo. Um prazo publicado não
+                  garante que o procedimento esteja aberto.
+                </p>
+              )}
+              {dated > 0 && (
+                <p className="small">
+                  Calendário · {count(dated)}{' '}
+                  {dated === 1 ? 'evento provisório' : 'eventos provisórios'} de dia inteiro, sem
+                  alertas
+                  {notices
+                    ? '. Exclui datas a confirmar e anúncios sem prazo. Confirma a hora nas peças.'
+                    : '. Datas estimadas, sem confirmação de fecho.'}
+                </p>
+              )}
               <footer className="row spread">
                 {task.pending ? (
                   <>
                     <span className="row">
-                      <progress value={progress} max={total} aria-label="Exportação de registos" />{' '}
-                      {count(progress)} de {count(total)}
+                      <progress value={progress} max={length} aria-label="Exportação de registos" />{' '}
+                      {count(progress)} de {count(length)}
                     </span>
                     <button className="control" onClick={() => void window.nifrs.cancelExport()}>
                       Cancelar exportação
@@ -165,10 +194,18 @@ export function ContractTotals({
                         O CSV inclui os NIFs e nomes das partes identificadas.
                       </p>
                     )}
-                    <button className="control" onClick={download}>
-                      <Download size={15} />
-                      Exportar CSV
-                    </button>
+                    <div className="row">
+                      {dated > 0 && (
+                        <button className="control" onClick={() => download(true)}>
+                          <CalendarDays size={15} />
+                          Guardar calendário
+                        </button>
+                      )}
+                      <button className="control" onClick={() => download()}>
+                        <Download size={15} />
+                        Exportar CSV
+                      </button>
+                    </div>
                   </>
                 )}
               </footer>
