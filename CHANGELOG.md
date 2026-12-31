@@ -4,6 +4,16 @@ Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
 ## Por publicar
 
+As bases anteriores continuam a servir. As ligações entre anúncios e a distinção entre um preço base de 0 € e um preço em falta dependem de uma base construída com esta versão.
+
+- [Atos ligados de um anúncio](docs/desktop.md#seguir-os-atos-de-um-anúncio) no desktop. A ficha mostra a sequência de atos com a diferença de prazo e de preço base. A agenda e o calendário excluem os prazos com ato posterior e as ligações por confirmar.
+- A construção da base guarda a referência ao anúncio anterior e conserva os preços base publicados como zero.
+- [Anúncios da carteira](docs/desktop.md#contratação-e-análise) no desktop, com filtros por tipo de ato e por estado do prazo. Os prazos de anúncios e os fins estimados de contratos podem ser guardados num calendário.
+- [Comparação de dois avisos com aprovações](docs/desktop.md#comparar-dois-avisos-com-aprovações) no desktop. Mostra os beneficiários em comum, as operações e os montantes por NIF, com CSV de todas as páginas. O retrato lê a lista completa dos avisos do PRR com mais de 10 000 beneficiários.
+- [Comparação de entidades com referência fixa](docs/desktop.md#comparar-e-preparar-uma-reunião) no desktop, com relatório A4 e CSV. Na CLI, `nifrs compare --cobertura` indica quantos registos sustentam cada soma. A opção existe também na API e no MCP.
+- As fichas distinguem um montante em falta de um zero publicado nos anúncios do BASE e nos fundos de gestão direta da UE.
+- [Entidades de um setor e de um concelho](docs/desktop.md#entidades-de-um-setor-e-de-um-concelho) no desktop, com cruzamento de CAE, concelho e fonte. Na CLI, usa `nifrs grupo`.
+- [Histórico de alterações](docs/desktop.md#histórico-de-alterações) no desktop com todas as páginas, filtros e resumo CSV. Na CLI, `nifrs watch history` consulta o histórico sem o alterar.
 - [Agenda de conclusões](docs/desktop.md#agenda-de-conclusões) em Operações e Carteiras. Separa datas previstas, efetivas, ausentes e a confirmar. Permite exportar um calendário por projeto, com referência no CSV e sem informação dos participantes.
 - [Pesquisa rápida](docs/desktop.md#pesquisa-rápida) no desktop com **Ctrl+Shift+K**. Abre fichas por NIF, nome, aviso, operação ou ID do BASE, sinaliza nomes repetidos e mantém os filtros da página de origem.
 - [Fim estimado dos contratos](docs/desktop.md#rever-o-fim-estimado-dos-contratos) pelo prazo inicial ou pelo último prazo publicado. O detalhe sinaliza ambiguidades e os totais e o CSV aplicam o mesmo critério de duração.

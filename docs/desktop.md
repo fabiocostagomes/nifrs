@@ -145,6 +145,17 @@ Na visão geral, seleciona um mês no gráfico para abrir os contratos publicado
 - Em **A terminar**, escolhe entre o prazo inicial e o último prazo conhecido. A data depende da duração usada no cálculo.
 - **Rankings** mostra até 100 entidades em cada uma das nove classificações. Os filtros de ano, papel e imposto dependem da fonte. Em **Setores**, experimenta a CAE `62`. Em **Concelhos**, pesquisa `Porto`. A sede e a CAE têm cobertura parcial.
 
+### Seguir os atos de um anúncio
+
+Um procedimento pode ter vários anúncios, por exemplo quando o prazo é prorrogado. Com uma base que inclua as referências entre atos, pesquisa `#423530` em **Contratos → Anúncios**, limpa as datas e abre **Ver procedimento**. A tabela liga o anúncio à alteração `#420979`, que passou o prazo de 8 de setembro para 8 de outubro de 2029.
+
+- Cada linha compara o prazo e o preço base com os do ato anterior indicado na fonte. A diferença entre prazos conta dias de calendário. Fica em branco se uma das datas faltar ou for incoerente. A tabela mostra até 100 atos.
+- **Relação entre atos** filtra os anúncios com ato posterior, os últimos de uma série e as ligações a confirmar. **Sem ato posterior identificado** reúne os últimos atos e os anúncios sem ligações. O CSV inclui esta classificação.
+- Uma ligação só é aceite se o número, o comprador e a ordem das datas de publicação coincidirem. Uma referência a um anúncio ausente da base ou publicado no mesmo dia fica **a confirmar**.
+- A agenda da visão geral e **Guardar calendário** excluem os anúncios com ato posterior e as ligações a confirmar, mesmo que o ato seguinte fique fora da pesquisa. A lista e o CSV mantêm todos os atos.
+
+A ausência de um ato posterior só se refere à edição local. As bases construídas antes desta versão não têm as referências. Nesse caso o filtro não aparece e a aplicação indica que não é possível verificar os atos posteriores.
+
 ### Rever o fim estimado dos contratos
 
 1. Em **Contratos → A terminar**, pesquisa `#10437231` e escolhe **05-01-2027** nas duas datas. Com **Prazo inicial**, a estimativa era 5 de janeiro de 2026 e o contrato fica fora do intervalo. Ao escolheres **Último prazo conhecido**, passa para 5 de janeiro de 2027, com a duração indicada na modificação de 30 de dezembro de 2025.
@@ -288,6 +299,6 @@ A sexta prova percorre as operações por fonte, aviso e entidade. Confere a pag
 
 As provas seguintes cobrem a pesquisa rápida, o histórico de alterações numa base de ensaio, os filtros de grupo e as comparações. A comparação por NIF verifica a referência fixa, valores em falta, subtotais, ligação às fichas, relatório, CSV e recusa de exportar uma seleção desatualizada. A última prova cria uma carteira de ensaio a partir de dois avisos, abre as operações individuais e confirma a paginação e os CSV do PRR. As amostras de valores e de contagens usam a edição de dezembro de 2026.
 
-Em Linux, o executável por omissão é `./abrir`. Nos outros sistemas, passa o caminho do executável do pacote depois de `--`. As provas correm em série. Para repetir apenas uma, usa por exemplo `NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir`.
+Em Linux, o executável por omissão é `./abrir`. Nos outros sistemas, passa o caminho do executável do pacote depois de `--`. A prova dos anúncios adapta-se à base e, se existirem referências entre atos, verifica também as séries e a sua exclusão do calendário. As provas correm em série. Para repetir apenas uma, usa por exemplo `NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir`.
 
 Para testar o plano em desenvolvimento, usa `NIFRS_DB=/caminho/com-plano.sqlite npm run smoke` depois de compilar o executável Rust de desenvolvimento.

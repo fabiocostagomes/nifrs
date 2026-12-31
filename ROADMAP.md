@@ -2,7 +2,7 @@
 
 A v0.19.0 já permite consultar o [histórico dos avisos do Portugal 2030 e do PRR](docs/avisos.md) na CLI, na Web, na API e no MCP. O próximo marco é a estabilização das interfaces para a v1.0.
 
-## Em revisão local
+## Para a próxima versão
 
 - [Plano Anual de Avisos](docs/avisos.md#avisos-previstos-com-histórico) ligado às aprovações e aos beneficiários identificados em edições comparáveis.
 - [Aplicação de computador](docs/desktop.md) com fichas por NIF, comparação de entidades, análise de fontes e acompanhamento privado de avisos.
