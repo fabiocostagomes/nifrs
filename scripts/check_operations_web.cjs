@@ -95,16 +95,24 @@ async function main(base, codes) {
     // Uma resposta tardia não deve escrever sobre a escolha seguinte.
     let release;
     const pending = new Promise(resolve => { release = resolve; });
+    let answered;
+    const handled = new Promise(resolve => { answered = resolve; });
     await page.route("**/funding-operations/NIFRS-LENTO-1", async route => {
       await pending;
       await route.fulfill({ json: { codigo: "NIFRS-LENTO-1", fonte: "prr", participacoes: [] } });
+      answered();
     });
     const delayed = page.waitForRequest("**/funding-operations/NIFRS-LENTO-1");
     await request("NIFRS-LENTO-1");
-    await delayed;
+    const late = await delayed;
+    // Cancelado pela página ou respondido, o pedido tem de terminar antes da verificação.
+    const ended = Promise.race(["requestfailed", "requestfinished"].map(event =>
+      page.waitForEvent(event, r => r === late)));
     await request(codes[0]);
     await body.getByRole("heading", { name: "Montantes da operação" }).waitFor();
     release();
+    await Promise.all([handled, ended]);
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 100)));
     assert.ok((await body.innerText()).includes(codes[0]));
     await page.click("#mode");
     await page.click("#switch");
