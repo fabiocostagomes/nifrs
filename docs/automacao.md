@@ -1,6 +1,6 @@
 # Automação das bases do nifrs
 
-Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.19.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
+Para instalar os dados, usa `nifrs update` ou `nifrs update --full`. A v0.20.0 mantém o esquema SQLite v11. As instruções de publicação abaixo destinam-se a quem mantém as bases no GitHub.
 
 ## Preparar os indicadores públicos
 
@@ -176,7 +176,7 @@ Corre `./scripts/check-release.sh` antes de criar a tag. Por omissão compara o 
 Usa a última versão publicada em `PREVIOUS_NIFRS` para [comparar o desempenho](#comparar-versões) e verificar as interfaces. Passa os caminhos das versões mais antigas como argumentos de `check-release.sh` apenas para testar a atualização. Cada executável cria uma base de teste isolada que o novo binário atualiza.
 
 ```bash
-PREVIOUS_NIFRS=/caminho/0.19.0/nifrs ./scripts/check-release.sh \
+PREVIOUS_NIFRS=/caminho/0.20.0/nifrs ./scripts/check-release.sh \
   /caminho/0.13.1/nifrs /caminho/0.12.1/nifrs /caminho/0.11.1/nifrs
 ```
 

@@ -74,7 +74,7 @@ A verificação individual e o conversor são opcionais, dependem do formato dos
 
 ## Instalação rápida
 
-**Atualização para a v0.19.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 instalada continua a servir. Se ainda não a atualizaste desde a v0.16.1, corre `nifrs update` ou `nifrs update --full` para acelerar as comparações. Se lês o JSON de `indicators`, consulta os [nomes em transição](https://github.com/fabiocostagomes/nifrs/blob/main/docs/compatibilidade.md#nomes-em-transição).
+**Atualização para a v0.20.0** — Atualiza o executável pelo método de instalação que usaste. Com Homebrew, corre `brew upgrade fabiocostagomes/tap/nifrs`. A base v11 instalada continua a servir. As previsões do Plano Anual de Avisos dependem de uma base construída com esta versão. Se ainda não a atualizaste desde a v0.16.1, corre `nifrs update` ou `nifrs update --full` para acelerar as comparações. Se lês o JSON de `indicators`, consulta os [nomes em transição](https://github.com/fabiocostagomes/nifrs/blob/main/docs/compatibilidade.md#nomes-em-transição).
 
 ### Opção 1 — Homebrew (macOS & Linux)
 ```bash

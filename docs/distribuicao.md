@@ -41,12 +41,12 @@ O ambiente `crates-io` do repositório só aceita a branch `main` e as tags come
 Se só a publicação no crates.io falhar, repete esse passo na execução original, com **Re-run failed jobs**. Também o podes iniciar à parte. Os pacotes já publicados mantêm-se e os binários não são gerados de novo.
 
 ```bash
-gh workflow run release.yml -f tag=v0.19.0 -f apenas_crates=true
+gh workflow run release.yml -f tag=v0.20.0 -f apenas_crates=true
 ```
 
 ## Atualização após a publicação dos binários
 
-`./scripts/update-packaging-sums.sh v0.19.0` obtém os hashes da versão indicada e gera a fórmula Homebrew, o PKGBUILD e os dois manifestos de Windows. Com `makepkg` disponível, atualiza também `.SRCINFO`. Confirma a correspondência dos ficheiros com o arquivo de cada plataforma. A opção `--push-tap` envia a fórmula para o repositório Homebrew.
+`./scripts/update-packaging-sums.sh v0.20.0` obtém os hashes da versão indicada e gera a fórmula Homebrew, o PKGBUILD e os dois manifestos de Windows. Com `makepkg` disponível, atualiza também `.SRCINFO`. Confirma a correspondência dos ficheiros com o arquivo de cada plataforma. A opção `--push-tap` envia a fórmula para o repositório Homebrew.
 
 ## Arch Linux
 

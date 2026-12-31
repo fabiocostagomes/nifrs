@@ -1,4 +1,4 @@
-# Histórico do roteiro do nifrs até à v0.19.0
+# Histórico do roteiro do nifrs até à v0.20.0
 
 Este arquivo reúne as tarefas concluídas, as decisões técnicas e as medições de cada fase. As datas, os volumes e os exemplos referem-se à época de cada versão. Consulta o [roteiro atual](../ROADMAP.md) para saber o que falta fazer e o [registo de alterações](../CHANGELOG.md) para acompanhar as publicações.
 
@@ -243,6 +243,13 @@ Este arquivo reúne as tarefas concluídas, as decisões técnicas e as mediçõ
 
 - [x] Disponibilizar o [histórico dos avisos](avisos.md#integrações) na API e no MCP, com as mesmas respostas da CLI.
 - [x] Pesquisar e consultar avisos [na interface Web](avisos.md#na-interface-web) e abri-los a partir da ficha de uma entidade.
+
+## v0.20.0 — Aplicação de computador e avisos previstos
+
+- [x] Ligar o [Plano Anual de Avisos](avisos.md#avisos-previstos-com-histórico) às aprovações e aos beneficiários identificados em edições comparáveis.
+- [x] Criar a [aplicação de computador](desktop.md) com fichas por NIF, comparação de entidades, análise de fontes e acompanhamento privado de avisos.
+- [x] [Cruzar listas de NIFs com o plano](desktop.md#cruzar-entidades-com-avisos) e exportar por edição.
+- [x] Reunir o [financiamento e a contratação de uma carteira](desktop.md#financiamento-da-carteira) e mostrar os valores de cada participante na [ficha de operação](operacoes.md).
 
 ## Preparação da v1.0
 

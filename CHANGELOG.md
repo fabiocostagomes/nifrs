@@ -2,9 +2,9 @@
 
 Todas as alterações relevantes do `nifrs` são documentadas neste ficheiro.
 
-## Por publicar
+## [0.20.0] — 2026-12-31
 
-As bases anteriores continuam a servir. As ligações entre anúncios e a distinção entre um preço base de 0 € e um preço em falta dependem de uma base construída com esta versão.
+Basta atualizar o executável. O esquema SQLite v11 mantém-se e as bases anteriores continuam a servir. As previsões do Plano Anual de Avisos, as ligações entre anúncios e a distinção entre um preço base de 0 € e um preço em falta dependem de uma base construída com esta versão. A [aplicação de computador](docs/desktop.md) compila-se a partir do repositório. Os pacotes publicados incluem só o comando `nifrs`.
 
 - [Atos ligados de um anúncio](docs/desktop.md#seguir-os-atos-de-um-anúncio) no desktop. A ficha mostra a sequência de atos com a diferença de prazo e de preço base. A agenda e o calendário excluem os prazos com ato posterior e as ligações por confirmar.
 - A construção da base guarda a referência ao anúncio anterior e conserva os preços base publicados como zero.

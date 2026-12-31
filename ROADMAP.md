@@ -1,13 +1,6 @@
 # Roteiro do nifrs
 
-A v0.19.0 já permite consultar o [histórico dos avisos do Portugal 2030 e do PRR](docs/avisos.md) na CLI, na Web, na API e no MCP. O próximo marco é a estabilização das interfaces para a v1.0.
-
-## Para a próxima versão
-
-- [Plano Anual de Avisos](docs/avisos.md#avisos-previstos-com-histórico) ligado às aprovações e aos beneficiários identificados em edições comparáveis.
-- [Aplicação de computador](docs/desktop.md) com fichas por NIF, comparação de entidades, análise de fontes e acompanhamento privado de avisos.
-- [Cruzamentos de listas de NIFs com o plano](docs/desktop.md#cruzar-entidades-com-avisos) e exportação por edição.
-- [Financiamento da carteira](docs/desktop.md#financiamento-da-carteira), projetos partilhados e [ficha de operação](docs/operacoes.md) com os valores de cada participante.
+A v0.20.0 acrescenta a [aplicação de computador](docs/desktop.md), os [avisos previstos do Portugal 2030](docs/avisos.md#avisos-previstos-com-histórico) e as [fichas de operação](docs/operacoes.md). O próximo marco é a estabilização das interfaces para a v1.0.
 
 ## Preparação da v1.0
 
@@ -38,4 +31,4 @@ Já estão disponíveis a [fórmula Homebrew](contrib/homebrew/nifrs.rb), os [pa
 
 ## Histórico
 
-O [registo de alterações](CHANGELOG.md) descreve cada versão. O [arquivo do roteiro](docs/historico-roteiro.md) conserva os marcos desde a validação das primeiras fontes até à v0.19.0, incluindo as medições e os ensaios de recuperação. Para avaliar novas integrações, consulta o [catálogo inicial](docs/phase0-fontes.md), o [levantamento de fontes](docs/novas-fontes.md) e a [análise das cinco fontes opcionais](docs/reutilizacao.md).
+O [registo de alterações](CHANGELOG.md) descreve cada versão. O [arquivo do roteiro](docs/historico-roteiro.md) conserva os marcos desde a validação das primeiras fontes até à v0.20.0, incluindo as medições e os ensaios de recuperação. Para avaliar novas integrações, consulta o [catálogo inicial](docs/phase0-fontes.md), o [levantamento de fontes](docs/novas-fontes.md) e a [análise das cinco fontes opcionais](docs/reutilizacao.md).
