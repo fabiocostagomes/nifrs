@@ -659,6 +659,47 @@ test('A agenda usa as ligações da edição inteira, mesmo com o sucessor fora 
   assert.match(csv, /Ligação entre atos/)
   assert.match(csv, /Há um ato posterior/)
   assert.match(csv, /Ligação a confirmar/)
+  // Dois atos podem referir o mesmo anterior. No mesmo dia, nenhum fecha a série.
+  const edit = (sql) => {
+    const db = new DatabaseSync(file)
+    try {
+      db.exec(sql)
+    } finally {
+      db.close()
+    }
+  }
+  const trails = () => ['503', '508'].map((id) => list({ text: '#' + id })[0].notice.trail)
+  edit(`
+    DROP VIEW base_anuncios_relacoes;
+    CREATE VIEW base_anuncios_relacoes AS SELECT id_anuncio,anterior_id FROM base_anuncios_anteriores
+      WHERE id_anuncio NOT IN ('505','506');
+    INSERT INTO base_anuncios_anteriores VALUES ('508','502','12/2026');
+    INSERT INTO base_anuncios(id_anuncio,n_anuncio,nif_entidade,data_publicacao,data_limite_propostas)
+      VALUES ('508','17/2026','500051070','2026-03-03','2026-06-20');`)
+  assert.deepEqual(trails(), ['uncertain', 'uncertain'])
+  assert.equal(await save(), 0)
+  edit("UPDATE base_anuncios SET data_publicacao='2026-03-04' WHERE id_anuncio='508'")
+  assert.deepEqual(trails(), ['uncertain', 'last'])
+  assert.equal(await save(), 1)
+  assert.match(readFileSync(out, 'utf8'), /BASE #508/)
+  // Uma série longa conserva o ato aberto e o anterior direto, por ordem.
+  edit(`WITH RECURSIVE n(i) AS (SELECT 1000 UNION ALL SELECT i+1 FROM n WHERE i<1119)
+    INSERT INTO base_anuncios(id_anuncio,n_anuncio,nif_entidade,data_publicacao)
+      SELECT i,i||'/2025','500051070',date('2025-01-01','+'||(i-1000)||' days') FROM n;
+    INSERT INTO base_anuncios_anteriores
+      SELECT id_anuncio,id_anuncio-1,(id_anuncio-1)||'/2025' FROM base_anuncios
+      WHERE length(id_anuncio)=4 AND id_anuncio<>'1000';`)
+  for (const [id, first] of [
+    ['1119', '1020'],
+    ['1000', '1000'],
+  ]) {
+    const { entries, more } = record(id).series
+    assert.equal(more, true)
+    assert.equal(entries.length, 100)
+    assert.equal(entries[0].id, first)
+    assert.ok(entries.some((row) => row.id === id))
+    assert.ok(entries.slice(1).every((row) => Number(row.id) > 1000 && row.previous))
+  }
 })
 
 test('A diferença entre prazos usa dias civis e não atribui uma variação a datas incoerentes', () => {

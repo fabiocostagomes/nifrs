@@ -40,8 +40,19 @@ export function BookContractReport({ initial, value, text, change }: Props) {
       : scope === 'internal'
         ? 'Pelo menos um membro compra a outro. Podem participar também entidades de fora da carteira.'
         : ''
+  const notices = coverage(db, 'calls').available && (
+    <button className="control" onClick={() => visit('contracts', noticeSeed(filter))}>
+      Ver anúncios
+      <ChevronRight size={14} />
+    </button>
+  )
   if (!coverage(db, 'contracts').available)
-    return <Notice>Esta edição não inclui contratos do Portal BASE.</Notice>
+    return (
+      <section className="book-funding" aria-label="Contratação da carteira">
+        {notices && <div className="row funding-filters">{notices}</div>}
+        <Notice>Esta edição não inclui contratos do Portal BASE.</Notice>
+      </section>
+    )
   return (
     <section className="book-funding" aria-label="Contratação da carteira">
       <div className="row spread funding-filters">
@@ -55,12 +66,7 @@ export function BookContractReport({ initial, value, text, change }: Props) {
           />
         </div>
         <div className="row">
-          {buysForBook(filter) && coverage(db, 'calls').available && (
-            <button className="control" onClick={() => visit('contracts', noticeSeed(filter))}>
-              Ver anúncios
-              <ChevronRight size={14} />
-            </button>
-          )}
+          {buysForBook(filter) && notices}
           <button
             className="control"
             disabled={!data?.totals.count}

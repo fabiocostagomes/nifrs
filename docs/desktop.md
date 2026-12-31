@@ -151,7 +151,7 @@ Um procedimento pode ter vários anúncios, por exemplo quando o prazo é prorro
 
 - Cada linha compara o prazo e o preço base com os do ato anterior indicado na fonte. A diferença entre prazos conta dias de calendário. Fica em branco se uma das datas faltar ou for incoerente. A tabela mostra até 100 atos.
 - **Relação entre atos** filtra os anúncios com ato posterior, os últimos de uma série e as ligações a confirmar. **Sem ato posterior identificado** reúne os últimos atos e os anúncios sem ligações. O CSV inclui esta classificação.
-- Uma ligação só é aceite se o número, o comprador e a ordem das datas de publicação coincidirem. Uma referência a um anúncio ausente da base ou publicado no mesmo dia fica **a confirmar**.
+- Uma ligação só é aceite se o número, o comprador e a ordem das datas de publicação coincidirem. Uma referência a um anúncio ausente da base ou publicado no mesmo dia fica **a confirmar**. Se dois atos seguirem o mesmo anúncio, só o mais recente encerra a série. Com a mesma data, ficam ambos por confirmar.
 - A agenda da visão geral e **Guardar calendário** excluem os anúncios com ato posterior e as ligações a confirmar, mesmo que o ato seguinte fique fora da pesquisa. A lista e o CSV mantêm todos os atos.
 
 A ausência de um ato posterior só se refere à edição local. As bases construídas antes desta versão não têm as referências. Nesse caso o filtro não aparece e a aplicação indica que não é possível verificar os atos posteriores.

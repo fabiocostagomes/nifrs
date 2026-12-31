@@ -43,12 +43,21 @@ function noticeSeries(db: DatabaseSync, selected: string) {
   ORDER BY a.data_publicacao,a.id_anuncio`,
     )
     .all(selected)
+  // A consulta devolve no máximo 101 atos. Conservar o selecionado e o anterior
+  // direto, sem os quais a variação de prazo e preço não aparece.
+  const previous = rows.find((row) => row.id_anuncio === selected)?.previous
+  const extra =
+    rows.length > 100
+      ? rows.findIndex((row) => row.id_anuncio !== selected && row.id_anuncio !== previous)
+      : -1
   return {
-    entries: rows.slice(0, 100).map((row) => ({
-      ...notice(row),
-      previous: id(row.previous),
-      unresolved: row.reference != null && !row.previous,
-    })),
+    entries: rows
+      .filter((_, i) => i !== extra)
+      .map((row) => ({
+        ...notice(row),
+        previous: id(row.previous),
+        unresolved: row.reference != null && !row.previous,
+      })),
     more: rows.length > 100,
   }
 }

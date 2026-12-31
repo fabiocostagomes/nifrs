@@ -76,7 +76,8 @@ export function hasNoticeLinks(db: DatabaseSync) {
 
 // Mantém o histórico completo mesmo quando o ato seguinte não satisfaz
 // o CPV, o período ou o tipo de ato da pesquisa. Para publicações no mesmo
-// dia não é possível determinar qual dos prazos incluir no calendário.
+// dia não é possível determinar qual dos prazos incluir no calendário. Se dois
+// atos referirem o mesmo anterior, só o de publicação mais recente fecha a série.
 const trailSql = `CASE
  WHEN EXISTS(SELECT 1 FROM base_anuncios_relacoes r WHERE r.anterior_id=act.id_anuncio) THEN 'earlier'
  WHEN EXISTS(
@@ -85,7 +86,13 @@ const trailSql = `CASE
    WHERE ref.anterior_id=act.id_anuncio AND act.n_anuncio=ref.anterior_numero
      AND act.nif_entidade=a.nif_entidade
  ) THEN 'uncertain'
- WHEN EXISTS(SELECT 1 FROM base_anuncios_relacoes r WHERE r.id_anuncio=act.id_anuncio) THEN 'last'
+ WHEN EXISTS(SELECT 1 FROM base_anuncios_relacoes r WHERE r.id_anuncio=act.id_anuncio) THEN
+   CASE WHEN EXISTS(
+     SELECT 1 FROM base_anuncios_anteriores r
+     JOIN base_anuncios_relacoes s ON s.anterior_id=r.anterior_id AND s.id_anuncio<>r.id_anuncio
+     JOIN base_anuncios b ON b.id_anuncio=s.id_anuncio
+     WHERE r.id_anuncio=act.id_anuncio AND b.data_publicacao>=act.data_publicacao
+   ) THEN 'uncertain' ELSE 'last' END
  WHEN EXISTS(SELECT 1 FROM base_anuncios_anteriores ref WHERE ref.id_anuncio=act.id_anuncio) THEN 'uncertain'
  ELSE 'alone' END`
 

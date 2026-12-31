@@ -12,6 +12,7 @@ As bases anteriores continuam a servir. As ligações entre anúncios e a distin
 - [Comparação de dois avisos com aprovações](docs/desktop.md#comparar-dois-avisos-com-aprovações) no desktop. Mostra os beneficiários em comum, as operações e os montantes por NIF, com CSV de todas as páginas. O retrato lê a lista completa dos avisos do PRR com mais de 10 000 beneficiários.
 - [Comparação de entidades com referência fixa](docs/desktop.md#comparar-e-preparar-uma-reunião) no desktop, com relatório A4 e CSV. Na CLI, `nifrs compare --cobertura` indica quantos registos sustentam cada soma. A opção existe também na API e no MCP.
 - As fichas distinguem um montante em falta de um zero publicado nos anúncios do BASE e nos fundos de gestão direta da UE.
+- O início das operações do Portugal 2030 indica apenas a data efetiva. A data prevista fica no seu próprio campo, mesmo que a fonte não publique a efetiva.
 - [Entidades de um setor e de um concelho](docs/desktop.md#entidades-de-um-setor-e-de-um-concelho) no desktop, com cruzamento de CAE, concelho e fonte. Na CLI, usa `nifrs grupo`.
 - [Histórico de alterações](docs/desktop.md#histórico-de-alterações) no desktop com todas as páginas, filtros e resumo CSV. Na CLI, `nifrs watch history` consulta o histórico sem o alterar.
 - [Agenda de conclusões](docs/desktop.md#agenda-de-conclusões) em Operações e Carteiras. Separa datas previstas, efetivas, ausentes e a confirmar. Permite exportar um calendário por projeto, com referência no CSV e sem informação dos participantes.
