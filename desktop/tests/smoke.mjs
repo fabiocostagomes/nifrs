@@ -89,7 +89,10 @@ try {
   const modal = w.locator('dialog[open]')
   const beneficiaries = modal.getByRole('table', { name: 'Entidades beneficiárias do aviso' })
   await beneficiaries.waitFor()
-  assert.equal(await beneficiaries.locator('tbody tr').count(), edition.total_entidades)
+  assert.equal(
+    await beneficiaries.locator('tbody tr').count(),
+    Math.min(50, edition.total_entidades),
+  )
   if (edition.aviso.fundo_aprovado > 0 && edition.entidades[0].fundo_aprovado === 0)
     await modal.getByText(/0 € por entidade/).waitFor()
   await shot('approval')
@@ -108,7 +111,7 @@ try {
   await button('Aprovações').click()
   await search.fill(edition.aviso.codigo)
   await button(edition.aviso.codigo).click()
-  await modal.locator('article:visible .record-link').first().waitFor()
+  await beneficiaries.locator('tbody .record-link').first().waitFor()
   await button('Fechar').click()
   await button('Entidades').click()
   await search.fill(nif)
