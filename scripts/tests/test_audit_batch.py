@@ -1,8 +1,11 @@
 import sqlite3
+import tempfile
 import unittest
 from collections import Counter
+from contextlib import closing
+from pathlib import Path
 
-from audit_batch import SOURCES, matches, ordered_values, reconcile
+from audit_batch import SOURCES, connect, data_version, matches, ordered_values, reconcile
 
 
 class TestBatchAudit(unittest.TestCase):
@@ -23,6 +26,22 @@ class TestBatchAudit(unittest.TestCase):
         self.assertEqual(errors, {"identificacao": 1, "x_count": 1, "x_eur": 1})
         with self.assertRaisesRegex(ValueError, "respostas"):
             reconcile(["H"], [], checks, errors)
+
+    def test_change_in_wal_is_seen_while_sources_are_still_open(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "base.sqlite"
+            with closing(sqlite3.connect(path)) as writer:
+                writer.execute("PRAGMA journal_mode=WAL")
+                writer.executescript("CREATE TABLE t(n); INSERT INTO t VALUES (1),(2),(3);")
+                with closing(connect(path)) as db, closing(connect(path)) as guard:
+                    version = data_version(guard)
+                    source = db.execute("SELECT n FROM t")
+                    source.fetchone()
+                    self.assertEqual(data_version(guard), version)
+                    writer.execute("INSERT INTO t VALUES (4)")
+                    writer.commit()
+                    self.assertNotEqual(data_version(guard), version)
+                    source.close()
 
     def test_null_types_and_rounding(self):
         self.assertFalse(matches("is_flag", 1, 1))

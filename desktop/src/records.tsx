@@ -469,7 +469,11 @@ export function Records({
   const open: Navigate = (to) =>
     setStack((s) => {
       const previous = s.findIndex((entry) => entry.type === to.type && entry.id === to.id)
-      return previous < 0 ? [...s, to] : s.slice(0, previous + 1)
+      if (previous < 0) return [...s, to]
+      const next = s.slice(0, previous + 1)
+      // A mesma operação aberta a partir de outra ficha passa a destacar essa entidade.
+      if (to.type === 'operation' && to.nif) next[previous] = to
+      return next
     })
   const back = () => (stack.length === 1 ? onClose() : setStack((s) => s.slice(0, -1)))
   useLayoutEffect(() => {

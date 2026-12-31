@@ -19,6 +19,7 @@ export function listInfo(list: Portfolio) {
     .filter(Boolean)
     .join(' · ')
 }
+type NewBook = { name: string; items: Draft[] }
 type Actions = { close: () => void; saved: (book: Book) => void }
 
 function Members({
@@ -28,7 +29,9 @@ function Members({
   saved,
   choose,
   request,
+  draft,
 }: Actions & {
+  draft: React.RefObject<NewBook | null>
   request: React.Ref<() => void>
   initial?: OpenBook
   extra: Party[]
@@ -36,14 +39,18 @@ function Members({
 }) {
   const { reloadBooks } = useDesk()
   const original = initial?.book
-  const [name, rename] = useState(original?.name ?? '')
+  const [name, rename] = useState(original?.name ?? draft.current?.name ?? '')
   const [baseline] = useState<Draft[]>(() =>
     merged(
       [...(initial?.list.parties ?? []), ...(initial?.list.missing ?? []).map((nif) => ({ nif }))],
       extra,
     ),
   )
-  const [items, setItems] = useState(baseline)
+  const [items, setItems] = useState((!original && draft.current?.items) || baseline)
+  // Ao escolher outro destino, o rascunho da carteira nova fica à espera.
+  useEffect(() => {
+    if (!original) draft.current = { name, items }
+  }, [original, draft, name, items])
   const [input, change] = useState('')
   const [info, notify] = useState('')
   const { start, pending, feedback } = useTask()
@@ -256,6 +263,7 @@ export function BookEditor({
   const { books } = useDesk()
   const dialog = useRef<HTMLDialogElement>(null)
   const request = useRef<() => void>(null)
+  const draft = useRef<NewBook>(null)
   const [id, pick] = useState('')
   const selected = useQuery(id, () => (id ? window.nifrs.openBook(id) : Promise.resolve(null)))
   useLayoutEffect(() => {
@@ -306,6 +314,7 @@ export function BookEditor({
         <Members
           key={id}
           request={request}
+          draft={draft}
           initial={book ?? selected.value ?? undefined}
           extra={extra ?? []}
           choose={selector}

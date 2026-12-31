@@ -160,6 +160,13 @@ try {
   await search.fill('508085888')
   await search.press('Enter')
   await button('Guardar em carteira', profile).click()
+  // Trocar de destino e voltar atrás conserva o nome já escrito.
+  const name = editor().getByLabel('Nome da carteira')
+  await name.fill('Rascunho')
+  await editor().getByLabel('Destino da carteira').selectOption(id)
+  await control('Adicionar à carteira').waitFor()
+  await editor().getByLabel('Destino da carteira').selectOption('')
+  assert.equal(await name.inputValue(), 'Rascunho')
   await editor().getByLabel('Destino da carteira').selectOption(id)
   await control('Adicionar à carteira').click()
   await button('Abrir carteira Centro · Consultoria', profile).click()

@@ -17,6 +17,8 @@ from pathlib import Path
 
 # Uma leitura ordenada por fonte. Ninguém agrega os valores entre fontes ou
 # entre entidades, pois a mesma operação pode ter vários beneficiários.
+# As contagens usam operações distintas. Se a fonte repetir um NIF na mesma
+# operação, a diferença face ao motor deve aparecer no relatório.
 SOURCES = [
     ("prr_projetos_count prr_beneficiario_final_eur", """
         SELECT nif, count(*), sum(parcela) FROM (
@@ -116,14 +118,24 @@ def stamp(path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
+def connect(database):
+    return sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)
+
+
+def data_version(guard):
+    """Usa uma ligação sem cursores abertos. Em modo WAL, um cursor por esgotar
+    prende a leitura anterior e esconde as alterações entretanto gravadas."""
+    return guard.execute("PRAGMA data_version").fetchone()[0]
+
+
 def audit(binary, database, limit, batch_size):
     errors = Counter()
     start = time.monotonic()
     files = (database, binary)
     original = list(map(stamp, files))
-    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(connect(database)) as db, closing(connect(database)) as guard:
         db.execute("PRAGMA query_only=ON")
-        version = db.execute("PRAGMA data_version").fetchone()
+        version = data_version(guard)
         total, = db.execute("SELECT count(*) FROM entidades").fetchone()
         if limit:
             total = min(limit, total)
@@ -148,7 +160,7 @@ def audit(binary, database, limit, batch_size):
                 print(f"{seen}/{total} · {sum(errors.values())} diferenças "
                       f"· {time.monotonic() - start:.1f} s", flush=True)
         if (seen != total or list(map(stamp, files)) != original
-                or db.execute("PRAGMA data_version").fetchone() != version):
+                or data_version(guard) != version):
             raise RuntimeError("A consulta terminou sem uma leitura estável e completa.")
     print(json.dumps({"entidades": seen, "indicadores": sum(len(k) for k, _ in checks),
                       "divergencias": dict(sorted(errors.items()))}, ensure_ascii=False))

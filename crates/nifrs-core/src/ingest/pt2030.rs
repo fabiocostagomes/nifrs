@@ -33,7 +33,8 @@ pub fn ingest_pt2030_operacoes(conn: &mut Connection, path: &Path) -> Result<Ing
     let i_obj_esp = col_idx(&h, &["Designação do Objetivo Específico"]);
     let i_cofin = col_idx(&h, &["Percentagem do Cofinanciamento"]);
     let i_nota = col_idx(&h, &["Nota final de candidatura"]);
-    let i_dt_ini = col_idx(&h, &["Data de Inicio Efetiva", "Data de Inicio Prevista"]);
+    // Sem a coluna da data efetiva, o início fica por preencher. A previsão tem campo próprio.
+    let i_dt_ini = col_idx(&h, &["Data de Inicio Efetiva"]);
     let i_dt_ini_prev = col_idx(&h, &["Data de Inicio Prevista"]);
     let i_dt_prev = col_idx(&h, &["Data de Conclusão Prevista"]);
     let i_dt_efet = col_idx(&h, &["Data de Conclusão Efetiva"]);

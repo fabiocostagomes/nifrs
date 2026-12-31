@@ -295,6 +295,16 @@ try {
     .waitFor()
   await button('Voltar', dialog).click()
   assert.equal(await opSheet.getByLabel('NIF, nome ou papel').inputValue(), 'PT 502 286 296')
+  // A partir da ficha de outro participante, a operação passa a destacar esse NIF.
+  await opSheet.getByLabel('NIF, nome ou papel').fill('')
+  const partner = people.locator('tbody tr:not([data-origin=true])').first()
+  const partnerId = (await partner.innerText()).match(/\b\d{9}\b/)[0]
+  await partner.getByRole('button').first().click()
+  await dialog.locator('article:visible h2').waitFor()
+  await button('Fundos', dialog.locator('article:visible')).click()
+  await button('COMPETE2030-FEDER-03125600', dialog.locator('article:visible')).click()
+  await people.waitFor()
+  assert.match(await people.locator('tr[data-origin=true]').innerText(), new RegExp(partnerId))
   await button('Voltar', dialog).click()
   await button('Relações', dialog).click()
   await dialog.getByRole('button', { name: /Ver contratos com Ordem dos Contabilistas/ }).click()

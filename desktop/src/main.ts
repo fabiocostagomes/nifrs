@@ -458,12 +458,15 @@ app.whenReady().then(() => {
   // substituída ao escrever não deve competir com a atual nem com a agenda.
   function latest() {
     let active: AbortController | undefined
-    return async (request: Request) => {
+    // A preparação do pedido corre já com a vez reservada. Se fosse antes, um
+    // pedido antigo mais lento a preparar podia cancelar o mais recente.
+    return async (request: Request | (() => Promise<Request>)) => {
       active?.abort(new Error('Pesquisa substituída.'))
       const next = new AbortController()
       active = next
       try {
-        return await localRead((await db.status()).db_path, request, next.signal)
+        const ready = typeof request === 'function' ? await request() : request
+        return await localRead((await db.status()).db_path, ready, next.signal)
       } finally {
         if (active === next) active = undefined
       }
@@ -478,7 +481,7 @@ app.whenReady().then(() => {
   const funding = latest()
   handle('bookFunding', async (query) => {
     const current = db
-    const result = await funding({ funding: await selectedBook(query) })
+    const result = await funding(async () => ({ funding: await selectedBook(query) }))
     books.requireVersion(query.id, query.revision)
     if (current !== db) throw new Error('A base mudou. Volta a consultar a carteira.')
     return result

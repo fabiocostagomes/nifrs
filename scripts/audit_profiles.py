@@ -7,14 +7,13 @@ import argparse
 import http.client
 import json
 import re
-import sqlite3
 import time
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlparse
 
-from audit_batch import SOURCES, ordered_values, reconcile, stamp
+from audit_batch import SOURCES, connect, data_version, ordered_values, reconcile, stamp
 from check_interfaces import SPEC, serve
 from contract import check
 
@@ -145,13 +144,13 @@ def audit(binary, database, offset, limit, per_list):
     start = time.monotonic()
     files = (database, binary)
     original = list(map(stamp, files))
-    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(connect(database)) as db, closing(connect(database)) as guard:
         db.execute("PRAGMA query_only=ON")
-        version = db.execute("PRAGMA data_version").fetchone()
+        version = data_version(guard)
 
         def stable():
             if (list(map(stamp, files)) != original
-                    or db.execute("PRAGMA data_version").fetchone() != version):
+                    or data_version(guard) != version):
                 raise RuntimeError("A base ou o executável mudou durante a verificação.")
 
         total = db.execute("SELECT count(*) FROM entidades").fetchone()[0] - offset
