@@ -1,3 +1,4 @@
+import { readBeneficiaries, beneficiariesCsv } from './recurrence'
 import { printComparison, comparisonCsv } from './comparison'
 import { membersCsv, availableMetrics } from './cohort'
 import { isDeepStrictEqual } from 'node:util'
@@ -294,6 +295,18 @@ app.whenReady().then(() => {
   handle('catalog', (kind, text) => db.catalog(kind, text))
   handle('leaders', (source, options) => db.leaders(source, options))
   handle('doctor', () => db.doctor())
+  handle('exportBeneficiaries', async (expected, ids) => {
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length)
+      throw new Error('Seleção de beneficiários inválida.')
+    const current = db
+    const report = await readBeneficiaries(expected.codes, current.call)
+    if (db !== current || !isDeepStrictEqual(report, expected))
+      throw new Error('Os avisos mudaram. Atualiza os dados e volta a exportar.')
+    const selected = new Set(ids)
+    const rows = report.rows.filter((row) => selected.has(row.nif))
+    if (rows.length !== ids.length) throw new Error('Seleção de beneficiários inválida.')
+    return save(beneficiariesCsv(report, rows), 'nifrs-beneficiarios', 'csv')
+  })
   handle('exportComparison', async (entries, edition, format) => {
     if (
       !Array.isArray(entries) ||

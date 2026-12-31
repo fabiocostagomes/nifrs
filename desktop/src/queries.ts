@@ -125,7 +125,7 @@ export function queries(binary: string, database?: string) {
         !/^(?:[a-z0-9]+-\d{4}-\d+[a-z]?|\d+\/C\d+[a-z]?-i\d+[\da-z.-]*\/\d{4})$/i.test(term(code))
       )
         throw new Error('Código de aviso inválido.')
-      return read<Call>('aviso', '--limit', '10000', '--', code)
+      return read<Call>('aviso', '--limit', '50000', '--', code)
     },
     async search(text: string, fund: Fund = '', options: Criteria = {}) {
       const query = term(text)

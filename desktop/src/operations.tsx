@@ -15,7 +15,11 @@ const names: Record<ProjectSource, string> = {
 }
 export const entityOperations = (source: ProjectSource, nif: string, role = '') =>
   JSON.stringify({ source, nif, role })
-export const callOperations = (call: Call, nif = '', activity?: string) =>
+export const callOperations = (
+  call: Pick<Call, 'fonte' | 'codigos_origem' | 'codigo'>,
+  nif = '',
+  activity?: string,
+) =>
   JSON.stringify({
     source: call.fonte,
     calls: call.codigos_origem ?? [call.codigo],

@@ -34,6 +34,7 @@ const api: Bridge = {
   operation: (code) => ipcRenderer.invoke('operation', code),
   saveParticipations: (code, filter, expected) =>
     ipcRenderer.invoke('saveParticipations', code, filter, expected),
+  exportBeneficiaries: (data, ids) => ipcRenderer.invoke('exportBeneficiaries', data, ids),
   call: (code) => ipcRenderer.invoke('call', code),
   search: (text, fund, filters) => ipcRenderer.invoke('search', text, fund, filters),
   profile: (nif) => ipcRenderer.invoke('profile', nif),

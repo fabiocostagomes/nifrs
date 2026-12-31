@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { emptyFilters, select } from '../src/model.ts'
-import { compareBeneficiaries } from '../src/recurrence.ts'
+import { compareBeneficiaries, readBeneficiaries, beneficiariesCsv } from '../src/recurrence.ts'
 
 const published = '2026-12-15'
 const entity = (nif, nome, operacoes = 1) => ({ nif, nome, operacoes, fundo_aprovado: 0 })
@@ -108,4 +108,64 @@ test('Recusa uma contagem parcial, incoerente ou de outra edição da base', asy
       /incompleta|inconsistentes|histórico mudou/,
     )
   }
+})
+
+test('A escolha manual usa o NIF do beneficiário final e separa um zero declarado da ausência', async () => {
+  const a = {
+    ...edition(
+      '01/C06-i02/2022',
+      entity('500000001', 'Nome comum'),
+      entity('500000002', '=Folha!A1', 2),
+    ),
+    fonte: 'prr',
+    fundo_aprovado: 300,
+  }
+  const b = {
+    ...edition(
+      '03/C06-i02/2023',
+      { ...entity('500000001', 'Nome comum'), fundo_aprovado: 314.167 },
+      entity('500000003', 'Nome comum'),
+    ),
+    fonte: 'prr',
+  }
+  const result = await readBeneficiaries([a.codigo, b.codigo], async (code) =>
+    code === a.codigo ? a : b,
+  )
+  assert.deepEqual(result.codes, [a.codigo, b.codigo])
+  assert.equal(result.source, 'prr')
+  assert.deepEqual(result.zeroes, [a.codigo])
+  assert.equal(result.recurring, 1)
+  assert.deepEqual(result.rows[0].amounts, [0, 314.167])
+  assert.deepEqual(result.rows.find((r) => r.group === 'first').amounts, [0, null])
+  const lines = beneficiariesCsv(
+    result,
+    result.rows.filter((r) => r.group !== 'last'),
+  )
+    .trim()
+    .split('\r\n')
+  assert.equal(lines.length, 3)
+  assert.match(lines[0], /contratado como beneficiário final/)
+  assert.match(lines[1], /;2;1;0;1;314,167$/)
+  assert.match(lines[2], /"'=Folha!A1"/)
+  assert.match(lines[2], /;1;2;0;0;$/)
+})
+
+test('Um par manual não mistura fundos, edições da base, códigos repetidos ou listas incompletas', async () => {
+  await assert.rejects(
+    readBeneficiaries([earlier.codigo, earlier.codigo], assert.fail),
+    /distintos/,
+  )
+  for (const [changes, message] of [
+    [{ fonte: 'prr' }, /mesmo fundo/],
+    [{ edicao: '2026-03-22' }, /edição da base/],
+    [{ codigos_origem: [earlier.codigo.toUpperCase()] }, /código de origem/],
+    [{ total_entidades: 10001 }, /incompleta/],
+    [{ codigo: earlier.codigo }, /Confirma o código/],
+  ])
+    await assert.rejects(
+      readBeneficiaries([earlier.codigo, later.codigo], async (c) =>
+        c === earlier.codigo ? earlier : { ...later, ...changes },
+      ),
+      message,
+    )
 })

@@ -13,6 +13,7 @@ import type { Recurrence } from './recurrence'
 export type Destination =
   | { type: 'call' | 'profile' | 'forecast'; id: string }
   | { type: 'operation'; id: string; nif?: string }
+  | { type: 'pair'; id: string; codes: [string, string] }
   | { type: 'recurring'; id: string; title: string; report: Recurrence }
 export type Navigate = (to: Destination) => void
 export type Remote<T> = { value?: T; error?: string }

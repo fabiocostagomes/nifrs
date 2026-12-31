@@ -201,6 +201,15 @@ Na previsão `8614` do plano de 14 de setembro de 2026, por exemplo, a base de a
 - Abre uma entidade pelo nome ou consulta uma edição pelo código no cabeçalho. **Voltar** recupera a lista e a pesquisa.
 - Só entram edições com a mesma designação normalizada e os mesmos programas. A comparação usa as listas completas, mesmo quando a fonte indica zero euros por entidade. Uma operação sem entidade identificada não permite cruzar NIFs. Se as listas estiverem incompletas, a aplicação avisa e omite a contagem.
 
+### Comparar dois avisos com aprovações
+
+Em **Aprovações**, escolhe **Comparar avisos** e seleciona o primeiro código. A aplicação limpa a pesquisa e o ano, mantendo o fundo. Procura o segundo aviso. Em alternativa, abre um retrato, expande **Avisos relacionados** e seleciona **Comparar** junto do código que te interessa. No Portugal 2030, os relacionados têm o mesmo programa e designação semelhante. No PRR têm o mesmo investimento. Esta escolha permite confrontar os beneficiários de dois avisos. As regras, os públicos e os territórios podem diferir. A seleção manual não altera o histórico automático de **Avisos previstos**.
+
+- Compara `MPr-2024-5` com `MPr-2025-14`. Na edição de dezembro há 22 NIFs distintos, 9 presentes em ambos os avisos. Alterna entre **Operações** e **Montantes**. A mediana do cabeçalho refere-se às operações inteiras. A tabela usa o fundo atribuído a cada entidade, ou o contratado como beneficiário final no PRR. Quando a fonte publica zeros por entidade, o nifrs assinala a situação e mantém os valores da fonte. Um traço indica que o NIF não consta do aviso.
+- Seleciona o nome para abrir a ficha ou um número na coluna do aviso para consultar as operações desse NIF. As parcelas do PRR contribuem para o montante. O mesmo projeto do NIF conta uma vez. Uma operação conjunta pode constar de vários NIFs.
+- No PRR, experimenta `01/C06-i02/2022` e `03/C06-i02/2023`. Há 1795 NIFs nos dois avisos e 17 430 no conjunto da edição de dezembro. As listas têm páginas de 50 entidades. O retrato lê até 50 000 beneficiários por aviso. Se a lista estiver incompleta, a aplicação recusa o cruzamento.
+- A pesquisa por NIF ou nome opera dentro do grupo escolhido. **CSV** guarda todas as páginas desse filtro, com uma linha por NIF e duas colunas por aviso. A ausência tem zero operações e montante em branco. Um zero publicado com participação fica numérico. O ícone de pasta permite **Guardar em carteira** uma seleção de até 500 entidades. Os mesmos controlos estão disponíveis nos beneficiários recorrentes de uma previsão.
+
 ## Cores da aplicação
 
 O nifrs usa a mesma letra monoespaçada, JetBrains Mono, na barra lateral, nas pesquisas, nas tabelas e nas fichas. A fonte vem incluída na aplicação e funciona sem Internet. Mudar as cores mantém a tipografia e a disposição dos elementos.
@@ -274,7 +283,7 @@ Na mesma prova, uma carteira de três entidades permite conferir as participaç�
 
 A sexta prova percorre as operações por fonte, aviso e entidade. Confere a paginação, a diferença entre valores da operação e de cada participante, um projeto do PRR com 13 parcelas e o cancelamento de uma exportação em curso.
 
-As provas seguintes cobrem a pesquisa rápida, o histórico de alterações numa base de ensaio, os filtros de grupo e a comparação. A última verifica a referência fixa, valores em falta, subtotais, ligação às fichas, relatório, CSV e recusa de exportar uma seleção desatualizada. As amostras de valores e de contagens usam a edição de dezembro de 2026.
+As provas seguintes cobrem a pesquisa rápida, o histórico de alterações numa base de ensaio, os filtros de grupo e as comparações. A comparação por NIF verifica a referência fixa, valores em falta, subtotais, ligação às fichas, relatório, CSV e recusa de exportar uma seleção desatualizada. A última prova cria uma carteira de ensaio a partir de dois avisos, abre as operações individuais e confirma a paginação e os CSV do PRR. As amostras de valores e de contagens usam a edição de dezembro de 2026.
 
 Em Linux, o executável por omissão é `./abrir`. Nos outros sistemas, passa o caminho do executável do pacote depois de `--`. As provas correm em série. Para repetir apenas uma, usa por exemplo `NIFRS_DB=/caminho/com-plano.sqlite node tests/crossings.mjs ./abrir`.
 

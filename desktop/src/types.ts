@@ -1,3 +1,4 @@
+import type { Recurrence } from './recurrence'
 import type { GroupQuery, MemberFilter } from './cohort'
 import type { ChangeFilter, ChangeSummary } from './change-history'
 import type { CompletionFilter, CompletionState } from './completion'
@@ -676,6 +677,7 @@ export type Bridge = Omit<
   ): Promise<number | null>
   saveBook(edit: BookEdit): Promise<Book>
   removeBook(id: string, revision: string): Promise<boolean>
+  exportBeneficiaries(expected: Recurrence, ids: string[]): Promise<boolean>
   exportComparison(
     entries: Compared[],
     edition: string | null,
