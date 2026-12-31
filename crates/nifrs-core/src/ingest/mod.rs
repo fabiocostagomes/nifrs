@@ -175,7 +175,7 @@ pub fn build_if_changed(
 // não fazem parte do conteúdo. A proveniência e as licenças fazem.
 fn inputs_sha256(planned: &[PlannedFile]) -> Result<String> {
     let mut hash = Sha256::new();
-    hash.update(b"nifrs-inputs-v4");
+    hash.update(b"nifrs-inputs-v5");
     hash.update(crate::schema::SCHEMA_VERSION.to_be_bytes());
     for file in planned {
         let m = &file.meta;

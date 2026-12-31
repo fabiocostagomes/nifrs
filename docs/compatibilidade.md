@@ -95,6 +95,12 @@ O esquema SQLite e as respostas anteriores mantêm-se. A rota `/api/v1/entities/
 
 Na v0.16.1, a categoria usada sem `cpv` passa a ser a de maior valor com pelo menos três contratos. Indica `cpv` para obter sempre a mesma categoria. Cada elemento de `categorias` inclui `valor_total` e a lista está ordenada por valor, com as categorias de menos de três contratos no fim.
 
+## Atos do Portal BASE
+
+O leitor aceita as bases v11 anteriores. As novas construções preservam um preço base numérico igual a zero. Uma célula vazia, um valor negativo ou «Inexistente» continuam sem montante. O zero descreve a publicação, sem indicar que o fornecimento é gratuito. As bases anteriores podem ter um preço nulo nesses casos. A próxima construção com as mesmas entradas volta a importar os ficheiros.
+
+A tabela opcional `base_anuncios_anteriores` conserva a referência de `anuncioAnterior` quando só há uma, com identificador numérico e número no formato série/ano. A referência pode pertencer a um ano ausente. A vista `base_anuncios_relacoes` só liga dois atos quando o ID e o número do anterior coincidem, o comprador é o mesmo e as datas de publicação são válidas e estritamente crescentes. Se um anúncio aparecer várias vezes, a última ocorrência aceite também substitui a referência anterior. Um número igual, por si só, não identifica um procedimento.
+
 ## Reconciliação por entidade
 
 Numa base completa do esquema v11 ou posterior, compara os resultados de `batch` com consultas independentes por fonte. O teste lê os NIFs da tabela de entidades, por ordem, e verifica a identificação, os contadores, os valores e os dois indicadores lógicos. A tolerância de valores em euros é inferior a meio cêntimo. Os totais do BASE usam o histórico da fonte. As modificações usam o último preço disponível de cada contrato. A contagem de projetos do PRR agrupa as parcelas por beneficiário final e código.
