@@ -19,14 +19,15 @@ from contract import check
 
 
 # A ficha tem detalhe que não existe no resumo de batch. O histórico da
-# entidade e a soma dos anos cobertos pelo recorte dos contratos são distintos.
+# entidade e a soma dos contratos importados são distintos. O ano 0 do resumo
+# reúne todos os contratos, incluindo os que a fonte publica sem ano válido.
 EXTRA = [
     ("fornecedor_count fornecedor_eur", """
-        SELECT nif,sum(num_contratos),sum(valor_total) FROM base_nif_papel_ano_resumo
-        WHERE ano>0 AND papel='adjudicatario' GROUP BY nif ORDER BY nif"""),
+        SELECT nif,num_contratos,valor_total FROM base_nif_papel_ano_resumo
+        WHERE ano=0 AND papel='adjudicatario' ORDER BY nif"""),
     ("comprador_count comprador_eur", """
-        SELECT nif,sum(num_contratos),sum(valor_total) FROM base_nif_papel_ano_resumo
-        WHERE ano>0 AND papel='adjudicante' GROUP BY nif ORDER BY nif"""),
+        SELECT nif,num_contratos,valor_total FROM base_nif_papel_ano_resumo
+        WHERE ano=0 AND papel='adjudicante' ORDER BY nif"""),
     ("prr_pago_eur", """
         SELECT nif,sum(valor_pago) FROM prr_entidades
         WHERE papel_entidade='Beneficiário Final' GROUP BY nif ORDER BY nif"""),

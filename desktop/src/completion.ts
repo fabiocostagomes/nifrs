@@ -25,10 +25,13 @@ export function completionRange(f: CompletionFilter) {
   return { from, to }
 }
 
+// 9999-12-31 é o marcador habitual de «sem data» e não tem dia seguinte no calendário.
+const usable = (value: string) => !!civilDate(value) && value < '9999-12-31'
+
 // A data de publicação limita aquilo que a edição pode confirmar. Uma
 // previsão ultrapassada não basta para concluir que existe atraso.
 export function review(d: CompletionDates) {
-  if ([d.origin, d.planned, d.closed].some((v) => v != null && !civilDate(v)))
+  if ([d.origin, d.planned, d.closed].some((v) => v != null && !usable(v)))
     return 'Há uma data inválida na fonte.'
   if (d.closed && d.edition && d.closed > d.edition)
     return 'A conclusão efetiva é posterior à edição da fonte.'

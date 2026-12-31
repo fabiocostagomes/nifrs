@@ -124,7 +124,7 @@ export function projectCalendar(
     begin,
     projects,
     (p) => {
-      if (!p.planned || p.planned === '9999-12-31' || phase(p) !== 'forecast')
+      if (!p.planned || phase(p) !== 'forecast')
         throw new Error('A seleção inclui uma operação sem previsão válida. Volta a consultar.')
       const identity = projectId(p)
       const label = fundingNames[p.source]

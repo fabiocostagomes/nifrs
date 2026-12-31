@@ -105,6 +105,9 @@ export function changesCsv(q: ChangeFilter, summary: ChangeSummary) {
     summary.groups.reduce((n, g) => n + g.count, 0) !== summary.total
   )
     throw new Error('O resumo das alterações ficou incompleto.')
+  // Em cêntimos inteiros: a divisão em vírgula flutuante pode alterar o filtro indicado.
+  const cents = q.minimum % 100
+  const minimum = (q.minimum - cents) / 100 + ',' + String(cents).padStart(2, '0')
   const rows = [
     ['NIF', 'Entidade', 'Fonte', 'Tipo', 'Alterações', 'Período (dias)', 'Referência mínima (EUR)'],
   ]
@@ -125,7 +128,7 @@ export function changesCsv(q: ChangeFilter, summary: ChangeSummary) {
       changeKinds[g.kind] ?? g.kind,
       String(g.count),
       String(q.days),
-      (q.minimum / 100).toFixed(2).replace('.', ','),
+      minimum,
     ])
   }
   return '\uFEFF' + rows.map((row) => row.map(csvCell).join(';')).join('\r\n') + '\r\n'

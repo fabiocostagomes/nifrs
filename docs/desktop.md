@@ -86,7 +86,7 @@ Em **Operações**, escolhe uma fonte e usa **Conclusões**. Podes indicar um NI
 | --- | --- |
 | **Só data prevista** | A previsão tem uma data válida e a fonte não indica a conclusão efetiva. Uma previsão passada continua visível se não limitares o intervalo. |
 | **Com data efetiva** | A fonte indica uma data de conclusão. A previsão original continua disponível na ficha. |
-| **Datas a confirmar** | Há uma data inválida, a conclusão antecede o início registado ou a data efetiva é posterior à edição das operações. Abre o projeto para ler o motivo. |
+| **Datas a confirmar** | Há uma data inválida ou o marcador `9999-12-31`, a conclusão antecede o início registado ou a data efetiva é posterior à edição das operações. Abre o projeto para ler o motivo. |
 | **Sem data de conclusão** | Não há data prevista nem efetiva no registo. Também abrange edições antigas sem essas colunas. |
 
 Os limites são inclusivos. **Próximos 90 dias** começa hoje e inclui os 89 dias seguintes. **Limpar datas** mantém o critério. Os projetos com data válida aparecem por ordem cronológica. Em **Por entidade**, a carteira apresenta os membros com projetos na seleção e agrega as suas próprias participações. Os valores pertencem aos projetos selecionados e não representam pagamentos previstos nesse período.

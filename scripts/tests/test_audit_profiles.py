@@ -72,6 +72,19 @@ class TestProfileAudit(unittest.TestCase):
         sql = next(sql for fields, sql in audit.EXTRA if "pt2020_executado_eur" in fields)
         self.assertEqual(db.execute(sql).fetchall(), [("X", 35, 2, 1), ("Y", 0, 0, 0)])
 
+    def test_contracts_without_valid_year_count_for_both_roles(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE base_nif_papel_ano_resumo(papel, ano, nif, num_contratos, valor_total);
+            INSERT INTO base_nif_papel_ano_resumo VALUES
+              ('adjudicatario',2026,'X',1,100),('adjudicatario',0,'X',2,150),
+              ('adjudicante',2026,'X',1,10),('adjudicante',0,'X',3,30);
+        """)
+        for key, expected in (("fornecedor_eur", ("X", 2, 150)), ("comprador_eur", ("X", 3, 30))):
+            sql = next(sql for fields, sql in audit.EXTRA if key in fields)
+            self.assertEqual(db.execute(sql).fetchall(), [expected])
+
     def test_invalid_input_and_faults_are_aggregated_without_response_content(self):
         conn = Mock()
         errors = Counter()

@@ -2,7 +2,7 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 
-async function main(base, ids) {
+async function main(base, known, ids) {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -29,6 +29,8 @@ async function main(base, ids) {
     assert.equal(new URL(api.url()).searchParams.get("cobertura"), "true");
     const entities = await api.json();
     assert.deepEqual(entities.map(e => e.nif), ids);
+    // As primeiras amostras foram lidas da base. Só as fixas podem faltar numa edição.
+    assert.ok(entities.slice(0, known).every(e => e.found), "Amostra da base ausente da comparação");
     const grid = page.locator("#cmp-table");
     await grid.locator("table").waitFor();
     const rows = grid.locator("tbody tr");
@@ -68,4 +70,4 @@ async function main(base, ids) {
   } finally { await browser.close(); }
 }
 
-main(process.argv[2], process.argv.slice(3)).catch(e => { console.error(e); process.exitCode = 1; });
+main(process.argv[2], Number(process.argv[3]), process.argv.slice(4)).catch(e => { console.error(e); process.exitCode = 1; });

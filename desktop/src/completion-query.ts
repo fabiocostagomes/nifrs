@@ -28,7 +28,7 @@ export function completionQuery(
   // Aplicar os mesmos critérios de phase antes de ordenar e paginar.
   // Evitar invocar o motor JS para cada linha da tabela de projetos.
   const invalid = (field: string) =>
-    `(${field}<'0001-01-01' OR date(${field},'+0 days') IS NOT ${field})`
+    `(${field}<'0001-01-01' OR ${field}>='9999-12-31' OR date(${field},'+0 days') IS NOT ${field})`
   if (filter.state === 'forecast') where.push(closed + ' IS NULL')
   if (filter.state === 'missing') where.push(closed + ' IS NULL', planned + ' IS NULL')
   const day = filter.state === 'registered' ? closed : planned

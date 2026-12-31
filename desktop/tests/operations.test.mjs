@@ -224,7 +224,8 @@ test('Conclusões distinguem a última data da fonte, a previsão, os dados em f
    INSERT INTO pt2030_operacoes(codigo_operacao,data_inicio,data_conclusao_prevista,data_conclusao_efetiva) VALUES
      ('OP-5',NULL,NULL,NULL),('OP-6','2025-03-01','2025-02-28',NULL),
      ('OP-7','2024-03-01','2025-01-02','2024-02-29'),('OP-8',NULL,'2026-02-29',NULL),
-     ('OP-9',NULL,NULL,'2024-02-29'),('OP-10','2024-05-01',NULL,'2026-02-31');`,
+     ('OP-9',NULL,NULL,'2024-02-29'),('OP-10','2024-05-01',NULL,'2026-02-31'),
+     ('OP-11','2024-05-01','9999-12-31',NULL);`,
   )
   const period = (state, from = '', to = '') => ({ completion: { state, from, to } })
   const ids = (f) => query(f).rows.map((r) => r.code)
@@ -233,7 +234,7 @@ test('Conclusões distinguem a última data da fonte, a previsão, os dados em f
   assert.deepEqual(ids(period('forecast', '2026-12-31', '2026-12-31')), ['OP-3'])
   assert.deepEqual(ids(period('registered')), ['OP-9', 'OP-1'])
   assert.deepEqual(ids(period('missing')), ['OP-5'])
-  assert.deepEqual(ids(period('review')).sort(), ['OP-10', 'OP-4', 'OP-6', 'OP-7', 'OP-8'])
+  assert.deepEqual(ids(period('review')).sort(), ['OP-10', 'OP-11', 'OP-4', 'OP-6', 'OP-7', 'OP-8'])
   const visible = query({ ...period('registered'), nif: a })
   assert.equal(visible.total, 100)
   assert.equal(visible.rows[0].edition, '2026-03-31')
@@ -241,7 +242,7 @@ test('Conclusões distinguem a última data da fonte, a previsão, os dados em f
   assert.throws(() => query(period('forecast', '2026-02-29')), /Data inválida/)
   assert.throws(() => query(period('missing', '2026-03-31')), /intervalo/)
   assert.throws(() => query(period('registered', '2026-12-31', '2026-01-01')), /anterior/)
-  assert.equal(await atomicExport(output, async (fd) => query(period('review'), fd.fd)), 5)
+  assert.equal(await atomicExport(output, async (fd) => query(period('review'), fd.fd)), 6)
   const csv = readFileSync(output, 'utf8')
   assert.ok(csv.includes('A conclusão efetiva é posterior à edição da fonte.'))
   assert.ok(csv.includes('A previsão de conclusão antecede o início registado.'))

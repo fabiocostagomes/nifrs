@@ -357,8 +357,10 @@ def check_comparison_web(base, db):
             """).fetchone()
             if row:
                 samples.append(row[0])
+    known = len(set(samples))
     ids = list(dict.fromkeys([*samples, "506811913", "508085888"]))
-    subprocess.run(["node", Path(__file__).with_name("check_comparison_web.cjs"), base, *ids],
+    subprocess.run(["node", Path(__file__).with_name("check_comparison_web.cjs"), base,
+                    str(known), *ids],
                    check=True, timeout=100)
 
 

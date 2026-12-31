@@ -77,6 +77,8 @@ test('o resumo exporta todos os grupos filtrados sem campos de detalhe nem fórm
   assert.ok(csv.includes('"\'  =Nome;""Empresa"""'))
   assert.ok(csv.includes('"201";"30";"1,21"'))
   assert.equal(csv.includes('privado'), false)
+  for (const text of ['90071992547409,90', '0,05', '245,00'])
+    assert.ok(changesCsv({ ...q, minimum: asCents(text) }, summary).includes(`"30";"${text}"`))
   assert.throws(() => changesCsv(q, { ...summary, total: 202 }))
   assert.throws(() => changesCsv({ ...q, source: 'prr' }, summary))
 })
