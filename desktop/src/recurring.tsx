@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight, ChevronLeft, ArrowUpRight, UsersRound, FileSpreadsheet } from 'lucide-react'
-import { count, date, matches, money } from './model'
+import { callYear, count, date, matches, money } from './model'
 import { compareBeneficiaries, readBeneficiaries, type Recurrence } from './recurrence'
 import { StoreMembers } from './book-editor'
 import { callOperations } from './operations'
@@ -137,7 +137,7 @@ export function Recurring({
   const prr = source === 'prr'
   const [filter, select] = useState(recurring ? 'recurring' : 'all')
   const [query, search] = useState('')
-  const years = codes.map((c) => (prr ? c.split('/').at(-1) : c.split('-')[1]))
+  const years = codes.map(callYear)
   const labels = years[0] === years[1] ? codes : years
   const groups =
     codes.length === 2

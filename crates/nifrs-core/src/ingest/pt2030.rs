@@ -251,7 +251,13 @@ pub(super) fn plano(conn: &Connection, path: &Path) -> Result<IngestStats> {
         };
         let required = |i| text(i).ok_or_else(|| invalid(i));
         let date = |i| -> Result<Option<String>> {
-            if text(i).is_none() {
+            // Uma célula com um número de série inválido também dá texto vazio.
+            let blank = match row.get(i) {
+                None | Some(calamine::Data::Empty) => true,
+                Some(calamine::Data::String(_)) => text(i).is_none(),
+                Some(_) => false,
+            };
+            if blank {
                 return Ok(None);
             }
             cell_to_opt_date(row, Some(i))

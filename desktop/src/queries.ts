@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { filters, sources } from './types.ts'
 import { listInput, portfolioFromBatch } from './portfolio.ts'
+import { plainCode } from './model.ts'
 import type {
   Call,
   Catalog,
@@ -120,10 +121,9 @@ export function queries(binary: string, database?: string) {
     operation(code: string) {
       return read<Operation>('operacao', '--', term(code))
     },
-    async call(code: string) {
-      if (
-        !/^(?:[a-z0-9]+-\d{4}-\d+[a-z]?|\d+\/C\d+[a-z]?-i\d+[\da-z.-]*\/\d{4})$/i.test(term(code))
-      )
+    async call(raw: string) {
+      const code = plainCode(term(raw))
+      if (!/^(?:[a-z0-9]+-\d{4}-\d+[a-z]?|\d+\/C\d+[a-z]?-i\d+[\da-z.-]*\/\d{4})$/i.test(code))
         throw new Error('Código de aviso inválido.')
       return read<Call>('aviso', '--limit', '50000', '--', code)
     },

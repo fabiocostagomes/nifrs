@@ -94,6 +94,9 @@ td .saved-marks {
   flex-direction: column;
 }
 .notice-editor .editor-body {
+  min-width: 0;
+  margin: 0;
+  border: 0;
   overflow: auto;
   padding: 20px 24px;
 }

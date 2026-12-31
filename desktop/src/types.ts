@@ -557,6 +557,9 @@ export type Profile = Funds & {
     benchmark_setor?: Benchmark
   }
 }
+export type IndicatorRow = Record<string, string | number | null>
+// A DGAL traz um só registo por município e a APA uma lista de identificadores.
+export type IndicatorValues = IndicatorRow[] | IndicatorRow | { registos: string[] }
 export type Indicators = {
   anos: { ano: number; papel: string; contratos: number; valor_total: number }[]
   prazos_assinatura: { procedimento: string; anuncios: number; mediana_dias: number }[]
@@ -564,7 +567,7 @@ export type Indicators = {
     fonte: string
     edicao: string
     atribuicao?: string
-    valores: Record<string, string | number | null>[]
+    valores: IndicatorValues
   }[]
 }
 type Concentration = {

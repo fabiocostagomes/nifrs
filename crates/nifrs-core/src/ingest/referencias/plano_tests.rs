@@ -86,7 +86,10 @@ fn workbook(path: &Path, end: &str, second_id: &str) {
         sheet.push_str(&format!("<row r=\"{n}\">"));
         for (j, v) in fields.iter().enumerate() {
             let col = char::from(b'A' + j as u8);
-            sheet.push_str(&if v.parse::<u32>().is_ok() {
+            // «@» marca um número de série com formato de data.
+            sheet.push_str(&if let Some(serial) = v.strip_prefix('@') {
+                format!(r#"<c r="{col}{n}" s="1"><v>{serial}</v></c>"#)
+            } else if v.parse::<u32>().is_ok() {
                 format!(r#"<c r="{col}{n}"><v>{v}</v></c>"#)
             } else {
                 format!(r#"<c r="{col}{n}" t="inlineStr"><is><t>{v}</t></is></c>"#)
@@ -107,7 +110,11 @@ fn workbook(path: &Path, end: &str, second_id: &str) {
         ),
         (
             "xl/_rels/workbook.xml.rels",
-            r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#,
+        ),
+        (
+            "xl/styles.xml",
+            r#"<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>"#,
         ),
         ("xl/worksheets/sheet1.xml", &sheet),
     ] {
@@ -160,7 +167,11 @@ fn plano_offline_valida_cache_datas_ids_e_proveniencia() {
     let file = PLAN.plan(&opts).unwrap().unwrap();
     assert_eq!(file.meta.last_modified, None);
     assert_ne!(file.sha256, hash);
+    workbook(&path, "@46511", "18");
+    assert!(PLAN.plan(&opts).unwrap().is_some());
     for (date, id) in [
+        ("@0", "18"),
+        ("@100000", "18"),
         ("31/02/2027", "18"),
         ("2027-dataà", "18"),
         ("2026-11-28", "18"),
@@ -172,4 +183,15 @@ fn plano_offline_valida_cache_datas_ids_e_proveniencia() {
     fs::write(path, "<html>erro</html>").unwrap();
     assert!(PLAN.plan(&opts).unwrap().is_none());
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn proveniencia_conserva_a_data_mais_recente_e_le_o_formato_anterior() {
+    let old: Proveniencia = serde_json::from_str(r#"["u","h","2026-09-14"]"#).unwrap();
+    assert_eq!((old.2.as_deref(), old.3), (Some("2026-09-14"), None));
+    let undated: Proveniencia = serde_json::from_str(r#"["u","h",null,"2026-09-14"]"#).unwrap();
+    assert_eq!(undated.2, None);
+    let latest = undated.3.max(undated.2);
+    // Uma edição de maio continua a ser anterior depois de uma edição sem data.
+    assert!(Some("2026-05-12".to_owned()) < latest);
 }

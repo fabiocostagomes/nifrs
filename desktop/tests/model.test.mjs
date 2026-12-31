@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   budgetTotal,
+  callYear,
   emptyFilters,
+  indicatorRows,
   millions,
   ordered,
   select,
@@ -10,6 +12,7 @@ import {
   sharedNames,
 } from '../src/model.ts'
 import { queries } from '../src/queries.ts'
+import { matcher, publicText } from '../src/public-text.ts'
 
 const base = {
   id: '1',
@@ -102,4 +105,31 @@ test('A ponte de leitura rejeita opções de linha de comandos e fontes desconhe
   await assert.rejects(api.profile('500971315 --vies'), /inválido/)
   await assert.rejects(api.search('a', '--db'), /inválida/)
   await assert.rejects(api.search('a'.repeat(201), 'pt2030'), /inválida/)
+})
+test('Códigos com travessões mantêm o ano e chegam ao motor com hífenes', async () => {
+  for (const c of ['PACS-2025-04', 'PACS–2025–04', 'pacs‑2025‑04', '02/C21-i11.01–RAM/2025'])
+    assert.equal(callYear(c), '2025')
+  assert.equal(callYear('PACS'), '')
+  // O erro tem de vir da falta do executável e não da validação do código.
+  const api = queries('/not-a-binary')
+  for (const c of ['PACS–2025–04', '02/C21-i11.01–RAM/2024'])
+    await assert.rejects(api.call(c), (e) => !/inválido/.test(e.message))
+})
+test('Um número antes do NIF pessoal não impede a sua ocultação', () => {
+  assert.equal(publicText('Exemplo 123 456 789'), 'Exemplo [NIF-RGPD]')
+  assert.equal(publicText('Exemplo 100 123 456 789.'), 'Exemplo 100 [NIF-RGPD].')
+  assert.equal(publicText('1 2 123456789 e 215 123 140'), '1 2 [NIF-RGPD] e [NIF-RGPD]')
+  for (const s of ['Ref 2151231401 e 215123141', '509 257 585', '', '12 34'])
+    assert.equal(publicText(s), s)
+  assert.equal(matcher('123 456')('Exemplo 100 123 456 789'), false)
+})
+test('Os indicadores locais aceitam uma lista, um só registo ou identificadores', () => {
+  const rows = [{ ano: '2025', atos: 3 }]
+  assert.deepEqual(indicatorRows(rows), rows)
+  const municipality = { data: '2025-12-31', prazo_medio_dias: null }
+  assert.deepEqual(indicatorRows(municipality), [municipality])
+  assert.deepEqual(indicatorRows({ registos: ['PT12345', 'PT99999'] }), [
+    { registo: 'PT12345' },
+    { registo: 'PT99999' },
+  ])
 })

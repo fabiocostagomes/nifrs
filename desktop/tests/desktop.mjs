@@ -19,6 +19,17 @@ const faults = []
 let app
 try {
   await copyFile(process.env.NIFRS_DB, database, constants.COPYFILE_FICLONE)
+  // A DGAL e a APA são importadas à parte e têm formatos próprios.
+  const extra = new DatabaseSync(database + '.indicators.sqlite')
+  extra.exec(`
+    CREATE TABLE editions(source TEXT PRIMARY KEY, edition TEXT, url TEXT);
+    CREATE TABLE indicators(source TEXT, nif TEXT, payload TEXT, PRIMARY KEY(source, nif));
+    INSERT INTO editions VALUES ('apa','ensaio',''),('dgal','ensaio','');
+    INSERT INTO indicators VALUES
+      ('apa','508085888','{"registos":["PT00001"]}'),
+      ('dgal','508085888','{"data":"2025-12-31","prazo_medio_dias":17}');
+  `)
+  extra.close()
   // Simular trocas de paleta apenas na pasta pessoal temporária do teste.
   if (linux) {
     await mkdir(join(current, 'theme'), { recursive: true })
@@ -381,6 +392,11 @@ try {
     await button(tab, dialog).click()
     await dialog.locator('article:visible').getByText(check).first().waitFor()
     await shot('profile-' + tab)
+    if (tab === 'Indicadores') {
+      const page = dialog.locator('article:visible')
+      await page.getByText('PT00001', { exact: true }).waitFor()
+      await page.getByText('Prazo médio de pagamento (dias)', { exact: true }).waitFor()
+    }
     if (tab === 'Contratos') {
       await button('Análise', dialog).click()
       await dialog.getByText('Histórico do Portal BASE', { exact: true }).waitFor()

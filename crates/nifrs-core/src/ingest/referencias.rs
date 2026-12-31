@@ -22,6 +22,16 @@ pub(super) enum Referencia {
     PlanoAvisos,
 }
 
+// Endereço, SHA-256, data da edição e data mais recente já vista. Os
+// ficheiros anteriores não têm o último campo.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Proveniencia(
+    String,
+    String,
+    Option<String>,
+    #[serde(default)] Option<String>,
+);
+
 impl Referencia {
     fn page(self) -> &'static str {
         match self {
@@ -145,13 +155,16 @@ impl Referencia {
         // A proveniência só vale para o ficheiro cujo conteúdo foi validado.
         let cached = fs::read(&sidecar)
             .ok()
-            .and_then(|b| serde_json::from_slice::<(String, String, Option<String>)>(&b).ok());
-        if let Some((url, hash, date)) = cached
+            .and_then(|b| serde_json::from_slice::<Proveniencia>(&b).ok());
+        // Uma edição sem data no nome não apaga a data mais recente já vista.
+        let mut latest = None;
+        if let Some(Proveniencia(url, hash, date, seen)) = cached
             && path.is_file()
             && sha256_file(&path)? == hash
         {
             meta.last_modified = date.or_else(|| self.edition_date(&Url::parse(&url).ok()?));
             meta.resource_url = url;
+            latest = seen.max(meta.last_modified.clone());
         }
         let refresh = |meta: &mut ResolvedResource| -> Result<()> {
             let client = Client::builder()
@@ -162,7 +175,7 @@ impl Referencia {
             let url = self.discover(&html)?;
             let date = self.edition_date(&url);
             let is_plan = matches!(self, Self::PlanoAvisos);
-            if is_plan && date.is_some() && date < meta.last_modified {
+            if is_plan && date.is_some() && date < latest {
                 return Err(NifrsError::Other(
                     "O plano encontrado é anterior ao da cache".into(),
                 ));
@@ -175,7 +188,7 @@ impl Referencia {
                 download_to_unique_temp(&client, url.as_str(), &opts.cache_dir, key, None)?;
             let next = self.ingest(&mut validation_db()?, pending.path())?;
             // O plano é uma janela móvel. Uma nova edição pode ter menos avisos.
-            let renewed_plan = is_plan && meta.last_modified.is_some() && date > meta.last_modified;
+            let renewed_plan = is_plan && latest.is_some() && date > latest;
             if !renewed_plan
                 && path.is_file()
                 && let Ok(old) = self.ingest(&mut validation_db()?, &path)
@@ -191,7 +204,12 @@ impl Referencia {
             meta.last_modified = date;
             fs::write(
                 &sidecar,
-                serde_json::to_vec(&(&meta.resource_url, hash, &meta.last_modified))?,
+                serde_json::to_vec(&Proveniencia(
+                    meta.resource_url.clone(),
+                    hash,
+                    meta.last_modified.clone(),
+                    latest.clone().max(meta.last_modified.clone()),
+                ))?,
             )?;
             Ok(())
         };

@@ -13,6 +13,9 @@ import {
 } from './saved'
 import { message, Notice, useQuery } from './shared'
 
+// O instante só acompanha a linha enquanto a hora não for editada. O texto
+// sozinho é ambíguo na hora repetida do fim do verão.
+type Row = { text: string; at?: number }
 type Props = {
   item: SavedNotice
   field: 'note' | 'reminders'
@@ -34,9 +37,9 @@ export function NoticeEditor({ item, close, save, field }: Props) {
   const [draft, updateNote] = useState<string>()
   const note = draft ?? original ?? ''
   const [confirm, ask] = useState(false)
-  const [initialTimes] = useState(() => {
-    if (field === 'reminders' && !item.reminders.length) return [morning(new Date(), 1)]
-    return item.reminders.map((t) => localMinute(new Date(t)))
+  const [initialTimes] = useState((): Row[] => {
+    if (field === 'reminders' && !item.reminders.length) return [{ text: morning(new Date(), 1) }]
+    return item.reminders.map((at) => ({ text: localMinute(new Date(at)), at }))
   })
   const [times, setTimes] = useState(initialTimes)
   const [error, setError] = useState('')
@@ -45,7 +48,7 @@ export function NoticeEditor({ item, close, save, field }: Props) {
   const dirty =
     note !== (original ?? '') ||
     initialTimes.length !== times.length ||
-    initialTimes.some((t, i) => t !== times[i])
+    initialTimes.some((t, i) => t.text !== times[i].text || t.at !== times[i].at)
   function dismiss() {
     if (pending) return
     if (dirty && original !== undefined) ask(true)
@@ -79,8 +82,8 @@ export function NoticeEditor({ item, close, save, field }: Props) {
   }
   function add() {
     let offset = 1
-    while (times.includes(morning(now, offset))) offset++
-    setTimes([...times, morning(now, offset)])
+    while (times.some((t) => t.text === morning(now, offset))) offset++
+    setTimes([...times, { text: morning(now, offset) }])
     requestAnimationFrame(() => form.current?.querySelectorAll('input')[times.length]?.focus())
   }
   async function submit() {
@@ -88,12 +91,8 @@ export function NoticeEditor({ item, close, save, field }: Props) {
     setError('')
     setPending(true)
     try {
-      // Preservar o instante original mesmo quando a hora se repete no fim do verão.
       const reminders = validateReminders(
-        times.map(
-          (text) =>
-            item.reminders.find((t) => localMinute(new Date(t)) === text) ?? reminderTime(text),
-        ),
+        times.map(({ text, at }) => at ?? reminderTime(text)),
         item.reminders,
         Date.now(),
       )
@@ -151,7 +150,7 @@ export function NoticeEditor({ item, close, save, field }: Props) {
               <X size={16} />
             </button>
           </header>
-          <div className="editor-body">
+          <fieldset className="editor-body" disabled={pending}>
             <p className="eyebrow">
               {ref.kind === 'plan'
                 ? 'Previsão ' + ref.id + ' · Plano de ' + date(ref.edition)
@@ -193,10 +192,10 @@ export function NoticeEditor({ item, close, save, field }: Props) {
                 Adicionar lembrete
               </button>
             </div>
-            {times.map((time, i) => {
+            {times.map(({ text: time }, i) => {
               const due = time && new Date(time) <= now
               const change = (value: string) =>
-                setTimes(times.map((old, j) => (j === i ? value : old)))
+                setTimes(times.map((old, j) => (j === i ? { text: value } : old)))
               return (
                 <div key={i} className="row reminder-row">
                   <input
@@ -238,7 +237,7 @@ export function NoticeEditor({ item, close, save, field }: Props) {
             <p className="small">
               Hora local. Com o nifrs fechado, os lembretes aparecem ao voltar a abrir.
             </p>
-          </div>
+          </fieldset>
           {error && (
             <p className="feedback" role="alert">
               {error}

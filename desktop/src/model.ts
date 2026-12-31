@@ -1,4 +1,4 @@
-import type { Entity, Forecast, Fund, Status } from './types'
+import type { Entity, Forecast, Fund, IndicatorRow, IndicatorValues, Status } from './types'
 import { comparableEditions } from './recurrence.ts'
 
 // Uma edição pode ter apenas parte das famílias ou dos anos.
@@ -144,6 +144,18 @@ export const emptyFilters: Filters = {
   beneficiary: '',
   history: '',
   since: '',
+}
+export function indicatorRows(values: IndicatorValues): IndicatorRow[] {
+  if (Array.isArray(values)) return values
+  if (Array.isArray(values.registos)) return values.registos.map((registo) => ({ registo }))
+  return [values as IndicatorRow]
+}
+// O Portugal 2030 publica alguns códigos com travessões em vez de hífenes.
+export function plainCode(code: string) {
+  return code.replace(/[\u2010\u2011\u2013\u2014]/g, '-')
+}
+export function callYear(code: string) {
+  return code.includes('/') ? code.slice(-4) : (plainCode(code).split('-')[1] ?? '')
 }
 export function select(items: Forecast[], query: string, f: Filters) {
   return items.filter((p) => {

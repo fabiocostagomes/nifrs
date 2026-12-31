@@ -15,7 +15,7 @@ import {
   useQuery,
 } from './shared'
 import { Options, Pick } from './entities'
-import { coverage, rankingGroup } from './coverage'
+import { coverage, rankingGroup, type Group } from './coverage'
 import { sources } from './types'
 import type { Benchmark, Budget, Catalog, CatalogRow, Ranking, RankOptions } from './types'
 
@@ -258,6 +258,7 @@ export function Reference({ data }: { data: Benchmark }) {
 }
 function Cohort({ data, code }: { data: Catalog; code: string }) {
   const [detail, explore] = useState<Partial<MemberFilter> | null>(null)
+  const { db } = useDesk()
   const t = data.totais
   if (!t.total_entidades) return <Notice>Sem entidades para esta pesquisa.</Notice>
   const group = { cae: data.cae_prefixo ?? '', region: data.sede_canonica ?? '' }
@@ -274,16 +275,16 @@ function Cohort({ data, code }: { data: Catalog; code: string }) {
         back={() => explore(null)}
       />
     )
-  const amounts: Record<string, number> = {
-    'BASE · fornecedores': t.base_adjudicatario_eur,
-    'BASE · compradores': t.base_adjudicante_eur,
-    'PRR · contratado': t.prr_contratado_eur,
-    'Portugal 2030 · aprovado': t.pt2030_fundo_aprovado_eur,
-    'Portugal 2020 · estimativa': t.pt2020_quota_estimada_eur,
-    'UE · contratado': t.eu_fts_contratado_eur,
-    'Benefícios fiscais': t.bf_total_eur,
-    'IGF · recebido': t.igf_recebido_eur,
-  }
+  const amounts: [string, number, Group][] = [
+    ['BASE · fornecedores', t.base_adjudicatario_eur, 'historical'],
+    ['BASE · compradores', t.base_adjudicante_eur, 'historical'],
+    ['PRR · contratado', t.prr_contratado_eur, 'prr'],
+    ['Portugal 2030 · aprovado', t.pt2030_fundo_aprovado_eur, 'pt2030'],
+    ['Portugal 2020 · estimativa', t.pt2020_quota_estimada_eur, 'earlier'],
+    ['UE · contratado', t.eu_fts_contratado_eur, 'eu'],
+    ['Benefícios fiscais', t.bf_total_eur, 'tax'],
+    ['IGF · recebido', t.igf_recebido_eur, 'grants'],
+  ]
   return (
     <div className="page-scroll">
       <div className="row spread group-title">
@@ -297,10 +298,14 @@ function Cohort({ data, code }: { data: Catalog; code: string }) {
         {count(t.entidades_startup)} startups · Cobertura parcial da sede e da CAE
       </p>
       <dl className="summary-list">
-        {Object.entries(amounts).map(([k, n]) => (
+        {amounts.map(([k, n, group]) => (
           <div key={k}>
             <dt>{k}</dt>
-            <dd title={money(n)}>{compact(n)}</dd>
+            {coverage(db, group).available ? (
+              <dd title={money(n)}>{compact(n)}</dd>
+            ) : (
+              <dd className="muted">Sem fonte</dd>
+            )}
           </div>
         ))}
       </dl>

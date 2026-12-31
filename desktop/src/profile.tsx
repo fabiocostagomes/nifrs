@@ -6,7 +6,7 @@ import { Follow, Pick } from './entities'
 import { Reference, Budgets } from './analysis'
 import { ProfileForecasts } from './crossings'
 import { entityOperations } from './operations'
-import { count, date, money } from './model'
+import { count, date, indicatorRows, money } from './model'
 import {
   useDesk,
   useTask,
@@ -525,6 +525,7 @@ function ContractLink({ id }: { id: string }) {
 }
 
 function ContractAnalysis({ p }: Props) {
+  const { db } = useDesk()
   const history = p.portal_base.resumo_historico
   const a = p.analise
   const indicators = a.indicadores_contratacao
@@ -552,6 +553,9 @@ function ContractAnalysis({ p }: Props) {
             ['Comprador', count(history.tot_adjudicante), money(history.tot_valor_adjudicante)],
           ]}
         />
+      )}
+      {!coverage(db, 'contracts').available && (
+        <Notice>Faltam os contratos anuais do Portal BASE para calcular os indicadores.</Notice>
       )}
       <p className="caption-note">
         O resumo histórico pode abranger mais anos do que os contratos detalhados. Os indicadores
@@ -723,11 +727,11 @@ function Tenders({ p }: Props) {
           </button>
         ) : null}
       </div>
-      {!coverage(db, role === 'notices' ? 'calls' : role === 'changes' ? 'changes' : 'contracts')
-        .available ? (
-        <Notice>Faltam dados do Portal BASE para esta consulta.</Notice>
-      ) : role === 'analysis' ? (
+      {role === 'analysis' ? (
         <ContractAnalysis p={p} />
+      ) : !coverage(db, role === 'notices' ? 'calls' : role === 'changes' ? 'changes' : 'contracts')
+          .available ? (
+        <Notice>Faltam dados do Portal BASE para esta consulta.</Notice>
       ) : role === 'notices' ? (
         b.anuncios.total_anuncios ? (
           <Sheet
@@ -924,6 +928,8 @@ const labels: Record<string, string> = {
   anuncio: 'Anúncio',
   contrato: 'Contrato',
   data: 'Data',
+  prazo_medio_dias: 'Prazo médio de pagamento (dias)',
+  registo: 'Registo de produtor',
   pais_comprador: 'País comprador',
 }
 function Indicators({ p }: Props) {
@@ -947,13 +953,14 @@ function Indicators({ p }: Props) {
         rows={v.prazos_assinatura.map((r) => [r.procedimento, r.anuncios, r.mediana_dias])}
       />
       {v.fontes.map((f, i) => {
-        const keys = [...new Set(f.valores.flatMap((v) => Object.keys(v)))]
+        const values = indicatorRows(f.valores)
+        const keys = [...new Set(values.flatMap((v) => Object.keys(v)))]
         return (
           <div key={i}>
             <Sheet
               heading={f.fonte.toUpperCase() + ' · ' + f.edicao}
               head={keys.map((k) => labels[k] || k.replaceAll('_', ' '))}
-              rows={f.valores.map((r) =>
+              rows={values.map((r) =>
                 keys.map((k) => (typeof r[k] === 'number' ? count(r[k]) : r[k])),
               )}
             />

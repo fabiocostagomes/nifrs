@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, CircleAlert, Columns2, X } from 'lucide-react'
-import { count, date, matches, money } from './model'
+import { callYear, count, date, matches, money } from './model'
 import { Profile, Metric } from './profile'
 import { callOperations } from './operations'
 import { OperationDetail } from './operation-detail'
@@ -45,8 +45,7 @@ export function Approvals({
     else open(paired(first.codigo, call.codigo))
   }
   const { items } = useNotices()
-  const yearOf = (c: string) => (c.includes('/') ? c.slice(-4) : c.split('-')[1])
-  const years = Array.from(new Set(list?.map((c) => yearOf(c.codigo))))
+  const years = Array.from(new Set(list?.map((c) => callYear(c.codigo))))
     .sort()
     .reverse()
   const rows = list?.filter(
@@ -54,7 +53,7 @@ export function Approvals({
       (!source || c.fonte === source) &&
       (!first || first.fonte === c.fonte) &&
       (!favorites || items.get(noticeKey(callRef(c)))?.favorite) &&
-      (!year || yearOf(c.codigo) === year) &&
+      (!year || callYear(c.codigo) === year) &&
       matches(c.codigo + ' ' + c.designacao, query),
   )
   return (

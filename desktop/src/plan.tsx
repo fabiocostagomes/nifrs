@@ -194,7 +194,7 @@ function FiltersPanel({
             <option value="exact">Mesma designação e programas</option>
             <option value="comparable">Duas ou mais edições comparáveis</option>
             <option value="similar">Apenas sugestões</option>
-            <option value="none">Sem histórico comparável</option>
+            <option value="none">Sem histórico</option>
           </select>
         </label>
         <div className="row spread">
